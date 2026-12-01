@@ -2738,7 +2738,7 @@ const JornadasManager = {
                 // Mostrar solo el nivel real de la pregunta
                 let nivel = Utils.formatearNivel(pregunta.nivel);
                 html += `
-                    <tr>
+                    <tr data-id="${pregunta.id}" style="cursor:pointer;" title="Abrir pregunta #${pregunta.id} en pestaña nueva">
                         <td class="col-nivel-jornada"><span class="${this.getNivelColor(pregunta.nivel)}">${nivel}</span></td>
                         <td class="col-pregunta-jornada">${pregunta.pregunta || 'Sin texto'}</td>
                         <td class="col-respuesta-jornada"><strong>${pregunta.respuesta || 'Sin respuesta'}</strong></td>
@@ -2750,6 +2750,7 @@ const JornadasManager = {
             html = '<tr><td colspan="4" class="text-center text-muted">No hay preguntas disponibles</td></tr>';
         }
         tbody.innerHTML = html;
+        this.engancharClickPreguntaNuevaPestana(tbody);
         const modalEl = document.getElementById('modalVerPreguntasCuestionario');
         const modal = new bootstrap.Modal(modalEl);
         this._mostrarModalSobreOtro(modalEl, modal);
@@ -2779,7 +2780,7 @@ const JornadasManager = {
                     
                     const usada = combo.preguntaUsadaId != null && Number(combo.preguntaUsadaId) === Number(pregunta.id);
                     html += `
-                        <tr class="${usada ? 'pregunta-combo-usada-fila' : ''}">
+                        <tr class="${usada ? 'pregunta-combo-usada-fila' : ''}" data-id="${pregunta.id}" style="cursor:pointer;" title="Abrir pregunta #${pregunta.id} en pestaña nueva">
                             <td class="col-mult-jornada">
                                 <input class="form-control form-control-sm" 
                                        value="${factorStr}"
@@ -2798,9 +2799,21 @@ const JornadasManager = {
             html = '<tr><td colspan="5" class="text-center text-muted">No hay preguntas disponibles</td></tr>';
         }
         tbody.innerHTML = html;
+        this.engancharClickPreguntaNuevaPestana(tbody);
         const modalEl = document.getElementById('modalVerPreguntasCombo');
         const modal = new bootstrap.Modal(modalEl);
         this._mostrarModalSobreOtro(modalEl, modal);
+    },
+
+    engancharClickPreguntaNuevaPestana(tbody) {
+        if (!tbody) return;
+        tbody.querySelectorAll('tr[data-id]').forEach(fila => {
+            fila.addEventListener('click', (e) => {
+                if (e.target.closest('button, input, select, textarea, a')) return;
+                const pid = fila.getAttribute('data-id');
+                if (pid) Utils.abrirEnNuevaPestana(`preguntas.html?id=${pid}`);
+            });
+        });
     },
 
     /** Abre un modal por encima de cualquier otro modal ya abierto, elevando su z-index y el backdrop */

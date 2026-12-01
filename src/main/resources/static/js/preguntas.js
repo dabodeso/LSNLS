@@ -1609,6 +1609,9 @@ const PreguntasManager = {
             
             resultado.apariciones.forEach(pregunta => {
                 const tr = document.createElement('tr');
+                tr.setAttribute('data-id', pregunta.id);
+                tr.style.cursor = 'pointer';
+                tr.title = `Abrir pregunta #${pregunta.id} en pestaña nueva`;
                 tr.innerHTML = `
                     <td>${pregunta.id}</td>
                     <td><span class="${this.getNivelColor(pregunta.nivel)}">${Utils.formatearNivel(pregunta.nivel)}</span></td>
@@ -1616,6 +1619,9 @@ const PreguntasManager = {
                     <td>${this.resaltarTexto(pregunta.respuesta, textoRespuesta)}</td>
                     <td><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado || ''}</span></td>
                 `;
+                tr.addEventListener('click', () => {
+                    Utils.abrirEnNuevaPestana(`preguntas.html?id=${pregunta.id}`);
+                });
                 tbody.appendChild(tr);
             });
             
@@ -1719,6 +1725,9 @@ const PreguntasManager = {
             
             resultado.apariciones.forEach(pregunta => {
                 const tr = document.createElement('tr');
+                tr.setAttribute('data-id', pregunta.id);
+                tr.style.cursor = 'pointer';
+                tr.title = `Abrir pregunta #${pregunta.id} en pestaña nueva`;
                 tr.innerHTML = `
                     <td>${pregunta.id}</td>
                     <td><span class="${this.getNivelColor(pregunta.nivel)}">${Utils.formatearNivel(pregunta.nivel)}</span></td>
@@ -1726,6 +1735,9 @@ const PreguntasManager = {
                     <td>${this.resaltarTexto(pregunta.respuesta, textoRespuesta)}</td>
                     <td><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado || ''}</span></td>
                 `;
+                tr.addEventListener('click', () => {
+                    Utils.abrirEnNuevaPestana(`preguntas.html?id=${pregunta.id}`);
+                });
                 tbody.appendChild(tr);
             });
             

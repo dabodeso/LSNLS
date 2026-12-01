@@ -220,7 +220,11 @@ class JornadaServiceTest {
             Collections.singletonList(new Object[]{1L, 5L}),
             Collections.emptyList(),
             Collections.singletonList(5L),
-            Collections.emptyList());
+            Collections.emptyList(),
+            Arrays.asList(
+                new Object[]{11L, "X2"},
+                new Object[]{11L, "X10"},
+                new Object[]{11L, "X3"}));
 
         List<JornadaDTO> result = jornadaService.obtenerTodas();
 
@@ -231,11 +235,12 @@ class JornadaServiceTest {
         assertTrue(resumenCuestionario.isAsignadoAConcursante());
         assertNull(resumenCuestionario.getTotalPreguntas());
         assertEquals(11L, resumenCombo.getId());
-        assertNull(resumenCombo.getMultiplicadorMaximo());
+        assertEquals("X10", resumenCombo.getMultiplicadorMaximo());
         assertNull(resumenCombo.getTotalPreguntas());
         verify(concursanteRepository, never()).existsByCuestionario_Id(any());
         verify(concursanteRepository, never()).existsByCombo_Id(any());
         verify(entityManager, never()).createNativeQuery(contains("SELECT COUNT(*) FROM historial_jornadas"));
+        verify(entityManager).createNativeQuery(contains("FROM combos_preguntas"));
     }
 
     @Test
@@ -700,6 +705,7 @@ class JornadaServiceTest {
         assertEquals("Notas de plató", pie.notasGuion);
         assertEquals("Muy bueno", pie.valoracionGuionista);
         assertEquals("Carlos", pie.nombreHoja);
+        assertEquals(Long.valueOf(201L), pie.idCombo);
         assertNotNull(pie.preguntaMultiplicadora);
         assertEquals(40L, pie.preguntaMultiplicadora.getId());
         assertEquals("Multi usada", pie.preguntaMultiplicadora.getPregunta());

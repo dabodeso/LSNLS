@@ -467,14 +467,21 @@ public class JornadaService {
     }
 
     private static ExcelExportService.DatosPieBloque pieDesdeConcursante(Concursante c, String nombreJornada) {
+        String notasDireccion = "";
+        if (c.getCuestionario() != null && c.getCuestionario().getNotasDireccion() != null) {
+            notasDireccion = c.getCuestionario().getNotasDireccion();
+        }
+        Long idCombo = c.getCombo() != null ? c.getCombo().getId() : null;
         return new ExcelExportService.DatosPieBloque(
                 ExcelExportService.textoConcursantePie(c),
                 c.getResultado() != null ? String.valueOf(c.getResultado()) : "",
                 nombreJornada,
                 c.getNotasGrabacion() != null ? c.getNotasGrabacion() : "",
+                notasDireccion,
                 c.getValoracionGuionista() != null ? c.getValoracionGuionista() : "",
                 c.getNombre(),
-                ExcelExportService.preguntaUsadaDelCombo(c.getCombo())
+                ExcelExportService.preguntaUsadaDelCombo(c.getCombo()),
+                idCombo
         );
     }
 
@@ -535,6 +542,7 @@ public class JornadaService {
         datos.combosReutilizados = clavesReutilizadas(jornadaIds, "combo_id");
         datos.cuestionariosAsignados = idsEnConcursantes("cuestionario_id", cuestionarioIds);
         datos.combosAsignados = idsEnConcursantes("combo_id", comboIds);
+        datos.multiplicadoresMaximos = multiplicadoresMaximosPorCombo(comboIds);
         List<JornadaDTO> dtos = new ArrayList<>();
         for (Jornada jornada : jornadas) {
             dtos.add(convertirADTO(jornada, false, datos));
@@ -613,6 +621,45 @@ public class JornadaService {
         private Set<String> combosReutilizados = Collections.emptySet();
         private Set<Long> cuestionariosAsignados = Collections.emptySet();
         private Set<Long> combosAsignados = Collections.emptySet();
+        private Map<Long, String> multiplicadoresMaximos = Collections.emptyMap();
+    }
+
+    /**
+     * Una consulta para todos los combos de la página: evita N+1 al pintar
+     * el multiplicador máximo en las tarjetas del listado de jornadas.
+     */
+    private Map<Long, String> multiplicadoresMaximosPorCombo(Set<Long> comboIds) {
+        Map<Long, String> resultado = new HashMap<>();
+        if (comboIds == null || comboIds.isEmpty()) {
+            return resultado;
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> filas = entityManager.createNativeQuery(
+                "SELECT combo_id, factor_multiplicacion FROM combos_preguntas WHERE combo_id IN (:ids)")
+                .setParameter("ids", comboIds)
+                .getResultList();
+        Map<Long, Integer> mejorRango = new HashMap<>();
+        for (Object fila : filas) {
+            Object[] cols = fila instanceof Object[] ? (Object[]) fila : null;
+            if (cols == null || cols.length < 2) {
+                continue;
+            }
+            Long comboId = aLong(cols[0]);
+            if (comboId == null) {
+                continue;
+            }
+            String factor = cols[1] != null ? cols[1].toString() : null;
+            if (!factorRelleno(factor)) {
+                continue;
+            }
+            int rango = rangoFactor(factor);
+            Integer actual = mejorRango.get(comboId);
+            if (actual == null || rango > actual) {
+                mejorRango.put(comboId, rango);
+                resultado.put(comboId, normalizarFactor(factor));
+            }
+        }
+        return resultado;
     }
 
     private JornadaDTO convertirADTO(Jornada jornada) {
@@ -689,6 +736,7 @@ public class JornadaService {
                 resumen.setAsignadoAConcursante(
                     c.getEstado() == Combo.EstadoCombo.grabado
                         || datos.combosAsignados.contains(c.getId()));
+                resumen.setMultiplicadorMaximo(datos.multiplicadoresMaximos.get(c.getId()));
             }
             combos.set(i, resumen);
         }
