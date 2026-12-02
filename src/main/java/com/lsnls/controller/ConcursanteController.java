@@ -39,6 +39,7 @@ public class ConcursanteController {
             @RequestParam(defaultValue = "25") int size,
             @RequestParam(defaultValue = "numeroConcursante") String sortBy,
             @RequestParam(defaultValue = "asc") String sortDir,
+            @RequestParam(required = false) String numeroConcursante,
             @RequestParam(required = false) String estado,
             @RequestParam(required = false) String jornada,
             @RequestParam(required = false) String lugar,
@@ -57,7 +58,7 @@ public class ConcursanteController {
             Pageable pageable = PageRequest.of(page, size, Sort.by(order));
             
             Page<ConcursanteDTO> concursantes = concursanteService.findAllPaginatedWithFilters(
-                pageable, estado, jornada, lugar, numeroPrograma, duracionFinalMin, duracionFinalMax, valoracionFinal, bonico, busqueda);
+                pageable, numeroConcursante, estado, jornada, lugar, numeroPrograma, duracionFinalMin, duracionFinalMax, valoracionFinal, bonico, busqueda);
             return ResponseEntity.ok(concursantes);
         } catch (Exception e) {
             return ResponseEntity.internalServerError().body("Error interno al obtener concursantes: " + MensajesUsuario.sanitizar(e.getMessage()));
@@ -215,9 +216,11 @@ public class ConcursanteController {
 
     @DeleteMapping("/{concursanteId}/desasignar-programa")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_DIRECCION')")
-    public ResponseEntity<?> desasignarDePrograma(@PathVariable Long concursanteId) {
+    public ResponseEntity<?> desasignarDePrograma(
+            @PathVariable Long concursanteId,
+            @RequestParam(required = false) Long programaId) {
         try {
-            ConcursanteDTO concursante = concursanteService.desasignarDePrograma(concursanteId);
+            ConcursanteDTO concursante = concursanteService.desasignarDePrograma(concursanteId, programaId);
             return ResponseEntity.ok(concursante);
         } catch (RuntimeException e) {
             String mensaje = e.getMessage();

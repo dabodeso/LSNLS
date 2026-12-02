@@ -896,20 +896,47 @@ const JornadasManager = {
         return html;
     },
     
-    async guardarNotasDireccionCuestionario(cuestionarioId, notas) {
+    async flushNotasDireccionPendientes(jornadaId) {
+        const activos = document.activeElement;
+        if (activos && typeof activos.blur === 'function') {
+            activos.blur();
+        }
+        const pendientes = [];
+        document.querySelectorAll(`textarea[id^="notas-direccion-cuestionario-${jornadaId}-"]`)
+            .forEach((ta) => {
+                const cuestId = Number(ta.id.split('-').pop());
+                if (cuestId) {
+                    pendientes.push(this.guardarNotasDireccionCuestionario(cuestId, ta.value, true));
+                }
+            });
+        document.querySelectorAll(`textarea[id^="notas-direccion-combo-${jornadaId}-"]`)
+            .forEach((ta) => {
+                const comboId = Number(ta.id.split('-').pop());
+                if (comboId) {
+                    pendientes.push(this.guardarNotasDireccionCombo(comboId, ta.value, true));
+                }
+            });
+        if (pendientes.length) {
+            await Promise.all(pendientes);
+        }
+    },
+
+    async guardarNotasDireccionCuestionario(cuestionarioId, notas, silencioso = false) {
         try {
             await apiManager.put(`/api/cuestionarios/${cuestionarioId}/notas-direccion`, {
                 notasDireccion: notas
             });
             
-            Toastify({
-                text: 'Notas de dirección actualizadas',
-                duration: 2000,
-                close: true,
-                gravity: 'top',
-                position: 'right',
-                style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' }
-            }).showToast();
+            if (!silencioso) {
+                Toastify({
+                    text: 'Notas de dirección actualizadas',
+                    duration: 2000,
+                    close: true,
+                    gravity: 'top',
+                    position: 'right',
+                    style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' }
+                }).showToast();
+            }
         } catch (error) {
             console.error('Error al guardar notas de dirección:', error);
             Toastify({
@@ -920,23 +947,26 @@ const JornadasManager = {
                 position: 'right',
                 style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' }
             }).showToast();
+            throw error;
         }
     },
     
-    async guardarNotasDireccionCombo(comboId, notas) {
+    async guardarNotasDireccionCombo(comboId, notas, silencioso = false) {
         try {
             await apiManager.put(`/api/combos/${comboId}`, {
                 notasDireccion: notas
             });
             
-            Toastify({
-                text: 'Notas de dirección actualizadas',
-                duration: 2000,
-                close: true,
-                gravity: 'top',
-                position: 'right',
-                style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' }
-            }).showToast();
+            if (!silencioso) {
+                Toastify({
+                    text: 'Notas de dirección actualizadas',
+                    duration: 2000,
+                    close: true,
+                    gravity: 'top',
+                    position: 'right',
+                    style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' }
+                }).showToast();
+            }
         } catch (error) {
             console.error('Error al guardar notas de dirección:', error);
             Toastify({
@@ -947,6 +977,7 @@ const JornadasManager = {
                 position: 'right',
                 style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' }
             }).showToast();
+            throw error;
         }
     },
 
@@ -1474,6 +1505,10 @@ const JornadasManager = {
     async exportarExcel(id) {
         try {
             console.log('📊 [JORNADAS] Exportando Excel para jornada:', id);
+
+            // Las textareas solo guardan en blur; si se exporta con foco aún en la nota,
+            // la BBDD no tiene el texto y el Excel sale sin NOTAS DIRECCIÓN.
+            await this.flushNotasDireccionPendientes(id);
             
             const response = await fetch(`/api/jornadas/${id}/exportar-excel`, {
                 method: 'GET',

@@ -95,10 +95,19 @@ public class ConcursanteService {
     }
 
     public Page<ConcursanteDTO> findAllPaginatedWithFilters(Pageable pageable,
-            String estado, String jornada, String lugar, String numeroPrograma,
+            String numeroConcursante, String estado, String jornada, String lugar, String numeroPrograma,
             String duracionFinalMin, String duracionFinalMax, String valoracionFinal, String bonico, String busqueda) {
         Specification<Concursante> spec = Specification.where(null);
 
+        if (numeroConcursante != null && !numeroConcursante.isBlank()) {
+            // Coincidencia exacta: "12" no debe devolver 1245
+            try {
+                Integer numeroExacto = Integer.valueOf(numeroConcursante.trim());
+                spec = spec.and((root, cq, cb) -> cb.equal(root.get("numeroConcursante"), numeroExacto));
+            } catch (NumberFormatException e) {
+                spec = spec.and((root, cq, cb) -> cb.disjunction());
+            }
+        }
         if (estado != null && !estado.isBlank()) {
             spec = spec.and((root, cq, cb) -> cb.equal(root.get("estado"), estado));
         }
@@ -645,21 +654,18 @@ public class ConcursanteService {
 
         Integer numeroPrograma = programaId.intValue();
         Integer posicionAsignada = posicion;
+        Map<Long, Integer> ocupacion = mapaOrdenPrograma(programaId);
+        ocupacion.remove(concursanteId);
 
         if (posicionAsignada != null) {
             if (posicionAsignada < 1 || posicionAsignada > 3) {
                 throw new RuntimeException("La posición debe estar entre 1 y 3");
             }
-            long ocupada = concursanteRepository.countByNumeroProgramaAndOrdenEscaletaAndIdNot(
-                numeroPrograma, posicionAsignada, concursanteId);
-            if (ocupada > 0) {
+            if (ocupacion.containsValue(posicionAsignada)) {
                 throw new RuntimeException("La posición " + posicionAsignada + " ya está ocupada en este programa");
             }
         } else {
-            java.util.Set<Integer> usadas = concursanteRepository.findByNumeroProgramaOrderByNumeroConcursanteAsc(numeroPrograma)
-                .stream()
-                .filter(c -> c.getId() == null || !c.getId().equals(concursanteId))
-                .map(Concursante::getOrdenEscaleta)
+            java.util.Set<Integer> usadas = ocupacion.values().stream()
                 .filter(java.util.Objects::nonNull)
                 .collect(java.util.stream.Collectors.toSet());
             for (int i = 1; i <= 3; i++) {
@@ -676,24 +682,69 @@ public class ConcursanteService {
         concursante.setNumeroPrograma(numeroPrograma);
         concursante.setOrdenEscaleta(posicionAsignada);
         concursante = concursanteRepository.save(concursante);
+        upsertEnlacePrograma(programaId, concursanteId, posicionAsignada);
         return convertToDTO(concursante);
     }
 
     @Transactional
     public ConcursanteDTO desasignarDePrograma(Long concursanteId) {
+        return desasignarDePrograma(concursanteId, null);
+    }
+
+    /**
+     * Quita al concursante del programa indicado (o del de su ficha si no se pasa id).
+     * Limpia ficha ({@code numero_programa}/{@code orden_escaleta}) y fila en
+     * {@code programas_concursantes}; el listado lee ambas fuentes.
+     */
+    @Transactional
+    public ConcursanteDTO desasignarDePrograma(Long concursanteId, Long programaId) {
         Concursante concursante = concursanteRepository.findById(concursanteId)
                 .orElseThrow(() -> new RuntimeException("Concursante no encontrado"));
 
-        if (concursante.getNumeroPrograma() != null) {
-            programaRepository.findById(concursante.getNumeroPrograma().longValue())
-                    .ifPresent(programa -> exigirProgramaNoEmitido(programa, "quitar concursantes de"));
+        Long programaObjetivo = programaId;
+        if (programaObjetivo == null && concursante.getNumeroPrograma() != null) {
+            programaObjetivo = concursante.getNumeroPrograma().longValue();
         }
 
-        concursante.setNumeroPrograma(null);
-        concursante.setOrdenEscaleta(null);
-        aplicarEstadoAlDesasignarDePrograma(concursante);
+        if (programaObjetivo != null) {
+            programaRepository.findById(programaObjetivo)
+                    .ifPresent(programa -> exigirProgramaNoEmitido(programa, "quitar concursantes de"));
+            programaConcursanteRepository.deleteByProgramaIdAndConcursanteId(programaObjetivo, concursanteId);
+            if (concursante.getNumeroPrograma() != null
+                    && concursante.getNumeroPrograma().longValue() == programaObjetivo.longValue()) {
+                concursante.setNumeroPrograma(null);
+                concursante.setOrdenEscaleta(null);
+                aplicarEstadoAlDesasignarDePrograma(concursante);
+            }
+        } else {
+            concursante.setNumeroPrograma(null);
+            concursante.setOrdenEscaleta(null);
+            aplicarEstadoAlDesasignarDePrograma(concursante);
+        }
+
         concursante = concursanteRepository.save(concursante);
         return convertToDTO(concursante);
+    }
+
+    private void upsertEnlacePrograma(Long programaId, Long concursanteId, Integer ordenEscaleta) {
+        if (programaId == null || concursanteId == null || ordenEscaleta == null) {
+            return;
+        }
+        List<ProgramaConcursante> enlaces = programaConcursanteRepository.findByConcursanteId(concursanteId);
+        ProgramaConcursante enlace = null;
+        for (ProgramaConcursante candidato : enlaces) {
+            if (programaId.equals(candidato.getProgramaId())) {
+                enlace = candidato;
+                break;
+            }
+        }
+        if (enlace == null) {
+            enlace = new ProgramaConcursante();
+            enlace.setProgramaId(programaId);
+            enlace.setConcursanteId(concursanteId);
+        }
+        enlace.setOrdenEscaleta(ordenEscaleta);
+        programaConcursanteRepository.save(enlace);
     }
 
     /**

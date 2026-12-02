@@ -146,6 +146,28 @@ function leerCuestionarioComboDesdeFormulario() {
     return { cuestionarioId, comboId };
 }
 
+function asegurarOpcionJornadaEnSelect(sel, jornadaId, jornadaNombre) {
+    if (!sel || jornadaId == null || jornadaId === '') return null;
+    const jid = String(jornadaId);
+    let opt = Array.from(sel.options).find(o => String(o.value) === jid);
+    if (!opt) {
+        opt = document.createElement('option');
+        opt.value = jid;
+        opt.textContent = jornadaNombre || ('Jornada ' + jid);
+        sel.insertBefore(opt, sel.options[1] || null);
+    } else if (jornadaNombre && (!opt.textContent || opt.textContent === ('Jornada ' + jid))) {
+        opt.textContent = jornadaNombre;
+    }
+    return jid;
+}
+
+function unwrapJornadaApi(resp) {
+    if (!resp) return null;
+    if (resp.id != null) return resp;
+    if (resp.datos && resp.datos.id != null) return resp.datos;
+    return null;
+}
+
 function actualizarRestriccionJornadaEnFormulario() {
     const sel = document.getElementById('jornada-select');
     if (!sel) return;
@@ -153,14 +175,19 @@ function actualizarRestriccionJornadaEnFormulario() {
     if (!sinAsignar) return;
     const { cuestionarioId, comboId } = leerCuestionarioComboDesdeFormulario();
     const bloqueado = concursanteTieneCuestionarioOCombo({ cuestionarioId, comboId });
-    sinAsignar.disabled = bloqueado;
-    sinAsignar.hidden = bloqueado;
-    if (bloqueado && sel.value === '') {
-        const jid = concursanteActual?.jornadaId;
-        if (jid && Array.from(sel.options).some(o => String(o.value) === String(jid))) {
-            sel.value = String(jid);
-        }
+    // Restaurar jornada ANTES de deshabilitar "Sin asignar": si no, el navegador
+    // puede auto-seleccionar la primera jornada reciente y pisar la asignada.
+    if (bloqueado && !sel.value) {
+        const jid = asegurarOpcionJornadaEnSelect(
+            sel,
+            concursanteActual?.jornadaId,
+            concursanteActual?.jornadaNombre
+        );
+        if (jid) sel.value = jid;
     }
+    const puedeBloquearSinAsignar = bloqueado && !!sel.value;
+    sinAsignar.disabled = puedeBloquearSinAsignar;
+    sinAsignar.hidden = puedeBloquearSinAsignar;
     actualizarBotonesBusquedaPorJornada();
 }
 
@@ -818,6 +845,7 @@ try {
         mostrarEstadoCarga();
 
         // Obtener filtros del formulario
+        const numeroConcursanteTxt = document.getElementById('filtro-numero-concursante')?.value || '';
         const estado = document.getElementById('filtro-estado-concursante')?.value || '';
         const jornadaFiltro = document.getElementById('filtro-jornada-text')?.value || '';
         const lugar = document.getElementById('filtro-lugar')?.value || '';
@@ -836,6 +864,7 @@ try {
         });
 
         // Agregar filtros a los parámetros si tienen valor
+        if (numeroConcursanteTxt) params.append('numeroConcursante', numeroConcursanteTxt);
         if (estado) params.append('estado', estado);
         if (jornadaFiltro) params.append('jornada', jornadaFiltro);
         if (lugar) params.append('lugar', lugar);
@@ -849,6 +878,7 @@ try {
         const url = `/api/concursantes?${params}`;
         console.info('📄 [CONCURSANTES] Fetch', url, {
             filtros: {
+                numeroConcursanteTxt,
                 estado,
                 jornadaFiltro,
                 lugar,
@@ -1018,6 +1048,7 @@ mostrarError('Error al cargar programas: ' + error.message);
 
 // Funciones de UI
 function setupEventListeners() {
+const fnum = document.getElementById('filtro-numero-concursante');
 const fe = document.getElementById('filtro-estado-concursante');
 const fjText = document.getElementById('filtro-jornada-text');
 const fl = document.getElementById('filtro-lugar');
@@ -1027,6 +1058,7 @@ const fdfmax = document.getElementById('filtro-duracion-final-max');
 const fvalfin = document.getElementById('filtro-valoracion-final');
 const fbon = document.getElementById('filtro-bonico');
 const fb = document.getElementById('buscar-concursante');
+if (fnum) fnum.addEventListener('keyup', filtrarConcursantes);
 if (fe) fe.addEventListener('change', filtrarConcursantes);
 if (fjText) fjText.addEventListener('keyup', filtrarConcursantes);
 if (fl) fl.addEventListener('keyup', filtrarConcursantes);
@@ -1345,7 +1377,7 @@ function filtrarConcursantes() {
 }
 
 function limpiarFiltrosConcursantes() {
-['filtro-estado-concursante','filtro-programa','filtro-jornada','filtro-valoracion','filtro-lugar','buscar-concursante']
+['filtro-numero-concursante','buscar-concursante','filtro-estado-concursante','filtro-jornada-text','filtro-lugar','filtro-numero-pgm','filtro-duracion-final-min','filtro-duracion-final-max','filtro-valoracion-final','filtro-bonico','filtro-programa','filtro-jornada','filtro-valoracion']
 .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     mostrarConcursantes();
     
@@ -1438,19 +1470,17 @@ await cargarJornadas();
 const jornadaSel = document.getElementById('jornada-select');
 if (jornadaSel) {
     if (concursanteActual.jornadaId) {
-        // Si no está en los 5 últimos, intentar cargarla por ID y añadirla
-        if (!Array.from(jornadaSel.options).some(o => String(o.value) === String(concursanteActual.jornadaId))) {
-            try {
-                const j = await apiManager.get(`/api/jornadas/${concursanteActual.jornadaId}`);
-                if (j && j.id) {
-                    const opt = document.createElement('option');
-                    opt.value = j.id;
-                    opt.textContent = `${j.nombre || ('Jornada ' + j.id)}${j.fechaJornada ? ' - ' + new Date(j.fechaJornada).toLocaleDateString('es-ES') : ''}`;
-                    jornadaSel.insertBefore(opt, jornadaSel.options[1] || null);
-                }
-            } catch {}
-        }
-        jornadaSel.value = concursanteActual.jornadaId;
+        // La lista solo trae 5 recientes: asegurar opción con datos del concursante
+        // (el GET /api/jornadas/{id} viene envuelto en ApiResponse.datos).
+        let etiqueta = concursanteActual.jornadaNombre || null;
+        try {
+            const j = unwrapJornadaApi(await apiManager.get(`/api/jornadas/${concursanteActual.jornadaId}`));
+            if (j) {
+                etiqueta = `${j.nombre || ('Jornada ' + j.id)}${j.fechaJornada ? ' - ' + new Date(j.fechaJornada).toLocaleDateString('es-ES') : ''}`;
+            }
+        } catch {}
+        const jid = asegurarOpcionJornadaEnSelect(jornadaSel, concursanteActual.jornadaId, etiqueta);
+        jornadaSel.value = jid || '';
     } else {
         jornadaSel.value = '';
     }
@@ -3862,20 +3892,14 @@ async function buscarJornadaPorId() {
         if (!input || !sel) return;
         const id = (input.value || '').trim();
         if (!id) return;
-        const j = await apiManager.get(`/api/jornadas/${id}`);
+        const j = unwrapJornadaApi(await apiManager.get(`/api/jornadas/${id}`));
         if (!j || !j.id) {
             mostrarError('Jornada no encontrada');
             return;
         }
-        // Si no está en el select, añadirla al principio
-        if (!Array.from(sel.options).some(o => String(o.value) === String(j.id))) {
-            const texto = `${j.nombre || ('Jornada ' + j.id)}${j.fechaJornada ? ' - ' + new Date(j.fechaJornada).toLocaleDateString('es-ES') : ''}`;
-            const opt = document.createElement('option');
-            opt.value = j.id;
-            opt.textContent = texto;
-            sel.insertBefore(opt, sel.options[1] || null); // tras "Sin asignar"
-        }
-        sel.value = j.id;
+        const texto = `${j.nombre || ('Jornada ' + j.id)}${j.fechaJornada ? ' - ' + new Date(j.fechaJornada).toLocaleDateString('es-ES') : ''}`;
+        const jid = asegurarOpcionJornadaEnSelect(sel, j.id, texto);
+        sel.value = jid || '';
         actualizarRestriccionJornadaEnFormulario();
     } catch (e) {
         mostrarError('No se pudo cargar la jornada indicada');

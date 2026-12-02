@@ -649,12 +649,14 @@
                             </select>
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label">Temporada</label>
-                            <input type="number" id="filtro-temporada" class="form-control form-control-sm" min="1" onchange="filtrarProgramas()" onkeyup="filtrarProgramas()">
+                            <label class="form-label" for="filtro-programa-id">Nº programa</label>
+                            <input type="text" id="filtro-programa-id" class="form-control form-control-sm" maxlength="32"
+                                   inputmode="numeric" autocomplete="off" placeholder="Nº programa"
+                                   onchange="filtrarProgramas()" oninput="filtrarProgramas()">
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label">Código programa</label>
-                            <input type="text" id="filtro-programa-id" class="form-control form-control-sm" maxlength="32" onchange="filtrarProgramas()" onkeyup="filtrarProgramas()">
+                            <label class="form-label">Temporada</label>
+                            <input type="number" id="filtro-temporada" class="form-control form-control-sm" min="1" onchange="filtrarProgramas()" onkeyup="filtrarProgramas()">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label">Fecha de Emisión</label>

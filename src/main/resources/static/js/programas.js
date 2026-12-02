@@ -509,17 +509,17 @@ function mostrarProgramas() {
             <div class="programa-container" data-programa-id="${programa.id}" data-repetido="${programa.repetido ? 'true' : 'false'}">
                 <div class="programa-header">
                     <div class="programa-info">
+                        <div class="programa-info-item" style="min-width: 80px;">
+                            <div class="programa-info-label">Nº programa</div>
+                            <div class="programa-info-value">
+                                <span ${attrsDobleClicPrograma(programa, 'codigo', 'programa-info-readonly')}>${programa.codigo || programa.id}</span>
+                                ${programa.repetido ? `<span class="badge bg-secondary ms-1">${programa.tipo || 'REPE'}${programa.programaOriginalCodigo ? ' · PGM ' + programa.programaOriginalCodigo : ''}</span>` : ''}
+                            </div>
+                        </div>
                         <div class="programa-info-item">
                             <div class="programa-info-label">Temporada</div>
                             <div class="programa-info-value">
                                 <span ${attrsDobleClicPrograma(programa, 'temporada', 'programa-info-readonly')}>${programa.temporada || '—'}</span>
-                            </div>
-                        </div>
-                        <div class="programa-info-item" style="min-width: 80px;">
-                            <div class="programa-info-label">Código programa</div>
-                            <div class="programa-info-value">
-                                <span ${attrsDobleClicPrograma(programa, 'codigo', 'programa-info-readonly')}>${programa.codigo || programa.id}</span>
-                                ${programa.repetido ? `<span class="badge bg-secondary ms-1">${programa.tipo || 'REPE'}${programa.programaOriginalCodigo ? ' · PGM ' + programa.programaOriginalCodigo : ''}</span>` : ''}
                             </div>
                         </div>
                         <div class="programa-info-item">
@@ -644,7 +644,7 @@ function mostrarProgramas() {
                                     if (!concursante) {
                                         return `
                                             <tr class="fila-vacia" ${puedeQuitarConc ? `onclick="mostrarConcursantesDisponibles(${programa.id}, ${slot}, ${repetidoJs})" style="cursor:pointer;" title="Añadir concursante en hueco ${slot}"` : ''}>
-                                                <td class="col-numero">${slot}</td>
+                                                <td class="col-numero"></td>
                                                 <td class="col-lugar"></td>
                                                 <td class="col-nombre"><em style="color: #999;">Hueco disponible</em></td>
                                                 <td class="col-edad"></td>
@@ -665,7 +665,7 @@ function mostrarProgramas() {
                                     }
                                     return `
                                         <tr class="concursante-row" data-concursante-id="${concursante.id}" onclick="irAConcursante(${concursante.id})">
-                                            <td class="col-numero">${slot}</td>
+                                            <td class="col-numero">${concursante.numeroConcursante ?? ''}</td>
                                             <td class="col-lugar">${concursante.lugar || ''}</td>
                                             <td class="col-nombre"><strong>${concursante.nombre || ''}</strong></td>
                                             <td class="col-edad">${concursante.edad || ''}</td>
@@ -779,7 +779,7 @@ function mostrarProgramas() {
                 entityType: 'PROGRAMA',
                 entityId: p.id,
                 version: p.version || 0,
-                label: `Programa T${p.temporada} #${p.codigo || p.id}`
+                label: `Programa #${p.codigo || p.id} T${p.temporada}`
             })));
     }
 }
@@ -2733,7 +2733,7 @@ async function asignarConcursanteAPrograma(concursanteId) {
             : `/api/concursantes/${concursanteId}/asignar-programa/${programaId}${queryPos}`;
         const endpointQuitar = sobreRepetido
             ? `/api/programas/repetidos/${programaId}/concursantes/${concursanteId}`
-            : `/api/concursantes/${concursanteId}/desasignar-programa`;
+            : `/api/concursantes/${concursanteId}/desasignar-programa?programaId=${encodeURIComponent(programaId)}`;
         await conAnclaUndo([selectorProgramaVisible(programaId)], () => apiManager.postUndoable(endpointAsignar, {}, {
             label: sobreRepetido
                 ? `Asignar concursante ${concursanteId} al repetido ${programaId}`
@@ -2796,7 +2796,7 @@ async function moverConcursanteEnPrograma(concursanteId, programaId, direccion, 
 }
 
 async function quitarConcursanteDePrograma(concursanteId, programaId, event, repetido = null) {
-    event.stopPropagation();
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     if (repetido != null) destinoRepetido = esFlagRepetido(repetido);
     const sobreRepetido = operacionSobreRepetido();
     if (!(puedeGestionarConcursantesPrograma() && puedeEditarCamposConcursante())) {
@@ -2827,35 +2827,48 @@ async function quitarConcursanteDePrograma(concursanteId, programaId, event, rep
                 });
             }
             await refrescarVistaProgramas();
+            const sigueRepetido = (concursantesPorPrograma[claveConcursantesPrograma({ id: programaId, repetido: true })] || [])
+                .some(c => String(c.id) === String(concursanteId));
+            if (sigueRepetido) {
+                mostrarError('El concursante sigue en el repetido tras desasignar. Recarga e inténtalo de nuevo.');
+                return;
+            }
             mostrarMensaje('Concursante quitado del repetido correctamente', 'success');
             return;
         }
 
-        // Capturar programa y posición actuales para poder deshacer reasignando
-        let programaPrevio = null;
-        let posicionPrevia = null;
+        const clavePrograma = claveConcursantesPrograma({ id: programaId, repetido: false });
+        const ordenLocal = (concursantesPorPrograma[clavePrograma] || [])
+            .find(c => String(c.id) === String(concursanteId))?.ordenEscaleta;
+        let posicionPrevia = ordenLocal ?? null;
         try {
             const snap = await apiManager.get(`/api/concursantes/${concursanteId}`);
-            programaPrevio = snap?.numeroPrograma ?? null;
-            posicionPrevia = snap?.ordenEscaleta ?? null;
+            if (posicionPrevia == null) posicionPrevia = snap?.ordenEscaleta ?? null;
         } catch (e) {
-            console.warn('No se pudo capturar el programa previo del concursante:', e);
+            console.warn('No se pudo capturar la posición previa del concursante:', e);
         }
 
-        await apiManager.delete(`/api/concursantes/${concursanteId}/desasignar-programa`);
+        const endpointQuitar = `/api/concursantes/${concursanteId}/desasignar-programa?programaId=${encodeURIComponent(programaId)}`;
+        await apiManager.delete(endpointQuitar);
 
-        if (window.UndoManager && programaPrevio != null) {
+        if (window.UndoManager) {
             const queryPos = (posicionPrevia != null) ? `?posicion=${encodeURIComponent(posicionPrevia)}` : '';
             window.UndoManager.record({
-                do: async () => { await apiManager.delete(`/api/concursantes/${concursanteId}/desasignar-programa`); },
-                undo: async () => { await apiManager.post(`/api/concursantes/${concursanteId}/asignar-programa/${programaPrevio}${queryPos}`, {}); },
-                label: `Quitar concursante ${concursanteId} del programa ${programaPrevio}`,
-                scrollSelectors: [selectorProgramaVisible(programaPrevio)]
+                do: async () => { await apiManager.delete(endpointQuitar); },
+                undo: async () => { await apiManager.post(`/api/concursantes/${concursanteId}/asignar-programa/${programaId}${queryPos}`, {}); },
+                label: `Quitar concursante ${concursanteId} del programa ${programaId}`,
+                scrollSelectors: [selectorProgramaVisible(programaId)]
             });
         }
         
-        // Recargar programas
         await refrescarVistaProgramas();
+
+        const sigueAsignado = (concursantesPorPrograma[clavePrograma] || [])
+            .some(c => String(c.id) === String(concursanteId));
+        if (sigueAsignado) {
+            mostrarError('El concursante sigue asignado tras desasignar. Recarga e inténtalo de nuevo.');
+            return;
+        }
         
         mostrarMensaje('Concursante quitado del programa correctamente', 'success');
     } catch (error) {

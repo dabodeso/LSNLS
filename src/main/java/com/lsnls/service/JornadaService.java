@@ -459,10 +459,35 @@ public class JornadaService {
                     pieCuest.putIfAbsent(c.getCuestionario().getId(), pieDesdeConcursante(c, nombreJornada));
                 }
                 opcionesExport.put(ExcelExportService.OPCION_PIE_CUESTIONARIO, pieCuest);
+            } else {
+                // Pre-completada: forzar notas_direccion frescas desde BBDD en los slots
+                // (el Excel las pinta en NOTAS DIRECCIÓN de CUESTIONARIOS / COMBOS).
+                hidratarNotasDireccionParaExport(jornada);
             }
             return excelExportService.exportarJornada(jornada, opcionesExport);
         } catch (Exception e) {
             throw new RuntimeException("Error al generar Excel: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Recarga {@code notas_direccion} de cada cuestionario/combo asignado desde la BBDD
+     * para que el export pre-completada no dependa de un grafo Hibernate posiblemente incompleto.
+     */
+    private void hidratarNotasDireccionParaExport(Jornada jornada) {
+        for (Cuestionario c : jornada.getCuestionariosPorSlot()) {
+            if (c == null || c.getId() == null) {
+                continue;
+            }
+            cuestionarioRepository.findById(c.getId()).ifPresent(db ->
+                    c.setNotasDireccion(db.getNotasDireccion()));
+        }
+        for (Combo c : jornada.getCombosPorSlot()) {
+            if (c == null || c.getId() == null) {
+                continue;
+            }
+            comboRepository.findById(c.getId()).ifPresent(db ->
+                    c.setNotasDireccion(db.getNotasDireccion()));
         }
     }
 

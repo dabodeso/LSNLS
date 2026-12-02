@@ -6,6 +6,7 @@ import com.lsnls.entity.Concursante;
 import com.lsnls.entity.Cuestionario;
 import com.lsnls.entity.Jornada;
 import com.lsnls.entity.Programa;
+import com.lsnls.entity.ProgramaConcursante;
 import com.lsnls.entity.Usuario;
 import com.lsnls.repository.ComboRepository;
 import com.lsnls.repository.ConcursanteRepository;
@@ -16,6 +17,7 @@ import com.lsnls.repository.ProgramaRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -25,10 +27,16 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 
 import javax.persistence.EntityManager;
 import javax.persistence.Query;
 import javax.persistence.TypedQuery;
+import javax.persistence.criteria.CriteriaBuilder;
+import javax.persistence.criteria.CriteriaQuery;
+import javax.persistence.criteria.Path;
+import javax.persistence.criteria.Predicate;
+import javax.persistence.criteria.Root;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collections;
@@ -46,6 +54,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -78,6 +87,10 @@ class ConcursanteServiceTest {
         when(authorizationService.canEditProgramacionConcursante()).thenReturn(true);
         when(authorizationService.canEditConcursante(any())).thenReturn(true);
         when(programaConcursanteRepository.findByProgramaIdOrderByOrdenEscaletaAscIdAsc(any()))
+                .thenReturn(Collections.emptyList());
+        when(programaConcursanteRepository.findByConcursanteId(any()))
+                .thenReturn(Collections.emptyList());
+        when(concursanteRepository.findByNumeroProgramaOrderByNumeroConcursanteAsc(anyInt()))
                 .thenReturn(Collections.emptyList());
         when(entityManager.createQuery(anyString(), any(Class.class))).thenReturn((TypedQuery) typedQuery);
         when(entityManager.createQuery(anyString())).thenReturn(typedQuery);
@@ -131,6 +144,35 @@ class ConcursanteServiceTest {
         List<ConcursanteDTO> result = concursanteService.findAll();
         assertEquals(1, result.size());
         assertEquals("Ana", result.get(0).getNombre());
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void findAllPaginatedWithFilters_numeroConcursanteUsaIgualdadExacta() {
+        when(concursanteRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(Collections.singletonList(concursanteBase())));
+
+        Pageable pageable = PageRequest.of(0, 25);
+        Page<ConcursanteDTO> result = concursanteService.findAllPaginatedWithFilters(
+                pageable, "12", null, null, null, null, null, null, null, null, null);
+
+        assertEquals(1, result.getTotalElements());
+
+        ArgumentCaptor<Specification> captor = ArgumentCaptor.forClass(Specification.class);
+        verify(concursanteRepository).findAll(captor.capture(), eq(pageable));
+
+        Root root = mock(Root.class);
+        CriteriaQuery cq = mock(CriteriaQuery.class);
+        CriteriaBuilder cb = mock(CriteriaBuilder.class);
+        Path numeroPath = mock(Path.class);
+        Predicate equalPred = mock(Predicate.class);
+        when(root.get("numeroConcursante")).thenReturn(numeroPath);
+        when(cb.equal(numeroPath, 12)).thenReturn(equalPred);
+
+        captor.getValue().toPredicate(root, cq, cb);
+
+        verify(cb).equal(numeroPath, 12);
+        verify(cb, never()).like(any(), anyString());
     }
 
     @Test
@@ -354,7 +396,11 @@ class ConcursanteServiceTest {
         Concursante c = concursanteBase();
         c.setEstado("EDITADO");
         when(concursanteRepository.findById(1L)).thenReturn(Optional.of(c));
-        when(concursanteRepository.countByNumeroProgramaAndOrdenEscaletaAndIdNot(8, 2, 1L)).thenReturn(1L);
+        Concursante ocupante = new Concursante();
+        ocupante.setId(99L);
+        ocupante.setOrdenEscaleta(2);
+        when(concursanteRepository.findByNumeroProgramaOrderByNumeroConcursanteAsc(8))
+            .thenReturn(Collections.singletonList(ocupante));
 
         RuntimeException ex = assertThrows(RuntimeException.class,
             () -> concursanteService.asignarAPrograma(1L, 8L, 2));
@@ -390,10 +436,13 @@ class ConcursanteServiceTest {
         c.setEstado("editado");
         when(concursanteRepository.findById(1L)).thenReturn(Optional.of(c));
         Concursante a = new Concursante();
+        a.setId(10L);
         a.setOrdenEscaleta(1);
         Concursante b = new Concursante();
+        b.setId(11L);
         b.setOrdenEscaleta(2);
         Concursante d = new Concursante();
+        d.setId(12L);
         d.setOrdenEscaleta(3);
         when(concursanteRepository.findByNumeroProgramaOrderByNumeroConcursanteAsc(8))
             .thenReturn(Arrays.asList(a, b, d));
@@ -456,6 +505,46 @@ class ConcursanteServiceTest {
         assertNull(result.getNumeroPrograma());
         assertNull(result.getOrdenEscaleta());
         assertEquals("editado", result.getEstado());
+        verify(programaConcursanteRepository).deleteByProgramaIdAndConcursanteId(8L, 1L);
+    }
+
+    @Test
+    void desasignarDePrograma_conProgramaId_limpiaEnlaceAunqueFichaAponteAOtro() {
+        Concursante c = concursanteBase();
+        c.setNumeroPrograma(99);
+        c.setOrdenEscaleta(1);
+        c.setEstado("programado");
+        when(concursanteRepository.findById(1L)).thenReturn(Optional.of(c));
+
+        ConcursanteDTO result = concursanteService.desasignarDePrograma(1L, 8L);
+
+        assertEquals(99, result.getNumeroPrograma());
+        assertEquals(1, result.getOrdenEscaleta());
+        assertEquals("programado", result.getEstado());
+        verify(programaConcursanteRepository).deleteByProgramaIdAndConcursanteId(8L, 1L);
+    }
+
+    @Test
+    void desasignarDePrograma_limpiaFichaYEnlaceDelMismoPrograma() {
+        Concursante c = concursanteBase();
+        c.setNumeroPrograma(8);
+        c.setOrdenEscaleta(2);
+        c.setEstado("programado");
+        when(concursanteRepository.findById(1L)).thenReturn(Optional.of(c));
+        ProgramaConcursante enlace = new ProgramaConcursante();
+        enlace.setId(50L);
+        enlace.setProgramaId(8L);
+        enlace.setConcursanteId(1L);
+        enlace.setOrdenEscaleta(2);
+        when(programaConcursanteRepository.findByConcursanteId(1L))
+            .thenReturn(Collections.singletonList(enlace));
+
+        ConcursanteDTO result = concursanteService.desasignarDePrograma(1L, 8L);
+
+        assertNull(result.getNumeroPrograma());
+        assertNull(result.getOrdenEscaleta());
+        assertEquals("editado", result.getEstado());
+        verify(programaConcursanteRepository).deleteByProgramaIdAndConcursanteId(8L, 1L);
     }
 
     @Test

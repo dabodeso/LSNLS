@@ -10,6 +10,7 @@ import com.lsnls.entity.PreguntaCuestionario;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.ss.usermodel.PrintSetup;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -17,6 +18,7 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Collections;
@@ -26,7 +28,10 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,7 +40,7 @@ class ExcelExportServiceTest {
     private final ExcelExportService excelExportService = new ExcelExportService();
 
     @Test
-    void exportarJornadaVacia_generaPlantillaConSeisHuecosVacios() throws Exception {
+    void exportarJornadaVacia_generaPlantillaConSeisBloquesVacios() throws Exception {
         Jornada jornada = new Jornada();
         jornada.setNombre("Jornada test");
         jornada.setFechaJornada(LocalDate.of(2026, 8, 24));
@@ -47,22 +52,45 @@ class ExcelExportServiceTest {
         assertTrue(bytes.length > 0);
         try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
             assertEquals(2, wb.getNumberOfSheets());
-            assertEquals("CUESTIONARIOS", wb.getSheetAt(0).getSheetName());
-            assertEquals("COMBOS", wb.getSheetAt(1).getSheetName());
+            assertEquals("CUESTIONARIOS ADJUDICADOS", wb.getSheetAt(0).getSheetName());
+            assertEquals("COMBOS ADJUDICADOS", wb.getSheetAt(1).getSheetName());
 
             Sheet hojaCuest = wb.getSheetAt(0);
-            assertEquals("JORNADA: Jornada test - 2026-08-24",
-                    hojaCuest.getRow(0).getCell(0).getStringCellValue());
-            assertEquals("CUESTIONARIO 1 (ID: )", hojaCuest.getRow(2).getCell(0).getStringCellValue());
-            assertEquals("TEMÁTICA", hojaCuest.getRow(3).getCell(0).getStringCellValue());
-            assertEquals("CUESTIONARIO 6 (ID: )", hojaCuest.getRow(67).getCell(0).getStringCellValue());
+            assertEquals("CUEST", hojaCuest.getRow(0).getCell(0).getStringCellValue());
+            assertEquals("", valor(hojaCuest, 1, 0));
+            assertEquals("CONCURSANTE", hojaCuest.getRow(6).getCell(0).getStringCellValue());
+            assertEquals("NOTAS DIRECCIÓN", hojaCuest.getRow(9).getCell(0).getStringCellValue());
+            assertEquals("NOTAS GUION", hojaCuest.getRow(10).getCell(0).getStringCellValue());
+            assertEquals("CUEST", hojaCuest.getRow(55).getCell(0).getStringCellValue());
+            assertEquals("", valor(hojaCuest, 56, 0));
 
             Sheet hojaCombos = wb.getSheetAt(1);
-            assertEquals("COMBOS - JORNADA: Jornada test - 2026-08-24",
-                    hojaCombos.getRow(0).getCell(0).getStringCellValue());
-            assertEquals("COMBO 1 (ID: )", hojaCombos.getRow(2).getCell(0).getStringCellValue());
-            assertEquals("COMBO 6 (ID: )", hojaCombos.getRow(62).getCell(0).getStringCellValue());
+            assertEquals("COMBO", hojaCombos.getRow(0).getCell(0).getStringCellValue());
+            assertEquals("", valor(hojaCombos, 1, 0));
+            assertEquals("CONCURSANTE", hojaCombos.getRow(4).getCell(0).getStringCellValue());
+            assertEquals("NOTAS DIRECCIÓN", hojaCombos.getRow(7).getCell(0).getStringCellValue());
+            assertEquals("NOTAS GUION", hojaCombos.getRow(8).getCell(0).getStringCellValue());
+            assertEquals("COMBO", hojaCombos.getRow(45).getCell(0).getStringCellValue());
+            assertEquals("", valor(hojaCombos, 46, 0));
+
+            assertEquals("CUESTIONARIOS - Jornada test", hojaCuest.getHeader().getCenter());
+            assertEquals("COMBOS - Jornada test", hojaCombos.getHeader().getCenter());
+            assertFalse(hojaCuest.getHeader().getCenter().contains("Jornada 2"));
+            assertFalse(hojaCombos.getHeader().getCenter().contains("Jornada 2"));
+            assertFalse(textoHoja(hojaCuest).contains("Jornada 2"));
+            assertFalse(textoHoja(hojaCombos).contains("Jornada 2"));
         }
+    }
+
+    @Test
+    void cabeceraImpresion_sustituyeJornadaMuestraDeLaPlantilla() {
+        assertEquals("Cuestionarios - Jornada 322",
+                ExcelExportService.sustituirJornadaMuestra("Cuestionarios - Jornada 2", "Jornada 322"));
+        assertEquals("Combos - 450",
+                ExcelExportService.sustituirJornadaMuestra("Combos - Jornada 2", "450"));
+        assertEquals("Página &P de &N",
+                ExcelExportService.sustituirJornadaMuestra("Página &P de &N", "322"));
+        assertNull(ExcelExportService.sustituirJornadaMuestra(null, "322"));
     }
 
     @Test
@@ -78,50 +106,105 @@ class ExcelExportServiceTest {
 
         try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
             Sheet hoja = wb.getSheetAt(0);
-            assertEquals("JORNADA: Grabación - 2026-01-15", hoja.getRow(0).getCell(0).getStringCellValue());
-            assertEquals("CUESTIONARIO 1 (ID: 101)", hoja.getRow(2).getCell(0).getStringCellValue());
-            assertEquals("TEMÁTICA", hoja.getRow(3).getCell(0).getStringCellValue());
-            assertEquals("NIVEL", hoja.getRow(3).getCell(1).getStringCellValue());
-            assertEquals("REC", hoja.getRow(3).getCell(5).getStringCellValue());
+            assertEquals("CUEST", hoja.getRow(0).getCell(0).getStringCellValue());
+            assertEquals("NIVEL", hoja.getRow(0).getCell(2).getStringCellValue());
+            assertEquals("REC", hoja.getRow(0).getCell(6).getStringCellValue());
+            assertEquals("101", hoja.getRow(1).getCell(0).getStringCellValue());
 
-            // Cuatro preguntas; niveles como en plantilla BBDD (NLS, no NOLS)
-            assertEquals("1LS", hoja.getRow(4).getCell(1).getStringCellValue());
-            assertEquals("2NLS", hoja.getRow(5).getCell(1).getStringCellValue());
-            assertEquals("3LS", hoja.getRow(6).getCell(1).getStringCellValue());
-            assertEquals("4NLS", hoja.getRow(7).getCell(1).getStringCellValue());
-            assertEquals("Pregunta 1LS del 101", hoja.getRow(4).getCell(2).getStringCellValue());
+            // Cuatro preguntas; niveles como en plantilla (NLS→NOLS)
+            assertEquals("1LS", hoja.getRow(1).getCell(2).getStringCellValue());
+            assertEquals("2NOLS", hoja.getRow(2).getCell(2).getStringCellValue());
+            assertEquals("3LS", hoja.getRow(3).getCell(2).getStringCellValue());
+            assertEquals("4NOLS", hoja.getRow(4).getCell(2).getStringCellValue());
+            assertEquals("Pregunta 1LS del 101", hoja.getRow(1).getCell(3).getStringCellValue());
+            assertEquals("", valor(hoja, 5, 0));
 
-            // Pie vacío para grabación (etiquetas con dos puntos, GRABACION sin tilde)
-            assertEquals("CONCURSANTE:", hoja.getRow(8).getCell(0).getStringCellValue());
-            assertEquals("RESULTADO:", hoja.getRow(9).getCell(0).getStringCellValue());
-            assertEquals("GRABACION:", hoja.getRow(10).getCell(0).getStringCellValue());
-            assertEquals("NOTAS DIRECCIÓN:", hoja.getRow(11).getCell(0).getStringCellValue());
-            assertEquals("NOTAS GUION:", hoja.getRow(12).getCell(0).getStringCellValue());
-            assertEquals("", hoja.getRow(8).getCell(1).getStringCellValue());
+            assertEquals("CONCURSANTE", hoja.getRow(6).getCell(0).getStringCellValue());
+            assertEquals("RESULTADO", hoja.getRow(7).getCell(0).getStringCellValue());
+            assertEquals("GRABACIÓN", hoja.getRow(8).getCell(0).getStringCellValue());
+            assertEquals("NOTAS DIRECCIÓN", hoja.getRow(9).getCell(0).getStringCellValue());
+            assertEquals("NOTAS GUION", hoja.getRow(10).getCell(0).getStringCellValue());
+            assertEquals("", valor(hoja, 6, 3));
+            assertEquals("", valor(hoja, 10, 3));
 
-            // Tamaños como PLANTILLA JORNADAS PARA BBDD.XLSX (CUESTIONARIOS)
-            assertEquals(Math.round(13.7109375 * 256), hoja.getColumnWidth(0));
-            assertEquals(Math.round(7.7109375 * 256), hoja.getColumnWidth(1));
-            assertEquals(Math.round(44.7109375 * 256), hoja.getColumnWidth(2));
-            assertEquals(Math.round(20.5703125 * 256), hoja.getColumnWidth(3));
-            assertEquals(Math.round(37.7109375 * 256), hoja.getColumnWidth(4));
-            assertEquals(Math.round(7.7109375 * 256), hoja.getColumnWidth(5));
-            assertEquals(21f, hoja.getRow(0).getHeightInPoints(), 0.01f);
-            assertEquals(15.75f, hoja.getRow(2).getHeightInPoints(), 0.01f);
-            assertEquals(15f, hoja.getRow(3).getHeightInPoints(), 0.01f);
+            // Plantilla: A:C etiqueta y D:G valor en filas de pie
+            for (int filaPie = 6; filaPie <= 10; filaPie++) {
+                final int fila = filaPie;
+                assertTrue(hoja.getMergedRegions().stream()
+                                .anyMatch(r -> r.getFirstRow() == fila && r.getLastRow() == fila
+                                        && r.getFirstColumn() == 0 && r.getLastColumn() == 2),
+                        "Falta merge A:C en fila de pie " + filaPie);
+                assertTrue(hoja.getMergedRegions().stream()
+                                .anyMatch(r -> r.getFirstRow() == fila && r.getLastRow() == fila
+                                        && r.getFirstColumn() == 3 && r.getLastColumn() == 6),
+                        "Falta merge D:G en fila de pie " + filaPie);
+            }
+
+            assertEquals(Math.round(6.85546875 * 256), hoja.getColumnWidth(0));
+            assertEquals(Math.round(6.7109375 * 256), hoja.getColumnWidth(2));
+            assertEquals(Math.round(50.5703125 * 256), hoja.getColumnWidth(3));
+            assertEquals(Math.round(19.5703125 * 256), hoja.getColumnWidth(4));
+            assertEquals(Math.round(44.28515625 * 256), hoja.getColumnWidth(5));
+            assertEquals(Math.round(8.42578125 * 256), hoja.getColumnWidth(6));
+            assertEquals(15.75f, hoja.getRow(0).getHeightInPoints(), 0.01f);
+            assertEquals(39.95f, hoja.getRow(1).getHeightInPoints(), 0.01f);
             assertEquals(39.95f, hoja.getRow(4).getHeightInPoints(), 0.01f);
-            assertEquals(39.95f, hoja.getRow(7).getHeightInPoints(), 0.01f);
-            assertEquals(33f, hoja.getRow(8).getHeightInPoints(), 0.01f);
-            assertEquals(33f, hoja.getRow(11).getHeightInPoints(), 0.01f);
-            assertEquals(195f, hoja.getRow(12).getHeightInPoints(), 0.01f);
+            assertEquals(33f, hoja.getRow(6).getHeightInPoints(), 0.01f);
+            assertEquals(33f, hoja.getRow(9).getHeightInPoints(), 0.01f);
+            assertEquals(164.40f, hoja.getRow(10).getHeightInPoints(), 0.01f);
 
-            // Hueco 2 vacío sigue el mismo layout
-            assertEquals("CUESTIONARIO 2 (ID: )", hoja.getRow(15).getCell(0).getStringCellValue());
+            assertEquals("CUEST", hoja.getRow(11).getCell(0).getStringCellValue());
+            assertEquals("", valor(hoja, 12, 0));
+            assertEquals(164.40f, hoja.getRow(21).getHeightInPoints(), 0.01f);
 
-            assertTrue(hoja.getMergedRegions().stream()
-                    .anyMatch(r -> r.getFirstRow() == 0 && r.getFirstColumn() == 0 && r.getLastColumn() == 5));
-            assertTrue(hoja.getMergedRegions().stream()
-                    .anyMatch(r -> r.getFirstRow() == 2 && r.getFirstColumn() == 0 && r.getLastColumn() == 5));
+            assertPrintSetupPlantilla(hoja);
+            assertFuentesPlantillaCuestionarios(hoja);
+        }
+    }
+
+    @Test
+    void preCompletada_rellenaNotasDireccionDelCuestionarioYCombo() throws Exception {
+        Jornada jornada = new Jornada();
+        jornada.setNombre("Grabación");
+        jornada.setFechaJornada(LocalDate.of(2026, 1, 15));
+
+        Cuestionario cuestionario = cuestionarioConPreguntas(101L);
+        cuestionario.setNotasDireccion("Nota dirección del cuest en jornada");
+        Combo combo = comboConPreguntas(201L);
+        combo.setNotasDireccion("Nota dirección del combo en jornada");
+
+        jornada.reemplazarCuestionariosPorSlot(Arrays.asList(
+                cuestionario, null, null, null, null, null));
+        jornada.reemplazarCombosPorSlot(Arrays.asList(
+                combo, null, null, null, null, null));
+
+        byte[] bytes = excelExportService.exportarJornada(jornada, null);
+
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            Sheet hojaCuest = wb.getSheetAt(0);
+            assertEquals("NOTAS DIRECCIÓN", hojaCuest.getRow(9).getCell(0).getStringCellValue());
+            assertEquals("Nota dirección del cuest en jornada",
+                    hojaCuest.getRow(9).getCell(3).getStringCellValue());
+            assertEquals(HorizontalAlignment.LEFT,
+                    hojaCuest.getRow(9).getCell(3).getCellStyle().getAlignment());
+            assertEquals("NOTAS GUION", hojaCuest.getRow(10).getCell(0).getStringCellValue());
+            assertEquals("", valor(hojaCuest, 10, 3));
+            assertEquals("", valor(hojaCuest, 6, 3));
+            assertEquals("", valor(hojaCuest, 8, 3));
+
+            Sheet hojaCombos = wb.getSheetAt(1);
+            assertEquals("NOTAS DIRECCIÓN", hojaCombos.getRow(7).getCell(0).getStringCellValue());
+            assertEquals("Nota dirección del combo en jornada",
+                    hojaCombos.getRow(7).getCell(5).getStringCellValue());
+            assertEquals(HorizontalAlignment.LEFT,
+                    hojaCombos.getRow(7).getCell(5).getCellStyle().getAlignment());
+            assertEquals("NOTAS GUION", hojaCombos.getRow(8).getCell(0).getStringCellValue());
+            assertEquals("", valor(hojaCombos, 8, 5));
+            assertEquals("", valor(hojaCombos, 4, 5));
+            assertEquals("", valor(hojaCombos, 6, 5));
+
+            assertPrintSetupPlantilla(hojaCuest);
+            assertPrintSetupPlantilla(hojaCombos);
         }
     }
 
@@ -139,12 +222,12 @@ class ExcelExportServiceTest {
 
         try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
             Sheet hojaCuest = wb.getSheetAt(0);
-            assertEquals("CUESTIONARIO 1 (ID: 101)", hojaCuest.getRow(2).getCell(0).getStringCellValue());
+            assertEquals("101", hojaCuest.getRow(1).getCell(0).getStringCellValue());
             // El id de combo no aparece en el bloque de cuestionarios pre-completada
             String texto = textoHoja(hojaCuest);
             assertTrue(texto.contains("101"));
-            assertTrue(!texto.contains("999") || textoHoja(wb.getSheetAt(1)).contains("999"));
-            assertEquals("COMBO 1 (ID: 999)", wb.getSheetAt(1).getRow(2).getCell(0).getStringCellValue());
+            assertFalse(texto.contains("999"));
+            assertEquals("999", wb.getSheetAt(1).getRow(1).getCell(0).getStringCellValue());
         }
     }
 
@@ -161,42 +244,51 @@ class ExcelExportServiceTest {
 
         try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
             Sheet hoja = wb.getSheetAt(1);
-            assertEquals("COMBOS - JORNADA: Grabación - 2026-01-15",
-                    hoja.getRow(0).getCell(0).getStringCellValue());
-            assertEquals("COMBO 1 (ID: 201)", hoja.getRow(2).getCell(0).getStringCellValue());
-            assertEquals("TEMÁTICA", hoja.getRow(3).getCell(0).getStringCellValue());
-            assertEquals("FAC", hoja.getRow(3).getCell(2).getStringCellValue());
-            assertEquals("REC", hoja.getRow(3).getCell(7).getStringCellValue());
+            assertEquals("COMBO", hoja.getRow(0).getCell(0).getStringCellValue());
+            assertEquals("FAC", hoja.getRow(0).getCell(3).getStringCellValue());
+            assertEquals("REC", hoja.getRow(0).getCell(8).getStringCellValue());
+            assertEquals("201", hoja.getRow(1).getCell(0).getStringCellValue());
 
-            assertEquals("Cine", hoja.getRow(4).getCell(0).getStringCellValue());
-            assertEquals("P", hoja.getRow(4).getCell(1).getStringCellValue());
-            assertEquals("X2", hoja.getRow(4).getCell(2).getStringCellValue());
-            assertEquals("X3", hoja.getRow(5).getCell(2).getStringCellValue());
-            assertEquals("5LS", hoja.getRow(4).getCell(3).getStringCellValue());
+            assertEquals("P", hoja.getRow(1).getCell(2).getStringCellValue());
+            assertEquals("X2", hoja.getRow(1).getCell(3).getStringCellValue());
+            assertEquals("X3", hoja.getRow(2).getCell(3).getStringCellValue());
+            assertEquals("5LS", hoja.getRow(1).getCell(4).getStringCellValue());
+            assertEquals("Pregunta PM1 del 201", hoja.getRow(1).getCell(5).getStringCellValue());
 
-            assertEquals("CONCURSANTE:", hoja.getRow(7).getCell(0).getStringCellValue());
-            assertEquals("NOTAS DIRECCIÓN:", hoja.getRow(10).getCell(0).getStringCellValue());
-            assertEquals("NOTAS GUION:", hoja.getRow(11).getCell(0).getStringCellValue());
+            assertEquals("CONCURSANTE", hoja.getRow(4).getCell(0).getStringCellValue());
+            assertEquals("NOTAS DIRECCIÓN", hoja.getRow(7).getCell(0).getStringCellValue());
+            assertEquals("NOTAS GUION", hoja.getRow(8).getCell(0).getStringCellValue());
 
-            // Tamaños como PLANTILLA JORNADAS PARA BBDD.XLSX (COMBOS)
-            assertEquals(Math.round(12.7109375 * 256), hoja.getColumnWidth(0));
-            assertEquals(Math.round(6.7109375 * 256), hoja.getColumnWidth(1));
-            assertEquals(Math.round(6.7109375 * 256), hoja.getColumnWidth(2));
-            assertEquals(Math.round(6.7109375 * 256), hoja.getColumnWidth(3));
-            assertEquals(Math.round(44.7109375 * 256), hoja.getColumnWidth(4));
-            assertEquals(Math.round(16.7109375 * 256), hoja.getColumnWidth(5));
-            assertEquals(Math.round(30.7109375 * 256), hoja.getColumnWidth(6));
-            assertEquals(Math.round(6.7109375 * 256), hoja.getColumnWidth(7));
-            assertEquals(21f, hoja.getRow(0).getHeightInPoints(), 0.01f);
-            assertEquals(15.75f, hoja.getRow(2).getHeightInPoints(), 0.01f);
-            assertEquals(50.1f, hoja.getRow(4).getHeightInPoints(), 0.01f);
-            assertEquals(50.1f, hoja.getRow(6).getHeightInPoints(), 0.01f);
+            for (int filaPie = 4; filaPie <= 8; filaPie++) {
+                final int fila = filaPie;
+                assertTrue(hoja.getMergedRegions().stream()
+                                .anyMatch(r -> r.getFirstRow() == fila && r.getLastRow() == fila
+                                        && r.getFirstColumn() == 0 && r.getLastColumn() == 4),
+                        "Falta merge A:E en fila de pie " + filaPie);
+                assertTrue(hoja.getMergedRegions().stream()
+                                .anyMatch(r -> r.getFirstRow() == fila && r.getLastRow() == fila
+                                        && r.getFirstColumn() == 5 && r.getLastColumn() == 8),
+                        "Falta merge F:I en fila de pie " + filaPie);
+            }
+
+            assertEquals(Math.round(7.28515625 * 256), hoja.getColumnWidth(0));
+            assertEquals(Math.round(4.42578125 * 256), hoja.getColumnWidth(2));
+            assertEquals(Math.round(4.7109375 * 256), hoja.getColumnWidth(3));
+            assertEquals(Math.round(6.7109375 * 256), hoja.getColumnWidth(4));
+            assertEquals(Math.round(45 * 256), hoja.getColumnWidth(5));
+            assertEquals(Math.round(17.140625 * 256), hoja.getColumnWidth(6));
+            assertEquals(Math.round(43 * 256), hoja.getColumnWidth(7));
+            assertEquals(Math.round(8.42578125 * 256), hoja.getColumnWidth(8));
+            assertEquals(15.75f, hoja.getRow(0).getHeightInPoints(), 0.01f);
+            assertEquals(50.1f, hoja.getRow(1).getHeightInPoints(), 0.01f);
+            assertEquals(50.1f, hoja.getRow(3).getHeightInPoints(), 0.01f);
+            assertEquals(33f, hoja.getRow(4).getHeightInPoints(), 0.01f);
             assertEquals(33f, hoja.getRow(7).getHeightInPoints(), 0.01f);
-            assertEquals(33f, hoja.getRow(10).getHeightInPoints(), 0.01f);
-            assertEquals(210f, hoja.getRow(11).getHeightInPoints(), 0.01f);
+            assertEquals(202.8f, hoja.getRow(8).getHeightInPoints(), 0.01f);
+            assertEquals(202.8f, hoja.getRow(17).getHeightInPoints(), 0.01f);
 
-            assertTrue(hoja.getMergedRegions().stream()
-                    .anyMatch(r -> r.getFirstRow() == 2 && r.getFirstColumn() == 0 && r.getLastColumn() == 7));
+            assertPrintSetupPlantilla(hoja);
+            assertFuentesPlantillaCombos(hoja);
         }
     }
 
@@ -265,12 +357,21 @@ class ExcelExportServiceTest {
             assertEquals("NOTAS DIRECCIÓN", hoja.getRow(9).getCell(0).getStringCellValue());
             assertEquals("Notas de grabación del plató",
                     hoja.getRow(10).getCell(2).getStringCellValue());
+            assertEquals(33f, hoja.getRow(6).getHeightInPoints(), 0.01f);
+            assertEquals(33f, hoja.getRow(7).getHeightInPoints(), 0.01f);
+            assertEquals(33f, hoja.getRow(8).getHeightInPoints(), 0.01f);
+            assertEquals(33f, hoja.getRow(9).getHeightInPoints(), 0.01f);
+            assertEquals(216f, hoja.getRow(10).getHeightInPoints(), 0.01f);
             assertEquals(HorizontalAlignment.CENTER,
                     hoja.getRow(6).getCell(2).getCellStyle().getAlignment());
             assertEquals(HorizontalAlignment.CENTER,
                     hoja.getRow(7).getCell(2).getCellStyle().getAlignment());
             assertEquals(HorizontalAlignment.CENTER,
                     hoja.getRow(8).getCell(2).getCellStyle().getAlignment());
+            assertEquals(HorizontalAlignment.LEFT,
+                    hoja.getRow(9).getCell(2).getCellStyle().getAlignment());
+            assertEquals(HorizontalAlignment.LEFT,
+                    hoja.getRow(10).getCell(2).getCellStyle().getAlignment());
             assertTrue(hoja.getMergedRegions().stream()
                     .anyMatch(r -> r.getFirstRow() == 2 && r.getLastRow() == 4
                             && r.getFirstColumn() == 0 && r.getLastColumn() == 0));
@@ -353,20 +454,20 @@ class ExcelExportServiceTest {
         byte[] bytes = excelExportService.exportarJornada(jornada, opciones);
 
         try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
-            assertEquals("COMBO 1 (ID: 331 (312/216))",
-                    wb.getSheetAt(1).getRow(2).getCell(0).getStringCellValue());
+            assertEquals("331 (312/216)",
+                    wb.getSheetAt(1).getRow(1).getCell(0).getStringCellValue());
         }
     }
 
     @Test
-    void sePintanLosSeisHuecosYSoloSeRellenanLosOcupados() throws Exception {
+    void sePintanLosSeisBloquesYSoloSeRellenanLosOcupados() throws Exception {
         Jornada jornada = new Jornada();
         jornada.setNombre("Set Madrid");
         jornada.setFechaJornada(LocalDate.of(2026, 8, 24));
 
         Cuestionario[] cuestionarios = new Cuestionario[6];
         Combo[] combos = new Combo[6];
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 4; i++) {
             cuestionarios[i] = cuestionarioConPreguntas(101L + i);
             combos[i] = comboConPreguntas(201L + i);
         }
@@ -379,23 +480,21 @@ class ExcelExportServiceTest {
             Sheet hojaCuest = wb.getSheetAt(0);
             Sheet hojaCombos = wb.getSheetAt(1);
 
-            // Título + blanco + 6 bloques cuest (11 filas) + 5×2 blancos = 2 + 66 + 10 = 78 → lastRow 77
-            assertEquals(77, hojaCuest.getLastRowNum());
-            // Título + blanco + 6 bloques combo (10 filas) + 5×2 blancos = 2 + 60 + 10 = 72 → lastRow 71
-            assertEquals(71, hojaCombos.getLastRowNum());
+            assertEquals(65, hojaCuest.getLastRowNum());
+            assertEquals(53, hojaCombos.getLastRowNum());
 
-            String cuestionariosTxt = textoHoja(hojaCuest);
-            String combosTxt = textoHoja(hojaCombos);
-            for (int i = 0; i < 5; i++) {
-                assertTrue(cuestionariosTxt.contains("CUESTIONARIO " + (i + 1) + " (ID: " + (101 + i) + ")"),
-                        "Falta el cuestionario " + (101 + i));
-                assertTrue(combosTxt.contains("COMBO " + (i + 1) + " (ID: " + (201 + i) + ")"),
-                        "Falta el combo " + (201 + i));
+            for (int i = 0; i < 4; i++) {
+                assertEquals(String.valueOf(101 + i),
+                        hojaCuest.getRow(1 + i * 11).getCell(0).getStringCellValue());
+                assertEquals(String.valueOf(201 + i),
+                        hojaCombos.getRow(1 + i * 9).getCell(0).getStringCellValue());
             }
-            assertTrue(cuestionariosTxt.contains("CUESTIONARIO 6 (ID: )"));
-            assertTrue(combosTxt.contains("COMBO 6 (ID: )"));
-            assertTrue(cuestionariosTxt.contains("Pregunta 1LS"));
-            assertTrue(combosTxt.contains("Pregunta PM"));
+            assertEquals("", valor(hojaCuest, 45, 0));
+            assertEquals("", valor(hojaCombos, 37, 0));
+            assertEquals("CUEST", hojaCuest.getRow(55).getCell(0).getStringCellValue());
+            assertEquals("COMBO", hojaCombos.getRow(45).getCell(0).getStringCellValue());
+            assertTrue(textoHoja(hojaCuest).contains("Pregunta 1LS"));
+            assertTrue(textoHoja(hojaCombos).contains("Pregunta PM"));
         }
     }
 
@@ -478,5 +577,80 @@ class ExcelExportServiceTest {
             }
         }
         return sb.toString();
+    }
+
+    /**
+     * El export pre-completada debe conservar el page setup de la plantilla classpath
+     * (sin recrearlo a mano).
+     */
+    private static void assertPrintSetupPlantilla(Sheet hoja) throws Exception {
+        try (InputStream in = ExcelExportService.class.getResourceAsStream(ExcelExportService.PLANTILLA_RESOURCE)) {
+            assertNotNull(in, "Falta la plantilla en el classpath");
+            try (Workbook plantilla = WorkbookFactory.create(in)) {
+                Sheet ref = plantilla.getSheet(hoja.getSheetName());
+                assertNotNull(ref, "La plantilla no tiene hoja " + hoja.getSheetName());
+                PrintSetup esperado = ref.getPrintSetup();
+                PrintSetup actual = hoja.getPrintSetup();
+                assertEquals(esperado.getLandscape(), actual.getLandscape());
+                assertEquals(esperado.getPaperSize(), actual.getPaperSize());
+                assertEquals(ref.getFitToPage(), hoja.getFitToPage());
+                assertEquals(esperado.getFitWidth(), actual.getFitWidth());
+                assertEquals(esperado.getFitHeight(), actual.getFitHeight());
+                assertEquals(ref.getMargin(Sheet.TopMargin), hoja.getMargin(Sheet.TopMargin), 1e-9);
+                assertEquals(ref.getMargin(Sheet.BottomMargin), hoja.getMargin(Sheet.BottomMargin), 1e-9);
+                assertEquals(ref.getMargin(Sheet.LeftMargin), hoja.getMargin(Sheet.LeftMargin), 1e-9);
+                assertEquals(ref.getMargin(Sheet.RightMargin), hoja.getMargin(Sheet.RightMargin), 1e-9);
+                assertArrayEquals(ref.getRowBreaks(), hoja.getRowBreaks());
+            }
+        }
+    }
+
+    private static void assertFuentesPlantillaCuestionarios(Sheet hoja) {
+        var wb = hoja.getWorkbook();
+        var cabecera = wb.getFontAt(hoja.getRow(0).getCell(0).getCellStyle().getFontIndex());
+        assertEquals("Calibri", cabecera.getFontName());
+        assertTrue(cabecera.getBold());
+        var id = wb.getFontAt(hoja.getRow(1).getCell(0).getCellStyle().getFontIndex());
+        assertEquals("Calibri", id.getFontName());
+        var pregunta = wb.getFontAt(hoja.getRow(1).getCell(3).getCellStyle().getFontIndex());
+        assertEquals("Calibri", pregunta.getFontName());
+        assertFalse(pregunta.getBold());
+        var notasDireccion = wb.getFontAt(hoja.getRow(9).getCell(0).getCellStyle().getFontIndex());
+        assertTrue(notasDireccion.getBold());
+        var notasGuion = wb.getFontAt(hoja.getRow(10).getCell(0).getCellStyle().getFontIndex());
+        assertTrue(notasGuion.getBold());
+    }
+
+    private static void assertFuentesPlantillaCombos(Sheet hoja) {
+        var wb = hoja.getWorkbook();
+        var cabecera = wb.getFontAt(hoja.getRow(0).getCell(0).getCellStyle().getFontIndex());
+        assertEquals("Calibri", cabecera.getFontName());
+        var pregunta = wb.getFontAt(hoja.getRow(1).getCell(5).getCellStyle().getFontIndex());
+        assertEquals("Calibri", pregunta.getFontName());
+        var notasDireccion = wb.getFontAt(hoja.getRow(7).getCell(0).getCellStyle().getFontIndex());
+        assertTrue(notasDireccion.getBold());
+        var notasGuion = wb.getFontAt(hoja.getRow(8).getCell(0).getCellStyle().getFontIndex());
+        assertTrue(notasGuion.getBold());
+    }
+
+    private static String valor(Sheet hoja, int fila, int col) {
+        Row row = hoja.getRow(fila);
+        if (row == null) {
+            return "";
+        }
+        Cell cell = row.getCell(col);
+        if (cell == null) {
+            return "";
+        }
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue();
+        }
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return String.valueOf((long) cell.getNumericCellValue());
+        }
+        if (cell.getCellType() == CellType.BLANK) {
+            return "";
+        }
+        return cell.toString();
     }
 }

@@ -54,11 +54,11 @@ class ConcursanteControllerTest {
     void findAll_okAsc_devuelve200() {
         Page<ConcursanteDTO> page = new PageImpl<>(Collections.singletonList(dto(1L, "Ana")));
         when(concursanteService.findAllPaginatedWithFilters(
-                any(Pageable.class), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+                any(Pageable.class), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
                 .thenReturn(page);
 
         ResponseEntity<?> response = concursanteController.findAll(
-                0, 25, "numeroConcursante", "asc", null, null, null, null, null, null, null, null, null);
+                0, 25, "numeroConcursante", "asc", null, null, null, null, null, null, null, null, null, null);
 
         assertEquals(200, response.getStatusCodeValue());
         assertEquals(page, response.getBody());
@@ -68,11 +68,11 @@ class ConcursanteControllerTest {
     void findAll_okDesc_devuelve200() {
         Page<ConcursanteDTO> page = new PageImpl<>(Collections.emptyList());
         when(concursanteService.findAllPaginatedWithFilters(
-                any(Pageable.class), eq("activo"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+                any(Pageable.class), isNull(), eq("activo"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
                 .thenReturn(page);
 
         ResponseEntity<?> response = concursanteController.findAll(
-                0, 25, "nombre", "desc", "activo", null, null, null, null, null, null, null, null);
+                0, 25, "nombre", "desc", null, "activo", null, null, null, null, null, null, null, null);
 
         assertEquals(200, response.getStatusCodeValue());
     }
@@ -80,11 +80,11 @@ class ConcursanteControllerTest {
     @Test
     void findAll_excepcion_devuelve500() {
         when(concursanteService.findAllPaginatedWithFilters(
-                any(Pageable.class), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+                any(Pageable.class), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
                 .thenThrow(new RuntimeException("fail"));
 
         ResponseEntity<?> response = concursanteController.findAll(
-                0, 25, "id", "asc", null, null, null, null, null, null, null, null, null);
+                0, 25, "id", "asc", null, null, null, null, null, null, null, null, null, null);
 
         assertEquals(500, response.getStatusCodeValue());
     }
@@ -397,27 +397,27 @@ class ConcursanteControllerTest {
     @Test
     void desasignarDePrograma_ok_devuelve200() {
         ConcursanteDTO c = dto(1L, "Ana");
-        when(concursanteService.desasignarDePrograma(1L)).thenReturn(c);
+        when(concursanteService.desasignarDePrograma(1L, 8L)).thenReturn(c);
 
-        ResponseEntity<?> response = concursanteController.desasignarDePrograma(1L);
+        ResponseEntity<?> response = concursanteController.desasignarDePrograma(1L, 8L);
 
         assertEquals(200, response.getStatusCodeValue());
     }
 
     @Test
     void desasignarDePrograma_noEncontrado_devuelve404() {
-        when(concursanteService.desasignarDePrograma(1L)).thenThrow(new RuntimeException("no encontrado"));
+        when(concursanteService.desasignarDePrograma(1L, null)).thenThrow(new RuntimeException("no encontrado"));
 
-        ResponseEntity<?> response = concursanteController.desasignarDePrograma(1L);
+        ResponseEntity<?> response = concursanteController.desasignarDePrograma(1L, null);
 
         assertEquals(404, response.getStatusCodeValue());
     }
 
     @Test
     void desasignarDePrograma_runtime_devuelve400() {
-        when(concursanteService.desasignarDePrograma(1L)).thenThrow(new RuntimeException("otro"));
+        when(concursanteService.desasignarDePrograma(1L, null)).thenThrow(new RuntimeException("otro"));
 
-        ResponseEntity<?> response = concursanteController.desasignarDePrograma(1L);
+        ResponseEntity<?> response = concursanteController.desasignarDePrograma(1L, null);
 
         assertEquals(400, response.getStatusCodeValue());
     }

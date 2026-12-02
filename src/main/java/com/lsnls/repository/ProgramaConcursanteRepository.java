@@ -16,4 +16,6 @@ public interface ProgramaConcursanteRepository extends JpaRepository<ProgramaCon
     List<ProgramaConcursante> findByConcursanteId(Long concursanteId);
 
     List<ProgramaConcursante> findByConcursanteIdIn(Collection<Long> concursanteIds);
+
+    void deleteByProgramaIdAndConcursanteId(Long programaId, Long concursanteId);
 }

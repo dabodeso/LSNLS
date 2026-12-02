@@ -1,19 +1,16 @@
 package com.lsnls.service;
 
-import com.lsnls.config.SlotsJornada;
 import com.lsnls.entity.*;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.RegionUtil;
-import org.apache.poi.xssf.usermodel.DefaultIndexedColorMap;
-import org.apache.poi.xssf.usermodel.XSSFCellStyle;
-import org.apache.poi.xssf.usermodel.XSSFColor;
-import org.apache.poi.xssf.usermodel.XSSFFont;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -26,9 +23,10 @@ import java.util.Set;
 /**
  * Genera el Excel de una jornada.
  *
- * Antes de completar: layout exacto de {@code PLANTILLA JORNADAS PARA BBDD.XLSX}
- * (hojas CUESTIONARIOS / COMBOS, título de jornada, bloques por slot 1–6 con
- * {@code CUESTIONARIO N (ID: x)} / {@code COMBO N (ID: x)}, pie vacío para grabación).
+ * Antes de completar: copia {@code /excel/PLANTILLA_JORNADAS_PARA_BBDD.xlsx}
+ * (hojas CUESTIONARIOS/COMBOS ADJUDICADOS; layout, estilos, merges y saltos
+ * intactos) y solo sobrescribe IDs, preguntas, limpia el pie y escribe notas
+ * de dirección en la fila NOTAS DIRECCIÓN (NOTAS GUION queda vacía).
  *
  * Completada / post-grabación (con datos de pie): una pestaña por concursante,
  * pie relleno, nº de combo del concursante en A6 y la pregunta usada de ese
@@ -45,6 +43,9 @@ public class ExcelExportService {
 
     /** Pie de cada combo: id -> DatosPieBloque. (plantilla / compat; no crea pestañas en completada) */
     public static final String OPCION_PIE_COMBO = "pieCombo";
+
+    /** Recurso classpath con la plantilla pre-completada. */
+    public static final String PLANTILLA_RESOURCE = "/excel/PLANTILLA_JORNADAS_PARA_BBDD.xlsx";
 
     /** Valores de las filas de cierre de un bloque. */
     public static class DatosPieBloque {
@@ -122,40 +123,64 @@ public class ExcelExportService {
     private static final float ALTO_CABECERA = 15f;
     private static final float ALTO_PREGUNTA_CUESTIONARIO = 39.9f;
     private static final float ALTO_PIE_CUESTIONARIO = 33f;
-    private static final float ALTO_NOTAS_DIRECCION_CUESTIONARIO = 80f;
+    /** Misma altura que CONCURSANTE/RESULTADO/GRABACIÓN; NOTAS GUION sigue alta. */
+    private static final float ALTO_NOTAS_DIRECCION_CUESTIONARIO = 33f;
     private static final float ALTO_NOTAS_CUESTIONARIO = 216f;
 
-    // ---- Layout plantilla BBDD (pre-completada) ----
-    // Anchos/alturas tomados de PLANTILLA JORNADAS PARA BBDD.XLSX (attrs width/ht).
-    private static final String[] CABECERA_CUESTIONARIOS_PLANTILLA =
-            {"TEMÁTICA", "NIVEL", "PREGUNTA", "RESPUESTA", "DATOS EXTRA", "REC"};
-    private static final double[] ANCHOS_CUESTIONARIOS_PLANTILLA =
-            {13.7109375, 7.7109375, 44.7109375, 20.5703125, 37.7109375, 7.7109375};
+    // ---- Índices 0-based de la plantilla BBDD (no se recrea; solo se rellena) ----
+    private static final String HOJA_CUESTIONARIOS = "CUESTIONARIOS ADJUDICADOS";
+    private static final String HOJA_COMBOS = "COMBOS ADJUDICADOS";
+    /** Texto de muestra antiguo; se sustituye si aparece en cabecera/pie. */
+    private static final String JORNADA_MUESTRA_PLANTILLA = "Jornada 2";
+    /** La plantilla definitiva trae 6 bloques por hoja (1 por slot). */
+    private static final int BLOQUES_CUEST_PLANTILLA = 6;
+    private static final int BLOQUES_COMBO_PLANTILLA = 6;
+    private static final int FILA_PRIMER_BLOQUE_CUEST = 0;
+    /** Cabecera + 4 preguntas + fila vacía + 5 filas de pie. */
+    private static final int PASO_BLOQUE_CUEST = 11;
+    private static final int FILA_PRIMER_BLOQUE_COMBO = 0;
+    /** Cabecera + 3 preguntas + 5 filas de pie. */
+    private static final int PASO_BLOQUE_COMBO = 9;
+    private static final int OFF_PRIMERA_PREGUNTA = 1;
+    /** Solo las 4 preguntas del cuestionario; la fila intermedia queda vacía. */
+    private static final int FILAS_PREGUNTA_CUEST_PLANTILLA = 4;
+    private static final int OFF_PIE_INICIO_CUEST = 6;
+    private static final int OFF_PIE_INICIO_COMBO = 4;
+    /** CONCURSANTE, RESULTADO, GRABACIÓN, NOTAS DIRECCIÓN, NOTAS GUION. */
+    private static final int FILAS_PIE_PLANTILLA = 5;
+    private static final int OFF_NOTAS_DIRECCION_CUEST = 9;
+    private static final int OFF_NOTAS_DIRECCION_COMBO = 7;
+    /** Última fila de pie del bloque: NOTAS GUION. */
+    private static final int OFF_NOTAS_GUION_CUEST = 10;
+    private static final int OFF_NOTAS_GUION_COMBO = 8;
+    /** Alto NOTAS GUION (cuestionarios) en plantilla Excel: 164,40 pt. */
+    private static final float ALTO_NOTAS_GUION_CUEST_PLANTILLA = 164.40f;
+    /** Alto NOTAS GUION (combos) en plantilla Excel: 202,8 pt. */
+    private static final float ALTO_NOTAS_GUION_COMBO_PLANTILLA = 202.8f;
+    private static final int COL_ID_BLOQUE = 0;
+    private static final int COL_NIVEL_CUEST = 2;
+    private static final int COL_PREGUNTA_CUEST = 3;
+    private static final int COL_RESPUESTA_CUEST = 4;
+    private static final int COL_DATOS_EXTRA_CUEST = 5;
+    private static final int COL_REC_CUEST = 6;
+    private static final int COL_VALOR_PIE_CUEST = 3;
+    private static final int COL_TIPO_COMBO = 2;
+    private static final int COL_FAC_COMBO = 3;
+    private static final int COL_NIVEL_COMBO = 4;
+    private static final int COL_PREGUNTA_COMBO = 5;
+    private static final int COL_RESPUESTA_COMBO = 6;
+    private static final int COL_DATOS_EXTRA_COMBO = 7;
+    private static final int COL_REC_COMBO = 8;
+    private static final int COL_VALOR_PIE_COMBO = 5;
 
-    private static final String[] CABECERA_COMBOS_PLANTILLA =
-            {"TEMÁTICA", "TIPO", "FAC", "NIVEL", "PREGUNTA", "RESPUESTA", "DATOS EXTRA", "REC"};
-    private static final double[] ANCHOS_COMBOS_PLANTILLA =
-            {12.7109375, 6.7109375, 6.7109375, 6.7109375, 44.7109375, 16.7109375, 30.7109375, 6.7109375};
-
-    private static final String[] PIE_PLANTILLA =
-            {"CONCURSANTE:", "RESULTADO:", "GRABACION:", "NOTAS DIRECCIÓN:", "NOTAS GUION:"};
-    /** Alturas del pie CUESTIONARIOS (CONCURSANTE…NOTAS GUION); predominante en plantilla. */
-    private static final float[] ALTOS_PIE_CUESTIONARIO_PLANTILLA = {33f, 33f, 33f, 33f, 195f};
-    /** Alturas del pie COMBOS; predominante en plantilla. */
-    private static final float[] ALTOS_PIE_COMBO_PLANTILLA = {33f, 33f, 33f, 33f, 210f};
-
-    private static final float ALTO_TITULO_PLANTILLA = 21f;
-    private static final float ALTO_BLOQUE_PLANTILLA = 15.75f;
-    private static final float ALTO_CABECERA_PLANTILLA = 15f;
-    private static final float ALTO_PREGUNTA_CUESTIONARIO_PLANTILLA = 39.95f;
-    private static final float ALTO_PREGUNTA_COMBO_PLANTILLA = 50.1f;
-
-    /** Azul grisáceo claro (título): RGB(176, 190, 208) / #B0BED0. */
-    private static final byte[] COLOR_TITULO_PLANTILLA = {(byte) 176, (byte) 190, (byte) 208};
-    /** Gris del encabezado de bloque. */
-    private static final byte[] COLOR_BLOQUE_PLANTILLA = {(byte) 192, (byte) 192, (byte) 192};
-    /** Azul grisáceo claro de cabeceras / etiquetas de pie (mismo tono que el título). */
-    private static final byte[] COLOR_CABECERA_PLANTILLA = {(byte) 176, (byte) 190, (byte) 208};
+    /** Post-grabación: márgenes visuales 1,3/0,8 cm en pulgadas. */
+    private static final double CM_A_PULGADAS = 1.0 / 2.54;
+    private static final double MARGEN_CM_SUPERIOR = 1.3;
+    private static final double MARGEN_CM_INFERIOR = 1.3;
+    private static final double MARGEN_CM_IZQUIERDO = 0.8;
+    private static final double MARGEN_CM_DERECHO = 0.8;
+    private static final double MARGEN_CM_ENCABEZADO = 0.8;
+    private static final double MARGEN_CM_PIE = 0.8;
 
     /**
      * Exporta una jornada a Excel con la configuración por defecto.
@@ -179,23 +204,40 @@ public class ExcelExportService {
         Map<Long, DatosPieBloque> pieCuestionarios = leerPies(opciones, OPCION_PIE_CUESTIONARIO);
         boolean porConcursante = !pieCuestionarios.isEmpty();
 
-        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            Estilos estilos = new Estilos(workbook);
-
-            if (porConcursante) {
+        if (porConcursante) {
+            try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+                Estilos estilos = new Estilos(workbook);
                 crearHojasPorConcursante(workbook, jornada, estilos, pieCuestionarios);
-            } else {
-                Sheet hojaCuestionarios = workbook.createSheet("CUESTIONARIOS");
-                crearHojaCuestionariosPlantilla(hojaCuestionarios, jornada, estilos);
-
-                Sheet hojaCombos = workbook.createSheet("COMBOS");
-                crearHojaCombosPlantilla(hojaCombos, jornada, estilos, ancestros);
+                return escribirLibro(workbook);
             }
-
-            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-            workbook.write(outputStream);
-            return outputStream.toByteArray();
         }
+
+        try (InputStream plantilla = abrirPlantilla();
+             Workbook workbook = WorkbookFactory.create(plantilla)) {
+            Sheet hojaCuestionarios = workbook.getSheet(HOJA_CUESTIONARIOS);
+            Sheet hojaCombos = workbook.getSheet(HOJA_COMBOS);
+            if (hojaCuestionarios == null || hojaCombos == null) {
+                throw new IOException("La plantilla no contiene las hojas "
+                        + HOJA_CUESTIONARIOS + "/" + HOJA_COMBOS);
+            }
+            rellenarHojaCuestionarios(hojaCuestionarios, jornada);
+            rellenarHojaCombos(hojaCombos, jornada, ancestros);
+            return escribirLibro(workbook);
+        }
+    }
+
+    private static InputStream abrirPlantilla() throws IOException {
+        InputStream in = ExcelExportService.class.getResourceAsStream(PLANTILLA_RESOURCE);
+        if (in == null) {
+            throw new IOException("No se encuentra la plantilla en el classpath: " + PLANTILLA_RESOURCE);
+        }
+        return in;
+    }
+
+    private static byte[] escribirLibro(Workbook workbook) throws IOException {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        workbook.write(outputStream);
+        return outputStream.toByteArray();
     }
 
     /**
@@ -342,129 +384,191 @@ public class ExcelExportService {
 
     // ---------------------------------------------------------- PLANTILLA BBDD
 
-    private void crearHojaCuestionariosPlantilla(Sheet sheet, Jornada jornada, Estilos estilos) {
-        for (int i = 0; i < ANCHOS_CUESTIONARIOS_PLANTILLA.length; i++) {
-            sheet.setColumnWidth(i, excelWidth(ANCHOS_CUESTIONARIOS_PLANTILLA[i]));
-        }
-
-        int ultimaCol = CABECERA_CUESTIONARIOS_PLANTILLA.length - 1;
-        int fila = 0;
-        fila = crearTituloPlantilla(sheet, fila, "JORNADA: " + tituloJornada(jornada),
-                ultimaCol, estilos.tituloPlantilla);
-        fila++; // fila en blanco
-
+    private void rellenarHojaCuestionarios(Sheet sheet, Jornada jornada) {
+        actualizarCabeceraPieImpresion(sheet, jornada, "CUESTIONARIOS");
         List<Cuestionario> slots = jornada.getCuestionariosPorSlot();
-        for (int i = 0; i < SlotsJornada.TOTAL; i++) {
+        for (int i = 0; i < BLOQUES_CUEST_PLANTILLA; i++) {
+            int filaBloque = FILA_PRIMER_BLOQUE_CUEST + i * PASO_BLOQUE_CUEST;
             Cuestionario cuestionario = i < slots.size() ? slots.get(i) : null;
-            fila = crearBloqueCuestionarioPlantilla(sheet, cuestionario, i + 1, fila, estilos, ultimaCol);
-            if (i < SlotsJornada.TOTAL - 1) {
-                fila += 2; // dos filas en blanco entre bloques
-            }
+            rellenarBloqueCuestionario(sheet, filaBloque, cuestionario);
         }
     }
 
-    private void crearHojaCombosPlantilla(Sheet sheet, Jornada jornada, Estilos estilos,
-                                         Map<Long, String> ancestros) {
-        for (int i = 0; i < ANCHOS_COMBOS_PLANTILLA.length; i++) {
-            sheet.setColumnWidth(i, excelWidth(ANCHOS_COMBOS_PLANTILLA[i]));
-        }
-
-        int ultimaCol = CABECERA_COMBOS_PLANTILLA.length - 1;
-        int fila = 0;
-        fila = crearTituloPlantilla(sheet, fila, "COMBOS - JORNADA: " + tituloJornada(jornada),
-                ultimaCol, estilos.tituloPlantilla);
-        fila++; // fila en blanco
-
+    private void rellenarHojaCombos(Sheet sheet, Jornada jornada, Map<Long, String> ancestros) {
+        actualizarCabeceraPieImpresion(sheet, jornada, "COMBOS");
         List<Combo> slots = jornada.getCombosPorSlot();
-        for (int i = 0; i < SlotsJornada.TOTAL; i++) {
+        for (int i = 0; i < BLOQUES_COMBO_PLANTILLA; i++) {
+            int filaBloque = FILA_PRIMER_BLOQUE_COMBO + i * PASO_BLOQUE_COMBO;
             Combo combo = i < slots.size() ? slots.get(i) : null;
-            fila = crearBloqueComboPlantilla(sheet, combo, i + 1, fila, estilos, ancestros, ultimaCol);
-            if (i < SlotsJornada.TOTAL - 1) {
-                fila += 2;
-            }
+            rellenarBloqueCombo(sheet, filaBloque, combo, ancestros);
         }
     }
 
-    private String tituloJornada(Jornada jornada) {
+    /**
+     * Pone el nombre real de la jornada en cabecera de impresión.
+     * Si la plantilla aún lleva el texto de muestra {@code Jornada 2}, lo sustituye;
+     * si no, fija {@code prefijo - nombre}.
+     */
+    private void actualizarCabeceraPieImpresion(Sheet sheet, Jornada jornada, String prefijoCabecera) {
+        String nombre = escaparTextoImpresion(nombreJornadaODefault(jornada));
+        String cabeceraFija = prefijoCabecera + " - " + nombre;
+        if (sheet instanceof XSSFSheet) {
+            XSSFSheet xs = (XSSFSheet) sheet;
+            aplicarCabeceraImpresion(xs.getOddHeader(), nombre, cabeceraFija);
+            aplicarCabeceraImpresion(xs.getEvenHeader(), nombre, cabeceraFija);
+            aplicarCabeceraImpresion(xs.getFirstHeader(), nombre, cabeceraFija);
+            sustituirJornadaMuestraEnFooter(xs.getOddFooter(), nombre);
+            sustituirJornadaMuestraEnFooter(xs.getEvenFooter(), nombre);
+            sustituirJornadaMuestraEnFooter(xs.getFirstFooter(), nombre);
+        } else {
+            aplicarCabeceraImpresion(sheet.getHeader(), nombre, cabeceraFija);
+            sustituirJornadaMuestraEnFooter(sheet.getFooter(), nombre);
+        }
+    }
+
+    private static void aplicarCabeceraImpresion(Header header, String nombre, String cabeceraFija) {
+        if (header == null) {
+            return;
+        }
+        if (contieneJornadaMuestra(header.getLeft())
+                || contieneJornadaMuestra(header.getCenter())
+                || contieneJornadaMuestra(header.getRight())) {
+            sustituirJornadaMuestraEnHeader(header, nombre);
+            return;
+        }
+        header.setCenter(cabeceraFija);
+    }
+
+    private static void sustituirJornadaMuestraEnHeader(Header header, String nombre) {
+        if (header == null) {
+            return;
+        }
+        String left = header.getLeft();
+        String center = header.getCenter();
+        String right = header.getRight();
+        if (!contieneJornadaMuestra(left) && !contieneJornadaMuestra(center) && !contieneJornadaMuestra(right)) {
+            return;
+        }
+        if (contieneJornadaMuestra(left)) {
+            header.setLeft(sustituirJornadaMuestra(left, nombre));
+        }
+        if (contieneJornadaMuestra(center)) {
+            header.setCenter(sustituirJornadaMuestra(center, nombre));
+        }
+        if (contieneJornadaMuestra(right)) {
+            header.setRight(sustituirJornadaMuestra(right, nombre));
+        }
+    }
+
+    private static void sustituirJornadaMuestraEnFooter(Footer footer, String nombre) {
+        if (footer == null) {
+            return;
+        }
+        String left = footer.getLeft();
+        String center = footer.getCenter();
+        String right = footer.getRight();
+        if (!contieneJornadaMuestra(left) && !contieneJornadaMuestra(center) && !contieneJornadaMuestra(right)) {
+            return;
+        }
+        if (contieneJornadaMuestra(left)) {
+            footer.setLeft(sustituirJornadaMuestra(left, nombre));
+        }
+        if (contieneJornadaMuestra(center)) {
+            footer.setCenter(sustituirJornadaMuestra(center, nombre));
+        }
+        if (contieneJornadaMuestra(right)) {
+            footer.setRight(sustituirJornadaMuestra(right, nombre));
+        }
+    }
+
+    private static boolean contieneJornadaMuestra(String texto) {
+        return texto != null && texto.contains(JORNADA_MUESTRA_PLANTILLA);
+    }
+
+    static String sustituirJornadaMuestra(String texto, String nombre) {
+        if (texto == null || texto.isEmpty() || !texto.contains(JORNADA_MUESTRA_PLANTILLA)) {
+            return texto;
+        }
+        return texto.replace(JORNADA_MUESTRA_PLANTILLA, nombre);
+    }
+
+    private static String nombreJornadaODefault(Jornada jornada) {
         String nombre = textoOVacio(jornada.getNombre());
-        if (nombre.isEmpty()) {
-            nombre = "Jornada";
-        }
-        String fecha = jornada.getFechaJornada() != null ? jornada.getFechaJornada().toString() : "";
-        return fecha.isEmpty() ? nombre : nombre + " - " + fecha;
+        return nombre.isEmpty() ? "Jornada" : nombre;
     }
 
-    private int crearTituloPlantilla(Sheet sheet, int fila, String texto, int ultimaCol, CellStyle estilo) {
-        Row row = sheet.createRow(fila);
-        row.setHeightInPoints(ALTO_TITULO_PLANTILLA);
-        escribir(row, 0, texto, estilo);
-        for (int c = 1; c <= ultimaCol; c++) {
-            escribir(row, c, "", estilo);
-        }
-        combinarConBorde(sheet, fila, 0, ultimaCol);
-        return fila + 1;
+    /** Excel interpreta {@code &} en cabecera/pie; hay que duplicarlo. */
+    private static String escaparTextoImpresion(String texto) {
+        return texto.replace("&", "&&");
     }
 
-    private int crearBloqueCuestionarioPlantilla(Sheet sheet, Cuestionario cuestionario, int numeroSlot,
-                                                 int filaInicial, Estilos estilos, int ultimaCol) {
-        int fila = filaInicial;
+    private void rellenarBloqueCuestionario(Sheet sheet, int filaBloque, Cuestionario cuestionario) {
+        // Conserva la fila de cabecera del bloque (CUEST / NIVEL / …).
         String idTexto = cuestionario != null && cuestionario.getId() != null
                 ? String.valueOf(cuestionario.getId()) : "";
-        fila = escribirTituloBloquePlantilla(sheet, fila,
-                "CUESTIONARIO " + numeroSlot + " (ID: " + idTexto + ")", ultimaCol, estilos.bloquePlantilla);
-
-        fila = crearCabeceraPlantilla(sheet, fila, CABECERA_CUESTIONARIOS_PLANTILLA, estilos.cabeceraPlantilla);
-
-        String tematica = cuestionario != null ? textoOVacio(cuestionario.getTematica()) : "";
         List<PreguntaCuestionario> preguntas = cuestionario != null
                 ? preguntasOrdenadasPorNivel(cuestionario) : Collections.emptyList();
 
-        for (int i = 0; i < PREGUNTAS_CUESTIONARIO; i++) {
-            Row row = sheet.createRow(fila++);
-            row.setHeightInPoints(ALTO_PREGUNTA_CUESTIONARIO_PLANTILLA);
-            PreguntaCuestionario pc = i < preguntas.size() ? preguntas.get(i) : null;
+        for (int i = 0; i < FILAS_PREGUNTA_CUEST_PLANTILLA; i++) {
+            int fila = filaBloque + OFF_PRIMERA_PREGUNTA + i;
+            PreguntaCuestionario pc = i < Math.min(PREGUNTAS_CUESTIONARIO, preguntas.size())
+                    ? preguntas.get(i) : null;
             Pregunta pregunta = pc != null ? pc.getPregunta() : null;
-            escribir(row, 0, tematica, estilos.datoPlantilla);
-            escribir(row, 1, nivelPlantilla(pregunta), estilos.datoPlantilla);
-            escribir(row, 2, pregunta != null ? textoOVacio(pregunta.getPregunta()) : "", estilos.datoPlantilla);
-            escribir(row, 3, pregunta != null ? textoOVacio(pregunta.getRespuesta()) : "", estilos.datoPlantilla);
-            escribir(row, 4, pregunta != null ? textoOVacio(pregunta.getDatosExtra()) : "", estilos.datoPlantilla);
-            escribir(row, 5, "", estilos.datoPlantilla);
+            setCelda(sheet, fila, COL_ID_BLOQUE, i == 0 ? idTexto : "");
+            setCelda(sheet, fila, COL_NIVEL_CUEST, nivelCortoPlantilla(pregunta));
+            setCelda(sheet, fila, COL_PREGUNTA_CUEST,
+                    pregunta != null ? textoOVacio(pregunta.getPregunta()) : "");
+            setCelda(sheet, fila, COL_RESPUESTA_CUEST,
+                    pregunta != null ? textoOVacio(pregunta.getRespuesta()) : "");
+            setCelda(sheet, fila, COL_DATOS_EXTRA_CUEST,
+                    pregunta != null ? textoOVacio(pregunta.getDatosExtra()) : "");
+            setCelda(sheet, fila, COL_REC_CUEST, "");
         }
 
-        return crearPiePlantilla(sheet, fila, ultimaCol, ALTOS_PIE_CUESTIONARIO_PLANTILLA, estilos);
+        limpiarPiePlantilla(sheet, filaBloque + OFF_PIE_INICIO_CUEST, COL_VALOR_PIE_CUEST);
+        // Pre-completada: notas de dirección van en NOTAS DIRECCIÓN; NOTAS GUION queda vacía.
+        String notasDireccion = cuestionario != null ? cuestionario.getNotasDireccion() : null;
+        setCeldaAlineada(sheet, filaBloque + OFF_NOTAS_DIRECCION_CUEST, COL_VALOR_PIE_CUEST,
+                textoOVacio(notasDireccion), HorizontalAlignment.LEFT);
+        setAltoFila(sheet, filaBloque + OFF_NOTAS_GUION_CUEST, ALTO_NOTAS_GUION_CUEST_PLANTILLA);
     }
 
-    private int crearBloqueComboPlantilla(Sheet sheet, Combo combo, int numeroSlot, int filaInicial,
-                                          Estilos estilos, Map<Long, String> ancestros, int ultimaCol) {
-        int fila = filaInicial;
+    private void rellenarBloqueCombo(Sheet sheet, int filaBloque, Combo combo,
+                                    Map<Long, String> ancestros) {
         String idTexto = etiquetaIdComboPlantilla(combo, ancestros);
-        fila = escribirTituloBloquePlantilla(sheet, fila,
-                "COMBO " + numeroSlot + " (ID: " + idTexto + ")", ultimaCol, estilos.bloquePlantilla);
-
-        fila = crearCabeceraPlantilla(sheet, fila, CABECERA_COMBOS_PLANTILLA, estilos.cabeceraPlantilla);
-
-        String tematica = combo != null ? textoOVacio(combo.getTematica()) : "";
         String tipo = combo != null && combo.getTipo() != null ? combo.getTipo().name() : "";
         List<PreguntaCombo> preguntas = combo != null
                 ? preguntasOrdenadasPorFactor(combo) : Collections.emptyList();
 
         for (int i = 0; i < PREGUNTAS_COMBO; i++) {
-            Row row = sheet.createRow(fila++);
-            row.setHeightInPoints(ALTO_PREGUNTA_COMBO_PLANTILLA);
+            int fila = filaBloque + OFF_PRIMERA_PREGUNTA + i;
             PreguntaCombo pc = i < preguntas.size() ? preguntas.get(i) : null;
             Pregunta pregunta = pc != null ? pc.getPregunta() : null;
-            escribir(row, 0, tematica, estilos.datoPlantilla);
-            escribir(row, 1, tipo, estilos.datoPlantilla);
-            escribir(row, 2, pc != null ? factorCorto(pc) : "", estilos.datoPlantilla);
-            escribir(row, 3, nivelPlantilla(pregunta), estilos.datoPlantilla);
-            escribir(row, 4, pregunta != null ? textoOVacio(pregunta.getPregunta()) : "", estilos.datoPlantilla);
-            escribir(row, 5, pregunta != null ? textoOVacio(pregunta.getRespuesta()) : "", estilos.datoPlantilla);
-            escribir(row, 6, pregunta != null ? textoOVacio(pregunta.getDatosExtra()) : "", estilos.datoPlantilla);
-            escribir(row, 7, "", estilos.datoPlantilla);
+            setCelda(sheet, fila, COL_ID_BLOQUE, i == 0 ? idTexto : "");
+            setCelda(sheet, fila, COL_TIPO_COMBO, tipo);
+            setCelda(sheet, fila, COL_FAC_COMBO, pc != null ? factorCorto(pc) : "");
+            setCelda(sheet, fila, COL_NIVEL_COMBO, nivelCortoPlantilla(pregunta));
+            setCelda(sheet, fila, COL_PREGUNTA_COMBO,
+                    pregunta != null ? textoOVacio(pregunta.getPregunta()) : "");
+            setCelda(sheet, fila, COL_RESPUESTA_COMBO,
+                    pregunta != null ? textoOVacio(pregunta.getRespuesta()) : "");
+            setCelda(sheet, fila, COL_DATOS_EXTRA_COMBO,
+                    pregunta != null ? textoOVacio(pregunta.getDatosExtra()) : "");
+            setCelda(sheet, fila, COL_REC_COMBO, "");
         }
 
-        return crearPiePlantilla(sheet, fila, ultimaCol, ALTOS_PIE_COMBO_PLANTILLA, estilos);
+        limpiarPiePlantilla(sheet, filaBloque + OFF_PIE_INICIO_COMBO, COL_VALOR_PIE_COMBO);
+        String notasDireccion = combo != null ? combo.getNotasDireccion() : null;
+        setCeldaAlineada(sheet, filaBloque + OFF_NOTAS_DIRECCION_COMBO, COL_VALOR_PIE_COMBO,
+                textoOVacio(notasDireccion), HorizontalAlignment.LEFT);
+        setAltoFila(sheet, filaBloque + OFF_NOTAS_GUION_COMBO, ALTO_NOTAS_GUION_COMBO_PLANTILLA);
+    }
+
+    /** Vacía los valores del pie, dejando etiquetas y merges de la plantilla. */
+    private void limpiarPiePlantilla(Sheet sheet, int filaInicioPie, int colValor) {
+        for (int i = 0; i < FILAS_PIE_PLANTILLA; i++) {
+            setCelda(sheet, filaInicioPie + i, colValor, "");
+        }
     }
 
     /** Id del combo en el título del bloque; si es reciclado, incluye orígenes como en producción. */
@@ -479,48 +583,55 @@ public class ExcelExportService {
         return combo.getId() + " (" + cadena + ")";
     }
 
-    private int escribirTituloBloquePlantilla(Sheet sheet, int fila, String texto, int ultimaCol,
-                                              CellStyle estilo) {
-        Row row = sheet.createRow(fila);
-        row.setHeightInPoints(ALTO_BLOQUE_PLANTILLA);
-        escribir(row, 0, texto, estilo);
-        for (int c = 1; c <= ultimaCol; c++) {
-            escribir(row, c, "", estilo);
-        }
-        combinarConBorde(sheet, fila, 0, ultimaCol);
-        return fila + 1;
+    /** Conserva el estilo de la celda existente en la plantilla. */
+    private void setCelda(Sheet sheet, int filaIdx, int colIdx, String valor) {
+        Cell cell = celdaPlantilla(sheet, filaIdx, colIdx);
+        cell.setCellValue(valor != null ? valor : "");
     }
 
-    private int crearCabeceraPlantilla(Sheet sheet, int fila, String[] titulos, CellStyle estilo) {
-        Row row = sheet.createRow(fila);
-        row.setHeightInPoints(ALTO_CABECERA_PLANTILLA);
-        for (int i = 0; i < titulos.length; i++) {
-            escribir(row, i, titulos[i], estilo);
+    /**
+     * Como {@link #setCelda}, pero clona el estilo de plantilla y cambia solo la
+     * alineación horizontal (relleno, bordes y fuente se mantienen).
+     */
+    private void setCeldaAlineada(Sheet sheet, int filaIdx, int colIdx, String valor,
+                                  HorizontalAlignment alineacion) {
+        Cell cell = celdaPlantilla(sheet, filaIdx, colIdx);
+        cell.setCellValue(valor != null ? valor : "");
+        CellStyle original = cell.getCellStyle();
+        if (original != null && original.getAlignment() == alineacion) {
+            return;
         }
-        return fila + 1;
+        CellStyle nuevo = sheet.getWorkbook().createCellStyle();
+        if (original != null) {
+            nuevo.cloneStyleFrom(original);
+        }
+        nuevo.setAlignment(alineacion);
+        cell.setCellStyle(nuevo);
     }
 
-    private int crearPiePlantilla(Sheet sheet, int filaInicial, int ultimaCol, float[] altosPie,
-                                  Estilos estilos) {
-        int fila = filaInicial;
-        for (int i = 0; i < PIE_PLANTILLA.length; i++) {
-            Row row = sheet.createRow(fila);
-            row.setHeightInPoints(altosPie[i]);
-            escribir(row, 0, PIE_PLANTILLA[i], estilos.etiquetaPiePlantilla);
-            for (int c = 1; c <= ultimaCol; c++) {
-                escribir(row, c, "", estilos.datoPlantilla);
-            }
-            fila++;
+    private Cell celdaPlantilla(Sheet sheet, int filaIdx, int colIdx) {
+        Row row = sheet.getRow(filaIdx);
+        if (row == null) {
+            row = sheet.createRow(filaIdx);
         }
-        return fila;
+        Cell cell = row.getCell(colIdx);
+        if (cell == null) {
+            cell = row.createCell(colIdx);
+        }
+        return cell;
     }
 
-    /** Plantilla BBDD: 1LS, 2NLS, 3LS, 4NLS (sin convertir NLS→NOLS). */
-    private String nivelPlantilla(Pregunta pregunta) {
-        if (pregunta == null || pregunta.getNivel() == null) {
-            return "";
+    private void setAltoFila(Sheet sheet, int filaIdx, float altoPuntos) {
+        Row row = sheet.getRow(filaIdx);
+        if (row == null) {
+            row = sheet.createRow(filaIdx);
         }
-        return pregunta.getNivel().name().replace("_", "");
+        row.setHeightInPoints(altoPuntos);
+    }
+
+    /** Plantilla BBDD adjudicatarios: 1LS, 2NOLS, 3LS, 4NOLS (NLS→NOLS). */
+    private String nivelCortoPlantilla(Pregunta pregunta) {
+        return nivelCortoPost(pregunta);
     }
 
     // ---------------------------------------------------- POST-GRABACIÓN
@@ -562,19 +673,19 @@ public class ExcelExportService {
 
         filaActual = crearFilaPie(sheet, filaActual, "CONCURSANTE",
                 ULTIMA_COL_ETIQUETA_PIE_CUEST_POST, ULTIMA_COL_CUEST_POST, ALTO_PIE_CUESTIONARIO, estilos,
-                pie != null ? pie.concursante : null, true);
+                pie != null ? pie.concursante : null, HorizontalAlignment.CENTER);
         filaActual = crearFilaPie(sheet, filaActual, "RESULTADO",
                 ULTIMA_COL_ETIQUETA_PIE_CUEST_POST, ULTIMA_COL_CUEST_POST, ALTO_PIE_CUESTIONARIO, estilos,
-                pie != null ? pie.resultado : null, true);
+                pie != null ? pie.resultado : null, HorizontalAlignment.CENTER);
         filaActual = crearFilaPie(sheet, filaActual, "GRABACIÓN",
                 ULTIMA_COL_ETIQUETA_PIE_CUEST_POST, ULTIMA_COL_CUEST_POST, ALTO_PIE_CUESTIONARIO, estilos,
-                pie != null ? pie.grabacion : null, true);
+                pie != null ? pie.grabacion : null, HorizontalAlignment.CENTER);
         filaActual = crearFilaPie(sheet, filaActual, "NOTAS DIRECCIÓN",
                 ULTIMA_COL_ETIQUETA_PIE_CUEST_POST, ULTIMA_COL_CUEST_POST, ALTO_NOTAS_DIRECCION_CUESTIONARIO, estilos,
-                pie != null ? pie.notasDireccion : null, false);
+                pie != null ? pie.notasDireccion : null, HorizontalAlignment.LEFT);
         filaActual = crearFilaPie(sheet, filaActual, "NOTAS GUION",
                 ULTIMA_COL_ETIQUETA_PIE_CUEST_POST, ULTIMA_COL_CUEST_POST, ALTO_NOTAS_CUESTIONARIO, estilos,
-                pie != null ? pie.notasGuion : null, false);
+                pie != null ? pie.notasGuion : null, HorizontalAlignment.LEFT);
 
         sheet.setRowBreak(filaActual - 1);
         return filaActual;
@@ -628,7 +739,7 @@ public class ExcelExportService {
 
     private int crearFilaPie(Sheet sheet, int fila, String etiqueta, int ultimaColumnaEtiqueta,
                              int ultimaColumnaValor, float alto, Estilos estilos, String valor,
-                             boolean centrarValor) {
+                             HorizontalAlignment alineacionValor) {
         Row filaPie = sheet.createRow(fila);
         filaPie.setHeightInPoints(alto);
 
@@ -639,7 +750,7 @@ public class ExcelExportService {
         combinarConBorde(sheet, fila, 0, ultimaColumnaEtiqueta);
 
         int primeraColumnaValor = ultimaColumnaEtiqueta + 1;
-        CellStyle estiloValor = centrarValor ? estilos.datoCentrado : estilos.datoAjustado;
+        CellStyle estiloValor = estilos.dato(alineacionValor);
         escribir(filaPie, primeraColumnaValor, valor != null ? valor : "", estiloValor);
         for (int i = primeraColumnaValor + 1; i <= ultimaColumnaValor; i++) {
             escribir(filaPie, i, "", estiloValor);
@@ -689,21 +800,34 @@ public class ExcelExportService {
         return (int) Math.round(width * 256);
     }
 
+    /**
+     * Post-grabación: una pestaña = un concursante → A4 y ajustar a 1×1.
+     */
     private void configurarPagina(Sheet sheet, String tituloCabecera, String nombreJornada) {
         PrintSetup ps = sheet.getPrintSetup();
         ps.setLandscape(true);
+        ps.setPaperSize(PrintSetup.A4_PAPERSIZE);
         sheet.setFitToPage(true);
+        sheet.setAutobreaks(true);
         ps.setFitWidth((short) 1);
-        ps.setFitHeight((short) 0);
-        sheet.setMargin(Sheet.LeftMargin, 0.25);
-        sheet.setMargin(Sheet.RightMargin, 0.25);
-        sheet.setMargin(Sheet.TopMargin, 0.5);
-        sheet.setMargin(Sheet.BottomMargin, 0.5);
-        Header header = sheet.getHeader();
-        header.setCenter(tituloCabecera);
+        ps.setFitHeight((short) 1);
+        sheet.setMargin(Sheet.TopMargin, cmAPulgadas(MARGEN_CM_SUPERIOR));
+        sheet.setMargin(Sheet.BottomMargin, cmAPulgadas(MARGEN_CM_INFERIOR));
+        sheet.setMargin(Sheet.LeftMargin, cmAPulgadas(MARGEN_CM_IZQUIERDO));
+        sheet.setMargin(Sheet.RightMargin, cmAPulgadas(MARGEN_CM_DERECHO));
+        sheet.setMargin(Sheet.HeaderMargin, cmAPulgadas(MARGEN_CM_ENCABEZADO));
+        sheet.setMargin(Sheet.FooterMargin, cmAPulgadas(MARGEN_CM_PIE));
+        sheet.setHorizontallyCenter(false);
+        sheet.setVerticallyCenter(false);
+        sheet.getHeader().setCenter(tituloCabecera);
         Footer footer = sheet.getFooter();
         footer.setCenter(formatearPieJornada(nombreJornada));
         footer.setRight("Página &P de &N");
+    }
+
+    /** Convierte centímetros del diálogo de Excel a pulgadas (unidad de {@link Sheet#setMargin}). */
+    static double cmAPulgadas(double cm) {
+        return cm * CM_A_PULGADAS;
     }
 
     private String formatearPieJornada(String nombreJornada) {
@@ -722,29 +846,27 @@ public class ExcelExportService {
         private final CellStyle datoPlano;
         private final CellStyle datoAjustado;
         private final CellStyle datoCentrado;
-        private final CellStyle tituloPlantilla;
-        private final CellStyle bloquePlantilla;
-        private final CellStyle cabeceraPlantilla;
-        private final CellStyle etiquetaPiePlantilla;
-        private final CellStyle datoPlantilla;
+        private final CellStyle datoDerecha;
 
         private Estilos(XSSFWorkbook workbook) {
             this.cabecera = crearCabecera(workbook);
             this.primeraColumna = crearPrimeraColumna(workbook, HorizontalAlignment.LEFT, IndexedColors.WHITE);
             this.primeraColumnaCentrada = crearPrimeraColumna(workbook, HorizontalAlignment.CENTER, IndexedColors.WHITE);
             this.valoracionGuionista = crearPrimeraColumna(workbook, HorizontalAlignment.CENTER, IndexedColors.RED);
-            this.datoPlano = crearDato(workbook, false, false);
-            this.datoAjustado = crearDato(workbook, true, false);
-            this.datoCentrado = crearDato(workbook, true, true);
-            this.tituloPlantilla = crearEstiloColor(workbook, COLOR_TITULO_PLANTILLA, true, (short) 16,
-                    HorizontalAlignment.CENTER, false);
-            this.bloquePlantilla = crearEstiloColor(workbook, COLOR_BLOQUE_PLANTILLA, true, (short) 12,
-                    HorizontalAlignment.LEFT, false);
-            this.cabeceraPlantilla = crearEstiloColor(workbook, COLOR_CABECERA_PLANTILLA, true, (short) 10,
-                    HorizontalAlignment.CENTER, false);
-            this.etiquetaPiePlantilla = crearEstiloColor(workbook, COLOR_CABECERA_PLANTILLA, true, (short) 10,
-                    HorizontalAlignment.CENTER, false);
-            this.datoPlantilla = crearDato(workbook, true, false);
+            this.datoPlano = crearDato(workbook, false, HorizontalAlignment.LEFT);
+            this.datoAjustado = crearDato(workbook, true, HorizontalAlignment.LEFT);
+            this.datoCentrado = crearDato(workbook, true, HorizontalAlignment.CENTER);
+            this.datoDerecha = crearDato(workbook, true, HorizontalAlignment.RIGHT);
+        }
+
+        private CellStyle dato(HorizontalAlignment alineacion) {
+            if (alineacion == HorizontalAlignment.CENTER) {
+                return datoCentrado;
+            }
+            if (alineacion == HorizontalAlignment.RIGHT) {
+                return datoDerecha;
+            }
+            return datoAjustado;
         }
 
         private static CellStyle crearCabecera(Workbook workbook) {
@@ -778,28 +900,13 @@ public class ExcelExportService {
             return estilo;
         }
 
-        private static CellStyle crearDato(Workbook workbook, boolean ajustar, boolean centrar) {
+        private static CellStyle crearDato(Workbook workbook, boolean ajustar,
+                                           HorizontalAlignment horizontal) {
             CellStyle estilo = workbook.createCellStyle();
-            estilo.setAlignment(centrar ? HorizontalAlignment.CENTER : HorizontalAlignment.LEFT);
-            estilo.setVerticalAlignment(centrar ? VerticalAlignment.CENTER : VerticalAlignment.TOP);
+            estilo.setAlignment(horizontal);
+            estilo.setVerticalAlignment(horizontal == HorizontalAlignment.CENTER
+                    ? VerticalAlignment.CENTER : VerticalAlignment.TOP);
             estilo.setWrapText(ajustar);
-            aplicarBordes(estilo);
-            return estilo;
-        }
-
-        private static CellStyle crearEstiloColor(XSSFWorkbook workbook, byte[] rgb, boolean negrita,
-                                                  short tamanio, HorizontalAlignment alineacion,
-                                                  boolean wrap) {
-            XSSFCellStyle estilo = workbook.createCellStyle();
-            XSSFFont fuente = workbook.createFont();
-            fuente.setBold(negrita);
-            fuente.setFontHeightInPoints(tamanio);
-            estilo.setFont(fuente);
-            estilo.setAlignment(alineacion);
-            estilo.setVerticalAlignment(VerticalAlignment.CENTER);
-            estilo.setWrapText(wrap);
-            estilo.setFillForegroundColor(new XSSFColor(rgb, new DefaultIndexedColorMap()));
-            estilo.setFillPattern(FillPatternType.SOLID_FOREGROUND);
             aplicarBordes(estilo);
             return estilo;
         }

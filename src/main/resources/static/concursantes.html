@@ -425,6 +425,10 @@ line-height: 1.2;
 <div id="filtros-concursantes" class="collapse show">
 <div class="card-body">
 <div class="row g-3">
+<div class="col-md-2">
+<label class="form-label">Nº concursante</label>
+<input type="text" id="filtro-numero-concursante" class="form-control form-control-sm" placeholder="Ej: 123">
+</div>
 <div class="col-md-3">
 <label class="form-label">Buscar nombre</label>
 <input type="text" id="buscar-concursante" class="form-control form-control-sm" placeholder="Escribe un nombre…">
@@ -1144,7 +1148,7 @@ Borrar
     <script src="js/undo-manager.js?v=20261105-scroll-lugar"></script>
 <script src="js/editLockManager.js?v=20261123-guardar-fuera"></script>
 <script src="js/table-resizer.js?v=20260925-rrss-ocup"></script>
-    <script src="js/concursantes.js?v=20261123-sin-combos"></script>
+    <script src="js/concursantes.js?v=20260301-jornada-edit"></script>
 <script>
 // Inicializar la página cuando se carga
 document.addEventListener('DOMContentLoaded', function() {

@@ -949,25 +949,48 @@ function inicializarBuscadorPreguntasModal() {
             });
         } catch {}
     };
+    const cargarUsuariosAutoria = async () => {
+        try {
+            const selectAutoria = document.getElementById('buscador-autoria');
+            if (!selectAutoria) return;
+            const valorActual = selectAutoria.value || '';
+            const resp = await fetch('/api/usuarios', { headers: authManager.getAuthHeaders() });
+            if (!resp.ok) return;
+            const usuarios = await resp.json();
+            selectAutoria.innerHTML = '<option value="">Autoría (todos)</option>';
+            (Array.isArray(usuarios) ? usuarios : []).forEach(usuario => {
+                const nombre = usuario?.nombre;
+                if (!nombre) return;
+                const option = document.createElement('option');
+                option.value = nombre;
+                option.textContent = nombre;
+                selectAutoria.appendChild(option);
+            });
+            if (valorActual && Array.from(selectAutoria.options).some(o => o.value === valorActual)) {
+                selectAutoria.value = valorActual;
+            }
+        } catch {}
+    };
     cargarTematicas();
     cargarSubtemas();
+    cargarUsuariosAutoria();
 
-    ['buscador-id', 'buscador-texto', 'buscador-nivel-cuestionario', 'buscador-estado'].forEach(id => {
+    ['buscador-id', 'buscador-texto', 'buscador-nivel-cuestionario', 'buscador-estado', 'buscador-autoria'].forEach(id => {
         const input = document.getElementById(id);
-        if (input) {
-            input.removeEventListener('keyup', input._buscadorHandler || (()=>{}));
-            const handler = () => buscarPreguntasModal(0);
+        if (!input) return;
+        const handler = () => buscarPreguntasModal(0);
+        if (input.tagName === 'SELECT') {
+            input.removeEventListener('change', input._buscadorHandler || (()=>{}));
             input._buscadorHandler = handler;
-            if (input.tagName === 'SELECT') {
-                input.removeEventListener('change', input._buscadorHandler || (()=>{}));
+            input.addEventListener('change', handler);
+        } else {
+            input.removeEventListener('keyup', input._buscadorHandler || (()=>{}));
+            input._buscadorHandler = handler;
+            input.addEventListener('keyup', handler);
+            if (id === 'buscador-id') {
+                input.removeEventListener('change', input._buscadorHandlerChange || (()=>{}));
+                input._buscadorHandlerChange = handler;
                 input.addEventListener('change', handler);
-            } else {
-                input.addEventListener('keyup', handler);
-                if (id === 'buscador-id') {
-                    input.removeEventListener('change', input._buscadorHandlerChange || (()=>{}));
-                    input._buscadorHandlerChange = handler;
-                    input.addEventListener('change', handler);
-                }
             }
         }
     });
@@ -1003,6 +1026,8 @@ function abrirSelectorPregunta(nivel, factor = null) {
     }
     const estadoSelect = document.getElementById('buscador-estado');
     if (estadoSelect) estadoSelect.value = 'aprobada';
+    const autoriaSelect = document.getElementById('buscador-autoria');
+    if (autoriaSelect) autoriaSelect.value = '';
     inicializarBuscadorPreguntasModal();
     buscarPreguntasModal(0);
     const modal = new bootstrap.Modal(document.getElementById('modal-selector-pregunta'));
@@ -1017,6 +1042,7 @@ async function buscarPreguntasModal(page = 0) {
     const subtema = document.getElementById('buscador-subtema-select')?.value || '';
     const estadoSel = (document.getElementById('buscador-estado')?.value || 'todos').trim().toLowerCase();
     const filtroNivel = document.getElementById('buscador-nivel-cuestionario')?.value || '';
+    const autoria = (document.getElementById('buscador-autoria')?.value || '').trim();
 
     try {
         const params = new URLSearchParams();
@@ -1036,6 +1062,7 @@ async function buscarPreguntasModal(page = 0) {
             if (tematica) params.set('tematica', tematica);
             if (subtema) params.set('subtema', subtema);
             if (filtroNivel) params.set('nivel', filtroNivel);
+            if (autoria) params.set('autoria', autoria);
             // Estado: por defecto 'todos' (aprobada + verificada). Si se elige uno, aplicarlo.
             if (estadoSel === 'aprobada' || estadoSel === 'verificada') {
                 params.set('estado', estadoSel);
@@ -1056,6 +1083,14 @@ async function buscarPreguntasModal(page = 0) {
             preguntas = preguntas.filter(p => p.estado === 'aprobada' || p.estado === 'verificada');
         } else if (estadoSel === 'aprobada' || estadoSel === 'verificada') {
             preguntas = preguntas.filter(p => p.estado === estadoSel);
+        }
+        // /buscar no admite autoría: filtrar en cliente cuando hay ID
+        if (id && autoria) {
+            const autoriaLower = autoria.toLowerCase();
+            preguntas = preguntas.filter(p => {
+                const autor = (p.autor || p.creacionUsuarioNombre || '').toLowerCase();
+                return autor.includes(autoriaLower);
+            });
         }
 
         console.log('[FRONT][CUEST] Preguntas encontradas:', preguntas.length);

@@ -646,6 +646,38 @@ class JornadaServiceTest {
     }
 
     @Test
+    void exportarExcel_preCompletadaHidrataNotasDireccionDesdeBbdd() throws Exception {
+        Jornada j = jornadaBase();
+        Cuestionario cuestEnGrafo = new Cuestionario();
+        cuestEnGrafo.setId(101L);
+        cuestEnGrafo.setNotasDireccion(null); // simula grafo sin nota
+        Combo comboEnGrafo = new Combo();
+        comboEnGrafo.setId(201L);
+        comboEnGrafo.setNotasDireccion(null);
+        j.reemplazarCuestionariosPorSlot(Arrays.asList(cuestEnGrafo, null, null, null, null, null));
+        j.reemplazarCombosPorSlot(Arrays.asList(comboEnGrafo, null, null, null, null, null));
+
+        Cuestionario cuestDb = new Cuestionario();
+        cuestDb.setId(101L);
+        cuestDb.setNotasDireccion("Nota dirección del cuest en jornada");
+        Combo comboDb = new Combo();
+        comboDb.setId(201L);
+        comboDb.setNotasDireccion("Nota dirección del combo en jornada");
+
+        when(jornadaRepository.findById(1L)).thenReturn(Optional.of(j));
+        when(cuestionarioRepository.findById(101L)).thenReturn(Optional.of(cuestDb));
+        when(comboRepository.findById(201L)).thenReturn(Optional.of(comboDb));
+        when(excelExportService.exportarJornada(eq(j), nullable(Map.class))).thenReturn(new byte[]{1});
+
+        jornadaService.exportarExcel(1L);
+
+        assertEquals("Nota dirección del cuest en jornada", cuestEnGrafo.getNotasDireccion());
+        assertEquals("Nota dirección del combo en jornada", comboEnGrafo.getNotasDireccion());
+        verify(excelExportService).exportarJornada(eq(j), nullable(Map.class));
+        verify(concursanteRepository, never()).findByJornada_Id(any());
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void exportarExcel_completadaPasaPieDeConcursantes() throws Exception {
         Jornada j = jornadaBase();
