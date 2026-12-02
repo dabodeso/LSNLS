@@ -7,6 +7,7 @@ const EditLockManager = {
     renewId: null,
     timerEl: null,
     _expiring: false,
+    _guardandoFuera: false,
 
     async parseErrorResponse(response) {
         const text = await response.text();
@@ -82,8 +83,109 @@ const EditLockManager = {
         return el;
     },
 
+    limpiarCapasModal() {
+        document.querySelectorAll('.modal-backdrop').forEach((nodo) => nodo.remove());
+        document.body.classList.remove('modal-open');
+        document.body.style.removeProperty('padding-right');
+        document.body.style.removeProperty('overflow');
+    },
+
+    modalVisibleSuperior() {
+        const abiertos = Array.from(document.querySelectorAll('.modal.show'));
+        if (!abiertos.length) return null;
+        return abiertos.sort((a, b) => {
+            const za = parseInt(window.getComputedStyle(a).zIndex, 10) || 0;
+            const zb = parseInt(window.getComputedStyle(b).zIndex, 10) || 0;
+            return za - zb;
+        })[abiertos.length - 1];
+    },
+
+    accionDeGuardado(modal) {
+        const id = modal && modal.id;
+        if (id === 'modal-pregunta' && typeof PreguntasManager !== 'undefined') {
+            return () => {
+                const form = document.getElementById('formCrearPregunta');
+                if (!form || !form.reportValidity()) return;
+                return PreguntasManager.crearPregunta({ preventDefault() {}, target: form });
+            };
+        }
+        if (id === 'modal-cuestionario' && typeof guardarCuestionario === 'function') return () => guardarCuestionario();
+        if (id === 'modal-combo' && typeof guardarCombo === 'function') return () => guardarCombo();
+        if (id === 'modalJornada' && typeof JornadasManager !== 'undefined') return () => JornadasManager.guardarJornada();
+        if (id === 'modal-concursante' && typeof guardarConcursante === 'function') return () => guardarConcursante();
+        if (id === 'modal-programa' && typeof guardarPrograma === 'function') return () => guardarPrograma();
+        if (id === 'modal-repetido' && typeof guardarRepetido === 'function') return () => guardarRepetido();
+        if (id === 'modal-usuario' && typeof procesarCreacionUsuario === 'function') {
+            return () => {
+                const form = document.getElementById('formCrearUsuario');
+                if (!form || !form.reportValidity()) return;
+                return procesarCreacionUsuario();
+            };
+        }
+        return null;
+    },
+
+    asegurarCierrePorFuera() {
+        if (this._fueraBound) return;
+        this._fueraBound = true;
+        document.addEventListener('click', (evento) => {
+            const objetivo = evento.target;
+            if (!objetivo || !objetivo.classList) return;
+            const esFondo = objetivo.classList.contains('modal-backdrop');
+            const esModal = objetivo.classList.contains('modal') && objetivo.classList.contains('show');
+            if (!esFondo && !esModal) return;
+
+            const abierto = esModal ? objetivo : this.modalVisibleSuperior();
+            if (!abierto) {
+                this.limpiarCapasModal();
+                return;
+            }
+
+            const guardar = this.accionDeGuardado(abierto);
+            if (guardar) {
+                evento.preventDefault();
+                evento.stopPropagation();
+                if (this._guardandoFuera) return;
+                this._guardandoFuera = true;
+                Promise.resolve()
+                    .then(() => guardar())
+                    .catch((e) => console.error('[EditLock] Error guardando al clicar fuera:', e))
+                    .finally(() => { this._guardandoFuera = false; });
+                return;
+            }
+
+            const inst = bootstrap.Modal.getInstance(abierto) || bootstrap.Modal.getOrCreateInstance(abierto);
+            inst.hide();
+        }, true);
+        document.addEventListener('hidden.bs.modal', () => {
+            window.setTimeout(() => {
+                if (!document.querySelector('.modal.show')) this.limpiarCapasModal();
+            }, 50);
+        });
+    },
+
+    pararTemporizadores() {
+        if (this.countdownId) {
+            clearInterval(this.countdownId);
+            this.countdownId = null;
+        }
+        if (this.renewId) {
+            clearInterval(this.renewId);
+            this.renewId = null;
+        }
+        if (this.timerEl) {
+            this.timerEl.remove();
+            this.timerEl = null;
+        }
+    },
+
     startSession({ entityType, entityId, modalSelector, onExpire, ttlSeconds = 120 }) {
-        this.stopSession(false);
+        this.asegurarCierrePorFuera();
+        const previo = this.active;
+        this.pararTemporizadores();
+        if (previo && (previo.entityType !== entityType || Number(previo.entityId) !== Number(entityId))) {
+            this.release(previo.entityType, previo.entityId);
+        }
         this.active = {
             entityType,
             entityId: Number(entityId),
@@ -116,9 +218,9 @@ const EditLockManager = {
 
         if (modalEl && !modalEl._editLockBound) {
             modalEl._editLockBound = true;
-            modalEl.addEventListener('hidden.bs.modal', () => {
+            modalEl.addEventListener('hide.bs.modal', () => {
                 if (this._expiring) return;
-                if (this.active && this.active.modalSelector === modalSelector) {
+                if (this.active && document.querySelector(this.active.modalSelector) === modalEl) {
                     this.stopSession(true);
                 }
             });
@@ -179,18 +281,7 @@ const EditLockManager = {
     },
 
     async stopSession(releaseLock = true) {
-        if (this.countdownId) {
-            clearInterval(this.countdownId);
-            this.countdownId = null;
-        }
-        if (this.renewId) {
-            clearInterval(this.renewId);
-            this.renewId = null;
-        }
-        if (this.timerEl) {
-            this.timerEl.remove();
-            this.timerEl = null;
-        }
+        this.pararTemporizadores();
         if (releaseLock && this.active) {
             await this.release(this.active.entityType, this.active.entityId);
         }
@@ -205,3 +296,9 @@ const EditLockManager = {
         this.startSession({ entityType, entityId, modalSelector, onExpire });
     }
 };
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => EditLockManager.asegurarCierrePorFuera());
+} else {
+    EditLockManager.asegurarCierrePorFuera();
+}

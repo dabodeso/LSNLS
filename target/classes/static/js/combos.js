@@ -524,7 +524,8 @@ const CombosManager = {
             // Determinar si debe mostrar "Asignado a jornada X" o el selector de estado
             // Solo mostrar "Asignado/Grabado" si está en estado adjudicado o grabado
             const estadoActual = typeof c.estado === 'string' ? c.estado : c.estado?.name || 'borrador';
-            const estaReservado = c.jornadaAsignada && (estadoActual === 'adjudicado' || estadoActual === 'grabado');
+            const esAdminComboLista = !!(authManager && authManager.hasRole && authManager.hasRole('ROLE_ADMIN'));
+            const estaReservado = c.jornadaAsignada && (estadoActual === 'adjudicado' || estadoActual === 'grabado') && !esAdminComboLista;
             
             const tr = document.createElement('tr');
             tr.setAttribute('data-id', c.id);
@@ -550,7 +551,7 @@ const CombosManager = {
                     ${estaReservado ? `<div class="text-muted">${(estadoActual === 'grabado') ? `Grabado en jornada ${c.jornadaAsignada}` : `Asignado a jornada ${c.jornadaAsignada}`}</div>` :
                     `<select class="form-select form-select-sm" onchange="cambiarEstadoCombo(${c.id}, this.value)">
                         ${getOpcionesEstadoCombo(estadoActual)}
-                    </select>${iconoReutilizadoCombo}`}
+                    </select>${iconoReutilizadoCombo}${esAdminComboLista && c.jornadaAsignada ? `<div class="text-muted small">Jornada ${c.jornadaAsignada}</div>` : ''}`}
                 </td>
                 <td>${(c.preguntas && c.preguntas.length) || 0}</td>
                 <td>
@@ -627,6 +628,14 @@ const CombosManager = {
             }
                     
                     const usada = Number(c.preguntaUsadaId) === Number(p.id);
+                    const puedeReordenar = !!(authManager && authManager.hasRole &&
+                        (authManager.hasRole('ROLE_ADMIN') || authManager.hasRole('ROLE_DIRECCION')));
+                    const deshabilitarSubir = slotNivel === 'PM1' ? 'disabled' : '';
+                    const deshabilitarBajar = slotNivel === 'PM3' ? 'disabled' : '';
+                    const botonesOrden = puedeReordenar
+                        ? `<button class="btn btn-sm btn-outline-secondary" ${deshabilitarSubir} title="Subir posición" onclick='event.stopPropagation();moverPreguntaCombo(${c.id}, ${p.id}, "up")'><i class="fas fa-arrow-up"></i></button>
+                                <button class="btn btn-sm btn-outline-secondary" ${deshabilitarBajar} title="Bajar posición" onclick='event.stopPropagation();moverPreguntaCombo(${c.id}, ${p.id}, "down")'><i class="fas fa-arrow-down"></i></button>`
+                        : '';
                     filasPreguntas += `<tr data-id="${p.id}" data-nivel="${slotNivel}" class="${usada ? 'pregunta-combo-usada-fila' : ''}" style="cursor:pointer;">
                         <td><span class='${CombosManager.getNivelColor ? CombosManager.getNivelColor(p.nivel) : ''}'>${nivelReal}</span></td>
                         <td>
@@ -639,7 +648,12 @@ const CombosManager = {
                         <td class="fw-bold">${usada ? '<span class="badge me-1" style="background:#e57373;">Usada</span>' : ''}<span class="${usada ? 'pregunta-combo-usada' : ''}">${Utils.resaltarCoincidencias(p.pregunta ?? '', terminoBusqueda)}</span>${Utils.sufijoCaracteresPregunta(p.pregunta)}</td>
                         <td class="fw-bold">${Utils.resaltarCoincidencias(p.respuesta ?? '', terminoBusqueda)}</td>
                         <td class="fw-bold">${p.datosExtra ?? ''}</td>
-                        <td><button class='btn btn-sm btn-danger' onclick='event.stopPropagation();eliminarPreguntaDeCombo(${c.id}, "${slotNivel}")'><i class='fas fa-trash'></i></button></td>
+                        <td>
+                            <div class="d-flex gap-1 align-items-center flex-nowrap">
+                                ${botonesOrden}
+                                <button class="btn btn-sm btn-danger" onclick='event.stopPropagation();eliminarPreguntaDeCombo(${c.id}, "${slotNivel}")' title="Quitar pregunta"><i class="fas fa-trash"></i></button>
+                            </div>
+                        </td>
                     </tr>`;
                 } else {
                     // Fila vacía con botón añadir - mostrar slot con multiplicador
@@ -1220,7 +1234,7 @@ window.mostrarGestionTematicas = function() {
                     if (!resp.ok) {
                         let txt = await resp.text();
                         if (resp.status === 403) {
-                            throw new Error('No tienes permisos para añadir temáticas en combos. Esta acción está permitida solo para los roles autorizados.');
+                            throw new Error(Utils.avisoPermiso('No tienes permisos para añadir temáticas en combos. Esta acción está permitida solo para los roles autorizados.'));
                         }
                         try {
                             const parsed = JSON.parse(txt);
@@ -1398,8 +1412,9 @@ async function editarCombo(id) {
         const comboEstado = document.getElementById('combo-estado');
         if (comboEstado) {
             const estadoActual = combo.estado || 'borrador';
+            const esAdminModal = !!(authManager && authManager.hasRole && authManager.hasRole('ROLE_ADMIN'));
             comboEstado.innerHTML = getOpcionesEstadoCombo(estadoActual);
-            comboEstado.disabled = !!combo.jornadaAsignada;
+            comboEstado.disabled = !!combo.jornadaAsignada && !esAdminModal;
         }
         const asignadoDiv = document.getElementById('combo-jornada-asignada');
         if (asignadoDiv) {
@@ -1488,7 +1503,7 @@ async function editarCombo(id) {
         
     } catch (error) {
         Toastify({
-            text: 'Error al cargar combo: ' + error.message,
+            text: Utils.textoVisible('Error al cargar combo: ', error.message),
             duration: 3000,
             close: true,
             gravity: 'top',
@@ -1500,28 +1515,70 @@ async function editarCombo(id) {
 
 // Añadir eventos reactivos a los inputs del modal de búsqueda de preguntas
 function inicializarBuscadorPreguntasModal() {
+    const alCambiarFiltro = () => buscarPreguntasModal(0);
+    const nombresDe = (lista) => (Array.isArray(lista) ? lista : [])
+        .map(x => typeof x === 'string' ? x : x?.nombre)
+        .filter(Boolean);
+
     const cargarTematicas = async () => {
         try {
-            const sel = document.getElementById('buscador-tematica-select');
-            if (!sel) return;
-            // Temáticas de preguntas (distintas)
             const resp = await fetch('/api/preguntas/tematicas', { headers: authManager.getAuthHeaders() });
             if (!resp.ok) return;
-            const tematicas = await resp.json();
-            sel.innerHTML = '<option value="">Todas las temáticas</option>';
-            (Array.isArray(tematicas) ? tematicas : []).forEach(t => {
-                const nombre = typeof t === 'string' ? t : t?.nombre;
-                if (!nombre) return;
-                const opt = document.createElement('option');
-                opt.value = nombre;
-                opt.textContent = nombre;
-                sel.appendChild(opt);
+            if (typeof FiltroBuscable === 'undefined') return;
+            FiltroBuscable.init({
+                hiddenId: 'buscador-tematica-select',
+                toggleId: 'buscador-tematica-toggle',
+                searchId: 'buscador-tematica-search',
+                optionsId: 'buscador-tematica-options',
+                items: nombresDe(await resp.json()),
+                emptyLabel: 'Todas las temáticas',
+                onChange: alCambiarFiltro
             });
         } catch {}
     };
+    const cargarSubtemas = async () => {
+        try {
+            const resp = await fetch('/api/temas/subtemas', { headers: authManager.getAuthHeaders() });
+            if (!resp.ok) return;
+            if (typeof FiltroBuscable === 'undefined') return;
+            FiltroBuscable.init({
+                hiddenId: 'buscador-subtema-select',
+                toggleId: 'buscador-subtema-toggle',
+                searchId: 'buscador-subtema-search',
+                optionsId: 'buscador-subtema-options',
+                items: nombresDe(await resp.json()),
+                emptyLabel: 'Todos los subtemas',
+                onChange: alCambiarFiltro
+            });
+        } catch {}
+    };
+    const cargarUsuariosAutoria = async () => {
+        try {
+            const selectAutoria = document.getElementById('buscador-autoria');
+            if (!selectAutoria) return;
+            const valorActual = selectAutoria.value || '';
+            const resp = await fetch('/api/usuarios', { headers: authManager.getAuthHeaders() });
+            if (!resp.ok) return;
+            const usuarios = await resp.json();
+            selectAutoria.innerHTML = '<option value="">Autoría (todos)</option>';
+            (Array.isArray(usuarios) ? usuarios : []).forEach(usuario => {
+                const nombre = usuario?.nombre;
+                if (!nombre) return;
+                const option = document.createElement('option');
+                option.value = nombre;
+                option.textContent = nombre;
+                selectAutoria.appendChild(option);
+            });
+            if (valorActual && Array.from(selectAutoria.options).some(o => o.value === valorActual)) {
+                selectAutoria.value = valorActual;
+            }
+        } catch {}
+    };
     cargarTematicas();
+    cargarSubtemas();
+    cargarUsuariosAutoria();
 
-    const ids = ['buscador-id', 'buscador-texto', 'buscador-tematica-select', 'buscador-nivel-combo'];
+    const ids = ['buscador-id', 'buscador-texto', 'buscador-nivel-combo', 'buscador-estado', 'buscador-autoria'];
     ids.forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -1553,18 +1610,23 @@ function abrirSelectorPregunta(nivel, factor = null) {
     if (idInput) idInput.value = '';
     const textoInput = document.getElementById('buscador-texto');
     if (textoInput) textoInput.value = '';
-    const temaSelect = document.getElementById('buscador-tematica-select');
-    if (temaSelect) temaSelect.value = '';
+    if (typeof FiltroBuscable !== 'undefined') {
+        FiltroBuscable.setEmpty('buscador-tematica-select', 'buscador-tematica-toggle', 'Todas las temáticas');
+        FiltroBuscable.setEmpty('buscador-subtema-select', 'buscador-subtema-toggle', 'Todos los subtemas');
+    } else {
+        const temaSelect = document.getElementById('buscador-tematica-select');
+        if (temaSelect) temaSelect.value = '';
+        const subtemaSelect = document.getElementById('buscador-subtema-select');
+        if (subtemaSelect) subtemaSelect.value = '';
+    }
     const nivelSelect = document.getElementById('buscador-nivel-combo');
-    // Combos: solo nivel 5 (5LS / 5NLS). Sin "todos" ni niveles 1-4.
-    if (nivelSelect) {
-        const actual = nivelSelect.value;
-        if (actual !== '_5LS' && actual !== '_5NLS') {
-            nivelSelect.value = '_5LS';
-        }
+    if (nivelSelect && !Array.from(nivelSelect.options).some(o => o.value === nivelSelect.value)) {
+        nivelSelect.value = '';
     }
     const estadoSelect = document.getElementById('buscador-estado');
     if (estadoSelect) estadoSelect.value = 'aprobada';
+    const autoriaSelect = document.getElementById('buscador-autoria');
+    if (autoriaSelect) autoriaSelect.value = '';
     inicializarBuscadorPreguntasModal();
     buscarPreguntasModal(0);
     const modal = new bootstrap.Modal(document.getElementById('modal-selector-pregunta'));
@@ -1576,33 +1638,30 @@ async function buscarPreguntasModal(page = 0) {
     const id = document.getElementById('buscador-id').value.trim();
     const texto = (document.getElementById('buscador-texto')?.value || '').trim();
     const tematica = document.getElementById('buscador-tematica-select')?.value || '';
+    const subtema = document.getElementById('buscador-subtema-select')?.value || '';
     let filtroNivel = document.getElementById('buscador-nivel-combo')?.value || '';
     const estadoSel = (document.getElementById('buscador-estado')?.value || 'todos').trim().toLowerCase();
-
-    // Combos solo admiten nivel 5: forzar siempre 5LS o 5NLS
-    if (filtroNivel !== '_5LS' && filtroNivel !== '_5NLS') {
-        filtroNivel = '_5LS';
-        const nivelSelect = document.getElementById('buscador-nivel-combo');
-        if (nivelSelect) nivelSelect.value = '_5LS';
-    }
+    const autoria = (document.getElementById('buscador-autoria')?.value || '').trim();
 
     try {
-        // Para combos, buscar solo preguntas de nivel 5
         let preguntas = [];
         let totalPages = 1;
         const params = new URLSearchParams();
         params.set('page', page);
         params.set('size', 20);
-        params.set('nivel', filtroNivel);
+        if (filtroNivel) params.set('nivel', filtroNivel);
         let url = '';
         if (id) {
             // id exacto -> usar /buscar
             params.set('id', id.trim());
             if (tematica) params.set('tematica', tematica);
+            if (subtema) params.set('subtema', subtema);
             url = `/api/preguntas/buscar?${params.toString()}`;
         } else {
             if (texto) params.set('texto', texto);
             if (tematica) params.set('tematica', tematica);
+            if (subtema) params.set('subtema', subtema);
+            if (autoria) params.set('autoria', autoria);
             // Estado: por defecto 'todos' (aprobada + verificada). Si el usuario elige uno, aplicarlo.
             if (estadoSel === 'aprobada' || estadoSel === 'verificada') {
                 params.set('estado', estadoSel);
@@ -1617,21 +1676,24 @@ async function buscarPreguntasModal(page = 0) {
         if (!resp.ok) throw new Error('Error al buscar preguntas');
         const data = await resp.json();
         let lista = data.content || [];
-        // Seguridad: nunca mostrar preguntas que no sean nivel 5
-        lista = lista.filter(p => {
-            const n = typeof p.nivel === 'string' ? p.nivel : (p.nivel?.name || '');
-            return String(n).startsWith('_5');
-        });
         // Filtro por estado en cliente si el usuario pide 'todos'
         if (estadoSel === 'todos') {
             lista = lista.filter(p => p.estado === 'aprobada' || p.estado === 'verificada');
         } else if (estadoSel === 'aprobada' || estadoSel === 'verificada') {
             lista = lista.filter(p => p.estado === estadoSel);
         }
+        // /buscar no admite autoría: filtrar en cliente cuando hay ID
+        if (id && autoria) {
+            const autoriaLower = autoria.toLowerCase();
+            lista = lista.filter(p => {
+                const autor = (p.autor || p.creacionUsuarioNombre || '').toLowerCase();
+                return autor.includes(autoriaLower);
+            });
+        }
         preguntas = lista;
         totalPages = data.totalPages || 1;
         
-        console.log('[COMBO] Total preguntas nivel 5 filtradas:', preguntas.length);
+        console.log('[COMBO] Preguntas encontradas:', preguntas.length);
         
         renderizarPreguntasModal(preguntas, totalPages, page);
     } catch (error) {
@@ -1642,6 +1704,17 @@ async function buscarPreguntasModal(page = 0) {
 }
 
 // Función para renderizar las preguntas en el modal
+function textoNotasVerificacion(notas) {
+    const texto = String(notas || '')
+        .replace(/\r\n/g, '\n')
+        .split('\n')
+        .map(linea => linea.replace(/^[ \t\u00a0]+/, '').replace(/[ \t]+$/, ''))
+        .join('\n')
+        .trim();
+    if (!texto) return '<span class="text-muted">Sin notas</span>';
+    return Utils.escapeHtml(texto);
+}
+
 function renderizarPreguntasModal(preguntas, totalPages, currentPage) {
     const tbody = document.getElementById('tbody-selector-pregunta');
     const terminoBusqueda = document.getElementById('buscador-texto')?.value || '';
@@ -1654,29 +1727,27 @@ function renderizarPreguntasModal(preguntas, totalPages, currentPage) {
         
         // Determinar el color del nivel
         let nivelColor = '';
-        if (pregunta.nivel === '_5NLS') {
-            nivelColor = 'text-danger fw-bold'; // Rojo para 5NLS
-        } else if (pregunta.nivel === '_5LS') {
-            nivelColor = 'text-success fw-bold'; // Verde para 5LS
+        const nivelTexto = typeof pregunta.nivel === 'string' ? pregunta.nivel : (pregunta.nivel?.name || '');
+        if (nivelTexto.includes('NLS')) {
+            nivelColor = 'text-danger fw-bold';
+        } else if (nivelTexto.includes('LS')) {
+            nivelColor = 'text-success fw-bold';
         } else {
-            nivelColor = 'text-muted'; // Gris para otros niveles
+            nivelColor = 'text-muted';
         }
         
         row.innerHTML = `
             <td>${pregunta.id}</td>
-            <td colspan="4">
-                <div class="pregunta-item">
-                    <div class="pregunta-texto fw-bold">${Utils.resaltarCoincidencias(pregunta.pregunta ?? '', terminoBusqueda)}${Utils.sufijoCaracteresPregunta(pregunta.pregunta)}</div>
-                    <div class="respuesta-texto"><strong>Respuesta:</strong> ${Utils.resaltarCoincidencias(pregunta.respuesta ?? '', terminoBusqueda)}</div>
-                    <div class="pregunta-meta">
-                        <small class="text-muted">
-                            Temática: ${pregunta.tematica || 'N/A'} | 
-                            Nivel: <span class="${nivelColor}">${Utils.formatearNivel(pregunta.nivel)}</span> | 
-                            Estado: ${pregunta.estado}
-                        </small>
-                    </div>
-                </div>
+            <td>
+                <div class="fw-bold">${Utils.resaltarCoincidencias(pregunta.pregunta ?? '', terminoBusqueda)}${Utils.sufijoCaracteresPregunta(pregunta.pregunta)}</div>
+                <small class="text-muted">
+                    Temática: ${pregunta.tematica || 'N/A'} |
+                    Nivel: <span class="${nivelColor}">${Utils.formatearNivel(pregunta.nivel)}</span> |
+                    Estado: ${pregunta.estado}
+                </small>
             </td>
+            <td>${Utils.resaltarCoincidencias(pregunta.respuesta ?? '', terminoBusqueda)}</td>
+            <td class="selector-notas">${textoNotasVerificacion(pregunta.notasVerificacion)}</td>
         `;
         
         // Añadir evento de clic para seleccionar la pregunta
@@ -2088,45 +2159,6 @@ async function guardarCombo() {
                 return;
             }
         }
-
-        // Combos: solo preguntas de nivel 5 (bloquear niveles 1-4)
-        const detallesPorId = {};
-        (detallesPreguntas || []).forEach(p => {
-            if (p && p.id != null) detallesPorId[p.id] = p;
-        });
-
-        const desajustesNivel = [];
-        preguntasMultiplicadoras.forEach(pm => {
-            const detalle = detallesPorId[pm.id];
-            if (!detalle || !detalle.nivel) return;
-
-            const actualNivel = typeof detalle.nivel === 'string'
-                ? detalle.nivel
-                : (detalle.nivel.name || detalle.nivel);
-
-            if (!actualNivel || !String(actualNivel).startsWith('_5')) {
-                desajustesNivel.push({
-                    id: pm.id,
-                    actualNivel,
-                    pregunta: detalle.pregunta || ''
-                });
-            }
-        });
-
-        if (desajustesNivel.length > 0) {
-            const listaNiveles = desajustesNivel
-                .map(m => `Pregunta ${m.id} (${Utils.formatearNivel(m.actualNivel || 'null')})`)
-                .join(', ');
-            Toastify({
-                text: `Solo se pueden usar preguntas de nivel 5 (5LS/5NLS) en combos. Quita: ${listaNiveles}`,
-                duration: 6000,
-                close: true,
-                gravity: 'top',
-                position: 'right',
-                style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' }
-            }).showToast();
-            return;
-        }
     } catch (e) {
         console.warn('No se pudo comprobar estado/nivel de las preguntas antes de guardar el combo:', e);
         // Seguimos igualmente: el backend seguirá validando
@@ -2319,6 +2351,59 @@ window.eliminarCombo = async function(id) {
     } catch (e) {
         console.error('Error al eliminar combo:', e);
         Toastify({ text: Utils.mensajeErrorApi(e, 'eliminar combos'), duration: 5000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' } }).showToast();
+    }
+};
+
+window.moverPreguntaCombo = async function(comboId, preguntaId, direccion) {
+    if (!(authManager && authManager.hasRole &&
+        (authManager.hasRole('ROLE_ADMIN') || authManager.hasRole('ROLE_DIRECCION')))) {
+        Toastify({
+            text: 'Solo Admin o Dirección pueden reordenar preguntas de combos',
+            duration: 4000,
+            close: true,
+            gravity: 'top',
+            position: 'right',
+            style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' }
+        }).showToast();
+        return;
+    }
+    try {
+        CombosManager.rememberScroll();
+        CombosManager.lastFocusComboId = comboId;
+        const doMove = async () => {
+            await apiManager.put(
+                `/api/combos/${comboId}/preguntas/${preguntaId}/posicion`,
+                { direccion }
+            );
+            await CombosManager.refrescarFila(comboId);
+        };
+        const undoDir = direccion === 'up' ? 'down' : 'up';
+        const undoMove = async () => {
+            await apiManager.put(
+                `/api/combos/${comboId}/preguntas/${preguntaId}/posicion`,
+                { direccion: undoDir }
+            );
+            await CombosManager.refrescarFila(comboId);
+        };
+        await doMove();
+        if (window.UndoManager) {
+            window.UndoManager.record({
+                do: doMove,
+                undo: undoMove,
+                label: `Mover pregunta ${preguntaId} en combo ${comboId}`
+            });
+        }
+        CombosManager.restoreScrollOrFocus();
+    } catch (e) {
+        console.error('Error al mover pregunta del combo:', e);
+        Toastify({
+            text: 'Error al mover la pregunta: ' + (e.message || e),
+            duration: 4000,
+            close: true,
+            gravity: 'top',
+            position: 'right',
+            style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' }
+        }).showToast();
     }
 };
 

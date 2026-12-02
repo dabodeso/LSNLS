@@ -1,0 +1,1348 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ComboService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">LSNLS - Sistema de Gestión de Preguntas y Concursantes</a> &gt; <a href="index.source.html" class="el_package">com.lsnls.service</a> &gt; <span class="el_source">ComboService.java</span></div><h1>ComboService.java</h1><pre class="source lang-java linenums">package com.lsnls.service;
+
+import com.lsnls.entity.Combo;
+import com.lsnls.entity.Combo.EstadoCombo;
+import com.lsnls.entity.Combo.NivelCombo;
+import com.lsnls.entity.Pregunta;
+import com.lsnls.entity.PreguntaCombo;
+import com.lsnls.entity.Usuario;
+import com.lsnls.repository.ComboRepository;
+import com.lsnls.repository.PreguntaRepository;
+import com.lsnls.repository.PreguntaComboRepository;
+import com.lsnls.repository.TematicaRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Collections;
+import javax.persistence.EntityManager;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import com.lsnls.dto.CrearComboDTO;
+
+@Service
+@Transactional
+<span class="fc" id="L34">@lombok.extern.slf4j.Slf4j</span>
+<span class="nc" id="L35">public class ComboService {</span>
+    
+    @Autowired
+    private ComboRepository comboRepository;
+    
+    @Autowired
+    private PreguntaRepository preguntaRepository;
+
+    @Autowired
+    private PreguntaComboRepository preguntaComboRepository;
+    
+    @Autowired
+    private TematicaRepository tematicaRepository;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @Autowired
+    private UndoService undoService;
+
+    @Autowired
+    private AuthorizationService authorizationService;
+
+    public Combo crear(Combo combo) {
+<span class="nc" id="L59">        combo.setFechaCreacion(LocalDateTime.now());</span>
+<span class="nc" id="L60">        combo.setEstado(EstadoCombo.borrador);</span>
+<span class="nc" id="L61">        return comboRepository.save(combo);</span>
+    }
+
+    public List&lt;Combo&gt; obtenerTodos() {
+<span class="nc" id="L65">        return comboRepository.findAll();</span>
+    }
+    
+    public Map&lt;String, Object&gt; obtenerTodosPaginados(int page, int size) {
+        // Crear objeto Pageable para paginación
+<span class="nc" id="L70">        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, &quot;id&quot;));</span>
+        
+        // Obtener el total de combos
+<span class="nc" id="L73">        long totalCombos = comboRepository.count();</span>
+        
+        // Obtener combos paginados
+<span class="nc" id="L76">        List&lt;Combo&gt; combosPaginados = comboRepository.findAllPaginados(pageable);</span>
+        
+<span class="nc" id="L78">        List&lt;Map&lt;String, Object&gt;&gt; dtos = mapearCombosListado(combosPaginados);</span>
+        
+        // Construir respuesta
+<span class="nc" id="L81">        Map&lt;String, Object&gt; response = new java.util.HashMap&lt;&gt;();</span>
+<span class="nc" id="L82">        response.put(&quot;combos&quot;, dtos);</span>
+<span class="nc" id="L83">        response.put(&quot;currentPage&quot;, page);</span>
+<span class="nc" id="L84">        response.put(&quot;totalItems&quot;, totalCombos);</span>
+<span class="nc" id="L85">        response.put(&quot;totalPages&quot;, Math.ceil((double) totalCombos / size));</span>
+        
+<span class="nc" id="L87">        return response;</span>
+    }
+
+    public Optional&lt;Combo&gt; obtenerPorId(Long id) {
+<span class="nc" id="L91">        return comboRepository.findById(id);</span>
+    }
+
+    public Optional&lt;Combo&gt; obtenerConPreguntas(Long id) {
+        try {
+            @SuppressWarnings(&quot;unchecked&quot;)
+<span class="nc" id="L97">            List&lt;Combo&gt; resultados = entityManager.createQuery(</span>
+                &quot;SELECT DISTINCT c FROM Combo c &quot; +
+                &quot;LEFT JOIN FETCH c.preguntas pc &quot; +
+                &quot;LEFT JOIN FETCH pc.pregunta p &quot; +
+                &quot;LEFT JOIN FETCH p.creacionUsuario &quot; +
+                &quot;WHERE c.id = :comboId&quot;
+<span class="nc" id="L103">            ).setParameter(&quot;comboId&quot;, id).getResultList();</span>
+            
+<span class="nc bnc" id="L105" title="All 2 branches missed.">            if (resultados.isEmpty()) {</span>
+<span class="nc" id="L106">                return Optional.empty();</span>
+            }
+            
+<span class="nc" id="L109">            return Optional.of(resultados.get(0));</span>
+            
+<span class="nc" id="L111">        } catch (Exception e) {</span>
+<span class="nc" id="L112">            log.error(&quot;Error al obtener combo {} con preguntas: {}&quot;, id, e.getMessage(), e);</span>
+<span class="nc" id="L113">            return Optional.empty();</span>
+        }
+    }
+
+    public List&lt;Combo&gt; obtenerPorEstado(EstadoCombo estado) {
+<span class="nc" id="L118">        return comboRepository.findByEstado(estado);</span>
+    }
+
+    public List&lt;Combo&gt; obtenerPorNivel(NivelCombo nivel) {
+<span class="nc" id="L122">        return comboRepository.findByNivel(nivel);</span>
+    }
+    
+    
+    public Map&lt;String, Object&gt; filtrarCombos(String estado, String tipo, String tematica, String subtema, String texto, int page, int size) {
+        // Crear objeto Pageable para paginación
+<span class="nc" id="L128">        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, &quot;id&quot;));</span>
+
+        Page&lt;Combo&gt; paginaCombos;
+
+        // Si hay texto, buscar en preguntas y respuestas usando consulta nativa
+<span class="nc bnc" id="L133" title="All 4 branches missed.">        if (texto != null &amp;&amp; !texto.trim().isEmpty()) {</span>
+<span class="nc" id="L134">            String textoBusqueda = &quot;%&quot; + texto.trim().toLowerCase() + &quot;%&quot;;</span>
+            
+            // Construir consulta nativa para buscar combos que tengan preguntas o respuestas con el texto
+<span class="nc" id="L137">            String sql = &quot;SELECT DISTINCT c.id FROM combos c &quot; +</span>
+                        &quot;INNER JOIN combos_preguntas cp ON c.id = cp.combo_id &quot; +
+                        &quot;INNER JOIN preguntas p ON cp.pregunta_id = p.id &quot; +
+                        &quot;WHERE (LOWER(p.pregunta) LIKE :texto OR LOWER(p.respuesta) LIKE :texto)&quot;;
+            
+<span class="nc bnc" id="L142" title="All 4 branches missed.">            if (estado != null &amp;&amp; !estado.isEmpty()) {</span>
+<span class="nc" id="L143">                sql += &quot; AND c.estado = :estado&quot;;</span>
+            }
+<span class="nc bnc" id="L145" title="All 4 branches missed.">            if (tipo != null &amp;&amp; !tipo.isEmpty()) {</span>
+<span class="nc" id="L146">                sql += &quot; AND c.tipo = :tipo&quot;;</span>
+            }
+<span class="nc bnc" id="L148" title="All 4 branches missed.">            if (tematica != null &amp;&amp; !tematica.isEmpty()) {</span>
+<span class="nc" id="L149">                sql += &quot; AND LOWER(c.tematica) LIKE :tematica&quot;;</span>
+            }
+<span class="nc bnc" id="L151" title="All 4 branches missed.">            if (subtema != null &amp;&amp; !subtema.isEmpty()) {</span>
+<span class="nc" id="L152">                sql += &quot; AND LOWER(p.subtema) LIKE :subtema&quot;;</span>
+            }
+            
+<span class="nc" id="L155">            sql += &quot; ORDER BY c.id DESC&quot;;</span>
+            
+            // Ejecutar consulta nativa
+<span class="nc" id="L158">            javax.persistence.Query query = entityManager.createNativeQuery(sql);</span>
+<span class="nc" id="L159">            query.setParameter(&quot;texto&quot;, textoBusqueda);</span>
+<span class="nc bnc" id="L160" title="All 4 branches missed.">            if (estado != null &amp;&amp; !estado.isEmpty()) {</span>
+<span class="nc" id="L161">                query.setParameter(&quot;estado&quot;, estado);</span>
+            }
+<span class="nc bnc" id="L163" title="All 4 branches missed.">            if (tipo != null &amp;&amp; !tipo.isEmpty()) {</span>
+<span class="nc" id="L164">                query.setParameter(&quot;tipo&quot;, tipo);</span>
+            }
+<span class="nc bnc" id="L166" title="All 4 branches missed.">            if (tematica != null &amp;&amp; !tematica.isEmpty()) {</span>
+<span class="nc" id="L167">                query.setParameter(&quot;tematica&quot;, &quot;%&quot; + tematica.toLowerCase() + &quot;%&quot;);</span>
+            }
+<span class="nc bnc" id="L169" title="All 4 branches missed.">            if (subtema != null &amp;&amp; !subtema.isEmpty()) {</span>
+<span class="nc" id="L170">                query.setParameter(&quot;subtema&quot;, &quot;%&quot; + subtema.toLowerCase() + &quot;%&quot;);</span>
+            }
+<span class="nc" id="L172">            query.setFirstResult((int) pageable.getOffset());</span>
+<span class="nc" id="L173">            query.setMaxResults(pageable.getPageSize());</span>
+            
+            @SuppressWarnings(&quot;unchecked&quot;)
+<span class="nc" id="L176">            List&lt;Number&gt; resultadoIds = query.getResultList();</span>
+            
+            // Obtener el total de resultados
+<span class="nc" id="L179">            String countSql = &quot;SELECT COUNT(DISTINCT c.id) FROM combos c &quot; +</span>
+                             &quot;INNER JOIN combos_preguntas cp ON c.id = cp.combo_id &quot; +
+                             &quot;INNER JOIN preguntas p ON cp.pregunta_id = p.id &quot; +
+                             &quot;WHERE (LOWER(p.pregunta) LIKE :texto OR LOWER(p.respuesta) LIKE :texto)&quot;;
+<span class="nc bnc" id="L183" title="All 4 branches missed.">            if (estado != null &amp;&amp; !estado.isEmpty()) {</span>
+<span class="nc" id="L184">                countSql += &quot; AND c.estado = :estado&quot;;</span>
+            }
+<span class="nc bnc" id="L186" title="All 4 branches missed.">            if (tipo != null &amp;&amp; !tipo.isEmpty()) {</span>
+<span class="nc" id="L187">                countSql += &quot; AND c.tipo = :tipo&quot;;</span>
+            }
+<span class="nc bnc" id="L189" title="All 4 branches missed.">            if (tematica != null &amp;&amp; !tematica.isEmpty()) {</span>
+<span class="nc" id="L190">                countSql += &quot; AND LOWER(c.tematica) LIKE :tematica&quot;;</span>
+            }
+<span class="nc bnc" id="L192" title="All 4 branches missed.">            if (subtema != null &amp;&amp; !subtema.isEmpty()) {</span>
+<span class="nc" id="L193">                countSql += &quot; AND LOWER(p.subtema) LIKE :subtema&quot;;</span>
+            }
+            
+<span class="nc" id="L196">            javax.persistence.Query countQuery = entityManager.createNativeQuery(countSql);</span>
+<span class="nc" id="L197">            countQuery.setParameter(&quot;texto&quot;, textoBusqueda);</span>
+<span class="nc bnc" id="L198" title="All 4 branches missed.">            if (estado != null &amp;&amp; !estado.isEmpty()) {</span>
+<span class="nc" id="L199">                countQuery.setParameter(&quot;estado&quot;, estado);</span>
+            }
+<span class="nc bnc" id="L201" title="All 4 branches missed.">            if (tipo != null &amp;&amp; !tipo.isEmpty()) {</span>
+<span class="nc" id="L202">                countQuery.setParameter(&quot;tipo&quot;, tipo);</span>
+            }
+<span class="nc bnc" id="L204" title="All 4 branches missed.">            if (tematica != null &amp;&amp; !tematica.isEmpty()) {</span>
+<span class="nc" id="L205">                countQuery.setParameter(&quot;tematica&quot;, &quot;%&quot; + tematica.toLowerCase() + &quot;%&quot;);</span>
+            }
+<span class="nc bnc" id="L207" title="All 4 branches missed.">            if (subtema != null &amp;&amp; !subtema.isEmpty()) {</span>
+<span class="nc" id="L208">                countQuery.setParameter(&quot;subtema&quot;, &quot;%&quot; + subtema.toLowerCase() + &quot;%&quot;);</span>
+            }
+            
+<span class="nc" id="L211">            long total = ((Number) countQuery.getSingleResult()).longValue();</span>
+            
+<span class="nc" id="L213">            List&lt;Long&gt; ids = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L214" title="All 2 branches missed.">            for (Number id : resultadoIds) {</span>
+<span class="nc bnc" id="L215" title="All 2 branches missed.">                if (id != null) ids.add(id.longValue());</span>
+<span class="nc" id="L216">            }</span>
+<span class="nc" id="L217">            List&lt;Map&lt;String, Object&gt;&gt; dtos = mapearCombosPorIds(ids);</span>
+            
+            // Construir respuesta
+<span class="nc" id="L220">            Map&lt;String, Object&gt; response = new HashMap&lt;&gt;();</span>
+<span class="nc" id="L221">            response.put(&quot;combos&quot;, dtos);</span>
+<span class="nc" id="L222">            response.put(&quot;currentPage&quot;, page);</span>
+<span class="nc" id="L223">            response.put(&quot;totalItems&quot;, total);</span>
+<span class="nc" id="L224">            response.put(&quot;totalPages&quot;, (int) Math.ceil((double) total / size));</span>
+            
+<span class="nc" id="L226">            return response;</span>
+        }
+
+        // Aplicar filtros y paginaci?n directamente en la consulta a la base de datos
+<span class="nc bnc" id="L230" title="All 12 branches missed.">        if (estado != null &amp;&amp; !estado.isEmpty() &amp;&amp; tipo != null &amp;&amp; !tipo.isEmpty() &amp;&amp; tematica != null &amp;&amp; !tematica.isEmpty()) {</span>
+            // Filtrar por estado, tipo y tem?tica
+<span class="nc" id="L232">            EstadoCombo estadoEnum = EstadoCombo.valueOf(estado);</span>
+<span class="nc" id="L233">            Combo.TipoCombo tipoEnum = Combo.TipoCombo.valueOf(tipo);</span>
+<span class="nc" id="L234">            paginaCombos = comboRepository.findByEstadoAndTipoAndTematica(estadoEnum, tipoEnum, tematica, pageable);</span>
+<span class="nc bnc" id="L235" title="All 8 branches missed.">        } else if (estado != null &amp;&amp; !estado.isEmpty() &amp;&amp; tipo != null &amp;&amp; !tipo.isEmpty()) {</span>
+            // Filtrar por estado y tipo
+<span class="nc" id="L237">            EstadoCombo estadoEnum = EstadoCombo.valueOf(estado);</span>
+<span class="nc" id="L238">            Combo.TipoCombo tipoEnum = Combo.TipoCombo.valueOf(tipo);</span>
+<span class="nc" id="L239">            paginaCombos = comboRepository.findByEstadoAndTipo(estadoEnum, tipoEnum, pageable);</span>
+<span class="nc bnc" id="L240" title="All 8 branches missed.">        } else if (estado != null &amp;&amp; !estado.isEmpty() &amp;&amp; tematica != null &amp;&amp; !tematica.isEmpty()) {</span>
+            // Filtrar por estado y tem?tica
+<span class="nc" id="L242">            EstadoCombo estadoEnum = EstadoCombo.valueOf(estado);</span>
+<span class="nc" id="L243">            paginaCombos = comboRepository.findByEstadoAndTematica(estadoEnum, tematica, pageable);</span>
+<span class="nc bnc" id="L244" title="All 8 branches missed.">        } else if (tipo != null &amp;&amp; !tipo.isEmpty() &amp;&amp; tematica != null &amp;&amp; !tematica.isEmpty()) {</span>
+            // Filtrar por tipo y tem?tica
+<span class="nc" id="L246">            Combo.TipoCombo tipoEnum = Combo.TipoCombo.valueOf(tipo);</span>
+<span class="nc" id="L247">            paginaCombos = comboRepository.findByTipoAndTematica(tipoEnum, tematica, pageable);</span>
+<span class="nc bnc" id="L248" title="All 4 branches missed.">        } else if (estado != null &amp;&amp; !estado.isEmpty()) {</span>
+            // Filtrar solo por estado
+<span class="nc" id="L250">            EstadoCombo estadoEnum = EstadoCombo.valueOf(estado);</span>
+<span class="nc" id="L251">            paginaCombos = comboRepository.findByEstado(estadoEnum, pageable);</span>
+<span class="nc bnc" id="L252" title="All 4 branches missed.">        } else if (tipo != null &amp;&amp; !tipo.isEmpty()) {</span>
+            // Filtrar solo por tipo
+<span class="nc" id="L254">            Combo.TipoCombo tipoEnum = Combo.TipoCombo.valueOf(tipo);</span>
+<span class="nc" id="L255">            paginaCombos = comboRepository.findByTipo(tipoEnum, pageable);</span>
+<span class="nc bnc" id="L256" title="All 4 branches missed.">        } else if (tematica != null &amp;&amp; !tematica.isEmpty()) {</span>
+            // Filtrar solo por tem?tica
+<span class="nc" id="L258">            paginaCombos = comboRepository.findByTematica(tematica, pageable);</span>
+        } else {
+            // Si no hay filtros, usar la paginaci?n existente
+<span class="nc" id="L261">            return obtenerTodosPaginados(page, size);</span>
+        }
+
+<span class="nc" id="L264">        List&lt;Map&lt;String, Object&gt;&gt; dtos = mapearCombosListado(paginaCombos.getContent());</span>
+
+        // Construir respuesta
+<span class="nc" id="L267">        Map&lt;String, Object&gt; response = new HashMap&lt;&gt;();</span>
+<span class="nc" id="L268">        response.put(&quot;combos&quot;, dtos);</span>
+<span class="nc" id="L269">        response.put(&quot;currentPage&quot;, paginaCombos.getNumber());</span>
+<span class="nc" id="L270">        response.put(&quot;totalItems&quot;, paginaCombos.getTotalElements());</span>
+<span class="nc" id="L271">        response.put(&quot;totalPages&quot;, paginaCombos.getTotalPages());</span>
+
+<span class="nc" id="L273">        log.debug(&quot;Filtrado de combos con paginaci?n optimizada - P?gina: &quot; + page + &quot;, Tama?o: &quot; + size +</span>
+<span class="nc" id="L274">                          &quot;, Total: &quot; + paginaCombos.getTotalElements() +</span>
+<span class="nc" id="L275">                          &quot;, Combos en esta p?gina: &quot; + dtos.size());</span>
+
+<span class="nc" id="L277">        return response;</span>
+    }
+    
+    public Map&lt;String, Object&gt; filtrarCombosPorId(String idStr, int page, int size) {
+        // Crear objeto Pageable para paginaci?n
+<span class="nc" id="L282">        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, &quot;id&quot;));</span>
+        
+        try {
+            // Intentar buscar por ID exacto
+<span class="nc" id="L286">            Long id = Long.parseLong(idStr);</span>
+<span class="nc" id="L287">            Optional&lt;Combo&gt; combo = comboRepository.findById(id);</span>
+<span class="nc bnc" id="L288" title="All 2 branches missed.">            if (combo.isPresent()) {</span>
+                // Si se encuentra el combo exacto, devolverlo
+<span class="nc" id="L290">                Map&lt;String, Object&gt; dto = obtenerComboConSlots(combo.get().getId());</span>
+<span class="nc bnc" id="L291" title="All 2 branches missed.">                if (dto != null) {</span>
+<span class="nc" id="L292">                    Map&lt;String, Object&gt; response = new HashMap&lt;&gt;();</span>
+<span class="nc" id="L293">                    response.put(&quot;combos&quot;, List.of(dto));</span>
+<span class="nc" id="L294">                    response.put(&quot;currentPage&quot;, 0);</span>
+<span class="nc" id="L295">                    response.put(&quot;totalItems&quot;, 1);</span>
+<span class="nc" id="L296">                    response.put(&quot;totalPages&quot;, 1);</span>
+<span class="nc" id="L297">                    return response;</span>
+                }
+            }
+<span class="nc" id="L300">        } catch (NumberFormatException e) {</span>
+            // Si no es un n?mero, buscar por coincidencia parcial
+<span class="nc" id="L302">        }</span>
+        
+        // Buscar por coincidencia parcial en el ID
+<span class="nc" id="L305">        Page&lt;Combo&gt; paginaCombos = comboRepository.findByIdContaining(idStr, pageable);</span>
+        
+<span class="nc" id="L307">        List&lt;Map&lt;String, Object&gt;&gt; dtos = mapearCombosListado(paginaCombos.getContent());</span>
+
+        // Construir respuesta
+<span class="nc" id="L310">        Map&lt;String, Object&gt; response = new HashMap&lt;&gt;();</span>
+<span class="nc" id="L311">        response.put(&quot;combos&quot;, dtos);</span>
+<span class="nc" id="L312">        response.put(&quot;currentPage&quot;, paginaCombos.getNumber());</span>
+<span class="nc" id="L313">        response.put(&quot;totalItems&quot;, paginaCombos.getTotalElements());</span>
+<span class="nc" id="L314">        response.put(&quot;totalPages&quot;, paginaCombos.getTotalPages());</span>
+
+<span class="nc" id="L316">        return response;</span>
+    }
+
+    /**
+     * Obtiene combos disponibles para asignar: solo 'aprobado'.
+     */
+    public List&lt;Combo&gt; obtenerDisponiblesParaConcursantes() {
+        // Obtener combos aprobados, adjudicados o grabados (disponibles para asignar)
+<span class="nc" id="L324">        List&lt;Combo&gt; aprobados = comboRepository.findByEstado(EstadoCombo.aprobado);</span>
+<span class="nc" id="L325">        List&lt;Combo&gt; adjudicados = comboRepository.findByEstado(EstadoCombo.adjudicado);</span>
+<span class="nc" id="L326">        List&lt;Combo&gt; grabados = comboRepository.findByEstado(EstadoCombo.grabado);</span>
+        
+        // Combinar todas las listas - permitir cualquiera de estos estados
+<span class="nc" id="L329">        List&lt;Combo&gt; disponibles = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L330">        disponibles.addAll(aprobados);</span>
+<span class="nc" id="L331">        disponibles.addAll(adjudicados);</span>
+<span class="nc" id="L332">        disponibles.addAll(grabados);</span>
+        
+        // Ordenar por ID descendente (más recientes primero)
+<span class="nc" id="L335">        disponibles.sort((a, b) -&gt; b.getId().compareTo(a.getId()));</span>
+<span class="nc" id="L336">        return disponibles;</span>
+    }
+
+    public List&lt;Combo&gt; obtenerPorUsuario(Usuario usuario) {
+<span class="nc" id="L340">        return comboRepository.findByCreacionUsuario(usuario);</span>
+    }
+
+    public Combo actualizar(Long id, Combo combo) {
+<span class="nc bnc" id="L344" title="All 2 branches missed.">        if (comboRepository.existsById(id)) {</span>
+<span class="nc" id="L345">            combo.setId(id);</span>
+<span class="nc" id="L346">            return comboRepository.save(combo);</span>
+        }
+<span class="nc" id="L348">        return null;</span>
+    }
+
+    public void validarCompletoParaAprobar(Combo combo) {
+<span class="nc bnc" id="L352" title="All 2 branches missed.">        if (combo == null) {</span>
+<span class="nc" id="L353">            throw new IllegalArgumentException(&quot;Combo no encontrado&quot;);</span>
+        }
+<span class="nc" id="L355">        Set&lt;PreguntaCombo&gt; preguntas = combo.getPreguntas();</span>
+<span class="nc bnc" id="L356" title="All 2 branches missed.">        int total = preguntas == null ? 0 : preguntas.size();</span>
+<span class="nc bnc" id="L357" title="All 2 branches missed.">        if (total != 3) {</span>
+<span class="nc" id="L358">            throw new IllegalArgumentException(</span>
+                &quot;Un combo debe tener exactamente 3 preguntas multiplicadoras (PM1, PM2, PM3) para un estado distinto de borrador. Actual: &quot; + total);
+        }
+<span class="nc" id="L361">        boolean factorX2 = false;</span>
+<span class="nc" id="L362">        boolean factorX3 = false;</span>
+<span class="nc" id="L363">        boolean factorX = false;</span>
+<span class="nc" id="L364">        Set&lt;Integer&gt; posiciones = new HashSet&lt;&gt;();</span>
+<span class="nc bnc" id="L365" title="All 2 branches missed.">        for (PreguntaCombo pc : preguntas) {</span>
+<span class="nc bnc" id="L366" title="All 4 branches missed.">            if (pc.getPregunta() == null || pc.getPregunta().getNivel() == null) {</span>
+<span class="nc" id="L367">                throw new IllegalArgumentException(&quot;El combo tiene preguntas incompletas&quot;);</span>
+            }
+<span class="nc bnc" id="L369" title="All 2 branches missed.">            if (pc.getPosicion() != null) {</span>
+<span class="nc" id="L370">                posiciones.add(pc.getPosicion());</span>
+            }
+<span class="nc" id="L372">            String factor = pc.getFactorMultiplicacion();</span>
+<span class="nc bnc" id="L373" title="All 2 branches missed.">            if (factor == null) {</span>
+<span class="nc" id="L374">                throw new IllegalArgumentException(&quot;Todas las preguntas del combo deben tener factor (X2, X3, X)&quot;);</span>
+            }
+<span class="nc bnc" id="L376" title="All 4 branches missed.">            if (&quot;X2&quot;.equals(factor) || &quot;2&quot;.equals(factor)) {</span>
+<span class="nc" id="L377">                factorX2 = true;</span>
+<span class="nc bnc" id="L378" title="All 4 branches missed.">            } else if (&quot;X3&quot;.equals(factor) || &quot;3&quot;.equals(factor)) {</span>
+<span class="nc" id="L379">                factorX3 = true;</span>
+<span class="nc bnc" id="L380" title="All 6 branches missed.">            } else if (&quot;X&quot;.equals(factor) || &quot;0&quot;.equals(factor) || &quot;1&quot;.equals(factor)) {</span>
+<span class="nc" id="L381">                factorX = true;</span>
+            }
+<span class="nc" id="L383">        }</span>
+<span class="nc bnc" id="L384" title="All 8 branches missed.">        if (posiciones.size() == 3 &amp;&amp; posiciones.contains(1) &amp;&amp; posiciones.contains(2) &amp;&amp; posiciones.contains(3)) {</span>
+<span class="nc" id="L385">            return;</span>
+        }
+<span class="nc bnc" id="L387" title="All 6 branches missed.">        if (!factorX2 || !factorX3 || !factorX) {</span>
+<span class="nc" id="L388">            throw new IllegalArgumentException(</span>
+                &quot;El combo debe tener las tres preguntas multiplicadoras (PM1/X2, PM2/X3, PM3/X) para un estado distinto de borrador&quot;);
+        }
+<span class="nc" id="L391">    }</span>
+
+    public void validarTransicionEstado(EstadoCombo estadoActual, EstadoCombo nuevoEstado, boolean usuarioEsAdmin) {
+<span class="nc" id="L394">        com.lsnls.config.TransicionesEstado.validar(estadoActual, nuevoEstado, usuarioEsAdmin);</span>
+<span class="nc" id="L395">    }</span>
+
+    public Combo cambiarEstado(Long id, EstadoCombo nuevoEstado) {
+<span class="nc" id="L398">        return cambiarEstado(id, nuevoEstado, false);</span>
+    }
+
+    public Combo cambiarEstado(Long id, EstadoCombo nuevoEstado, boolean usuarioEsAdmin) {
+<span class="nc" id="L402">        Optional&lt;Combo&gt; conPreguntas = obtenerConPreguntas(id);</span>
+<span class="nc bnc" id="L403" title="All 2 branches missed.">        if (conPreguntas.isEmpty()) {</span>
+<span class="nc" id="L404">            return null;</span>
+        }
+<span class="nc" id="L406">        Combo combo = conPreguntas.get();</span>
+<span class="nc" id="L407">        validarTransicionEstado(combo.getEstado(), nuevoEstado, usuarioEsAdmin);</span>
+        // Admin: solo exigir completo al pasar a aprobado.
+        // Resto de roles: exigir completo para cualquier estado distinto de borrador.
+<span class="nc bnc" id="L410" title="All 6 branches missed.">        boolean exigeCompleto = nuevoEstado == EstadoCombo.aprobado</span>
+            || (nuevoEstado != EstadoCombo.borrador &amp;&amp; !usuarioEsAdmin);
+<span class="nc bnc" id="L412" title="All 2 branches missed.">        if (exigeCompleto) {</span>
+<span class="nc" id="L413">            validarCompletoParaAprobar(combo);</span>
+        }
+<span class="nc" id="L415">        combo.setEstado(nuevoEstado);</span>
+<span class="nc" id="L416">        return comboRepository.save(combo);</span>
+    }
+
+    public boolean estaAsignadoAJornada(Long comboId) {
+<span class="nc" id="L420">        Long count = entityManager.createQuery(</span>
+            &quot;SELECT COUNT(a) FROM JornadaComboAsignacion a WHERE a.combo.id = :id&quot;, Long.class)
+<span class="nc" id="L422">            .setParameter(&quot;id&quot;, comboId)</span>
+<span class="nc" id="L423">            .getSingleResult();</span>
+<span class="nc bnc" id="L424" title="All 4 branches missed.">        return count != null &amp;&amp; count &gt; 0;</span>
+    }
+
+    public boolean agregarPregunta(Long comboId, Long preguntaId, Integer factorMultiplicacion, Integer posicion) {
+<span class="nc" id="L428">        Optional&lt;Combo&gt; comboOpt = comboRepository.findById(comboId);</span>
+<span class="nc" id="L429">        Optional&lt;Pregunta&gt; preguntaOpt = preguntaRepository.findById(preguntaId);</span>
+        
+<span class="nc bnc" id="L431" title="All 4 branches missed.">        if (comboOpt.isPresent() &amp;&amp; preguntaOpt.isPresent()) {</span>
+<span class="nc" id="L432">            Combo combo = comboOpt.get();</span>
+<span class="nc" id="L433">            Pregunta pregunta = preguntaOpt.get();</span>
+            
+            // Verificar que la pregunta est? aprobada; si est? verificada, promover a aprobada autom?ticamente
+<span class="nc bnc" id="L436" title="All 2 branches missed.">            if (pregunta.getEstado() != Pregunta.EstadoPregunta.aprobada) {</span>
+<span class="nc bnc" id="L437" title="All 2 branches missed.">                if (pregunta.getEstado() == Pregunta.EstadoPregunta.verificada) {</span>
+<span class="nc" id="L438">                    entityManager.createNativeQuery(&quot;UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'&quot;)</span>
+<span class="nc" id="L439">                        .setParameter(1, preguntaId)</span>
+<span class="nc" id="L440">                        .executeUpdate();</span>
+<span class="nc" id="L441">                    pregunta = preguntaRepository.findById(preguntaId).orElse(pregunta);</span>
+                } else {
+<span class="nc" id="L443">                    throw new RuntimeException(&quot;La pregunta debe estar aprobada para ser agregada a un combo&quot;);</span>
+                }
+            }
+            
+            // Verificar que la pregunta está disponible o liberada
+            // Tratar null como disponible para compatibilidad con datos antiguos
+<span class="nc bnc" id="L449" title="All 2 branches missed.">            if (pregunta.getEstadoDisponibilidad() != null &amp;&amp;</span>
+<span class="nc bnc" id="L450" title="All 2 branches missed.">                pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.disponible &amp;&amp; </span>
+<span class="nc bnc" id="L451" title="All 2 branches missed.">                pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.liberada) {</span>
+<span class="nc" id="L452">                throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));</span>
+            }
+            
+            // Verificar que la pregunta no est? ya en este combo
+<span class="nc" id="L456">            PreguntaCombo.PreguntaComboId checkId = new PreguntaCombo.PreguntaComboId();</span>
+<span class="nc" id="L457">            checkId.setPreguntaId(preguntaId);</span>
+<span class="nc" id="L458">            checkId.setComboId(comboId);</span>
+            
+<span class="nc bnc" id="L460" title="All 2 branches missed.">            if (preguntaComboRepository.existsById(checkId)) {</span>
+<span class="nc" id="L461">                throw new RuntimeException(&quot;La pregunta ya est? agregada a este combo&quot;);</span>
+            }
+            
+            // Crear la relaci?n pregunta-combo
+<span class="nc" id="L465">            PreguntaCombo pc = new PreguntaCombo();</span>
+<span class="nc" id="L466">            PreguntaCombo.PreguntaComboId id = new PreguntaCombo.PreguntaComboId();</span>
+<span class="nc" id="L467">            id.setPreguntaId(preguntaId);</span>
+<span class="nc" id="L468">            id.setComboId(comboId);</span>
+            
+<span class="nc" id="L470">            pc.setId(id);</span>
+<span class="nc" id="L471">            pc.setPregunta(pregunta);</span>
+<span class="nc" id="L472">            pc.setCombo(combo);</span>
+<span class="nc bnc" id="L473" title="All 2 branches missed.">            pc.setFactorMultiplicacion(factorMultiplicacion != null ? factorMultiplicacion.toString() : &quot;1&quot;);</span>
+<span class="nc" id="L474">            pc.setPosicion(posicion);</span>
+            
+            // Guardar la relaci?n en la base de datos
+<span class="nc" id="L477">            preguntaComboRepository.save(pc);</span>
+            
+            // Marcar pregunta como usada
+<span class="nc" id="L480">            int rowsUpdated = entityManager.createNativeQuery(</span>
+                &quot;UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' WHERE id = ?&quot;)
+<span class="nc" id="L482">                .setParameter(1, preguntaId)</span>
+<span class="nc" id="L483">                .executeUpdate();</span>
+            
+<span class="nc" id="L485">            return true;</span>
+        }
+<span class="nc" id="L487">        return false;</span>
+    }
+
+    public long contarPreguntasCombo(Long comboId) {
+<span class="nc" id="L491">        Optional&lt;Combo&gt; comboOpt = comboRepository.findById(comboId);</span>
+<span class="nc bnc" id="L492" title="All 2 branches missed.">        if (comboOpt.isEmpty()) {</span>
+<span class="nc" id="L493">            return 0;</span>
+        }
+<span class="nc" id="L495">        Combo combo = comboOpt.get();</span>
+<span class="nc bnc" id="L496" title="All 2 branches missed.">        return combo.getPreguntas() != null ? combo.getPreguntas().size() : 0;</span>
+    }
+
+    public boolean quitarPregunta(Long comboId, Long preguntaId) {
+<span class="nc" id="L500">        Optional&lt;Combo&gt; comboOpt = comboRepository.findById(comboId);</span>
+<span class="nc" id="L501">        Optional&lt;Pregunta&gt; preguntaOpt = preguntaRepository.findById(preguntaId);</span>
+        
+<span class="nc bnc" id="L503" title="All 4 branches missed.">        if (comboOpt.isPresent() &amp;&amp; preguntaOpt.isPresent()) {</span>
+<span class="nc" id="L504">            Combo combo = comboOpt.get();</span>
+<span class="nc" id="L505">            Pregunta pregunta = preguntaOpt.get();</span>
+            
+            // Eliminar la relaci?n directamente con consulta nativa
+<span class="nc" id="L508">            int relacionesEliminadas = entityManager.createNativeQuery(</span>
+                &quot;DELETE FROM combos_preguntas WHERE combo_id = ? AND pregunta_id = ?&quot;)
+<span class="nc" id="L510">                .setParameter(1, comboId)</span>
+<span class="nc" id="L511">                .setParameter(2, preguntaId)</span>
+<span class="nc" id="L512">                .executeUpdate();</span>
+            
+            // Liberar la pregunta solo si no est? en otros combos
+<span class="nc" id="L515">            long otrosCombos = entityManager.createQuery(</span>
+                &quot;SELECT COUNT(pc) FROM PreguntaCombo pc WHERE pc.pregunta.id = :preguntaId&quot;, Long.class)
+<span class="nc" id="L517">                .setParameter(&quot;preguntaId&quot;, preguntaId)</span>
+<span class="nc" id="L518">                .getSingleResult();</span>
+                
+<span class="nc bnc" id="L520" title="All 4 branches missed.">            if (otrosCombos == 0 &amp;&amp; pregunta.getEstadoDisponibilidad() == Pregunta.EstadoDisponibilidad.usada) {</span>
+<span class="nc" id="L521">                entityManager.createNativeQuery(</span>
+                    &quot;UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?&quot;)
+<span class="nc" id="L523">                    .setParameter(1, preguntaId)</span>
+<span class="nc" id="L524">                    .executeUpdate();</span>
+            }
+            
+<span class="nc bnc" id="L527" title="All 2 branches missed.">            return relacionesEliminadas &gt; 0;</span>
+        }
+<span class="nc" id="L529">        return false;</span>
+    }
+
+    @Transactional
+    public boolean actualizarFactorPregunta(Long comboId, Long preguntaId, String factorMultiplicacion) {
+        try {
+            // Validar que el factor no est? vac?o
+<span class="nc bnc" id="L536" title="All 4 branches missed.">            if (factorMultiplicacion == null || factorMultiplicacion.trim().isEmpty()) {</span>
+<span class="nc" id="L537">                factorMultiplicacion = &quot;X&quot;; // Valor por defecto</span>
+            }
+            
+            // Verificar que el combo existe
+<span class="nc" id="L541">            Optional&lt;Combo&gt; comboOpt = comboRepository.findById(comboId);</span>
+<span class="nc bnc" id="L542" title="All 2 branches missed.">            if (comboOpt.isEmpty()) {</span>
+<span class="nc" id="L543">                return false;</span>
+            }
+            
+            // Verificar que la pregunta existe
+<span class="nc" id="L547">            Optional&lt;Pregunta&gt; preguntaOpt = preguntaRepository.findById(preguntaId);</span>
+<span class="nc bnc" id="L548" title="All 2 branches missed.">            if (preguntaOpt.isEmpty()) {</span>
+<span class="nc" id="L549">                return false;</span>
+            }
+            
+            // Crear la clave primaria compuesta para buscar la relaci?n
+<span class="nc" id="L553">            PreguntaCombo.PreguntaComboId id = new PreguntaCombo.PreguntaComboId();</span>
+<span class="nc" id="L554">            id.setComboId(comboId);</span>
+<span class="nc" id="L555">            id.setPreguntaId(preguntaId);</span>
+            
+            // Buscar la relaci?n
+<span class="nc" id="L558">            Optional&lt;PreguntaCombo&gt; pcOpt = preguntaComboRepository.findById(id);</span>
+<span class="nc bnc" id="L559" title="All 2 branches missed.">            if (pcOpt.isEmpty()) {</span>
+<span class="nc" id="L560">                return false;</span>
+            }
+            
+<span class="nc" id="L563">            PreguntaCombo preguntaCombo = pcOpt.get();</span>
+            
+            // Actualizar el factor
+<span class="nc" id="L566">            preguntaCombo.setFactorMultiplicacion(factorMultiplicacion);</span>
+            
+            // Guardar la relaci?n actualizada
+<span class="nc" id="L569">            preguntaComboRepository.save(preguntaCombo);</span>
+            
+            // Forzar flush para asegurar que se guarde en la base de datos
+<span class="nc" id="L572">            entityManager.flush();</span>
+            
+<span class="nc" id="L574">            return true;</span>
+<span class="nc" id="L575">        } catch (Exception e) {</span>
+<span class="nc" id="L576">            log.warn(&quot;Error al actualizar factor: &quot; + e.getMessage());</span>
+<span class="nc" id="L577">            return false;</span>
+        }
+    }
+
+    /**
+     * Mueve una pregunta del combo una posición arriba (&quot;up&quot;) o abajo (&quot;down&quot;).
+     * Si hay otra pregunta en la posición destino, intercambia ambas posiciones.
+     * Si el slot destino está vacío, solo actualiza la posición de la pregunta.
+     */
+    @Transactional
+    public boolean moverPosicionPregunta(Long comboId, Long preguntaId, String direccion) {
+<span class="nc bnc" id="L588" title="All 2 branches missed.">        if (direccion == null) {</span>
+<span class="nc" id="L589">            throw new IllegalArgumentException(&quot;La dirección es obligatoria (up o down)&quot;);</span>
+        }
+<span class="nc" id="L591">        String dir = direccion.trim().toLowerCase();</span>
+<span class="nc bnc" id="L592" title="All 4 branches missed.">        if (!&quot;up&quot;.equals(dir) &amp;&amp; !&quot;down&quot;.equals(dir)) {</span>
+<span class="nc" id="L593">            throw new IllegalArgumentException(&quot;Dirección no válida. Usa up o down&quot;);</span>
+        }
+
+<span class="nc" id="L596">        Optional&lt;Combo&gt; comboOpt = comboRepository.findById(comboId);</span>
+<span class="nc bnc" id="L597" title="All 2 branches missed.">        if (comboOpt.isEmpty()) {</span>
+<span class="nc" id="L598">            return false;</span>
+        }
+<span class="nc" id="L600">        Combo combo = comboOpt.get();</span>
+<span class="nc bnc" id="L601" title="All 4 branches missed.">        if (combo.getPreguntas() == null || combo.getPreguntas().isEmpty()) {</span>
+<span class="nc" id="L602">            return false;</span>
+        }
+
+<span class="nc" id="L605">        PreguntaCombo actual = null;</span>
+<span class="nc bnc" id="L606" title="All 2 branches missed.">        for (PreguntaCombo pc : combo.getPreguntas()) {</span>
+<span class="nc bnc" id="L607" title="All 6 branches missed.">            if (pc != null &amp;&amp; pc.getPregunta() != null &amp;&amp; preguntaId.equals(pc.getPregunta().getId())) {</span>
+<span class="nc" id="L608">                actual = pc;</span>
+<span class="nc" id="L609">                break;</span>
+            }
+<span class="nc" id="L611">        }</span>
+<span class="nc bnc" id="L612" title="All 2 branches missed.">        if (actual == null) {</span>
+<span class="nc" id="L613">            return false;</span>
+        }
+
+<span class="nc" id="L616">        int posActual = resolverPosicion(actual);</span>
+<span class="nc bnc" id="L617" title="All 2 branches missed.">        int posDestino = &quot;up&quot;.equals(dir) ? posActual - 1 : posActual + 1;</span>
+<span class="nc bnc" id="L618" title="All 4 branches missed.">        if (posDestino &lt; 1 || posDestino &gt; 3) {</span>
+<span class="nc" id="L619">            throw new IllegalArgumentException(&quot;No se puede mover la pregunta más allá de las posiciones 1-3&quot;);</span>
+        }
+
+<span class="nc" id="L622">        PreguntaCombo vecino = null;</span>
+<span class="nc bnc" id="L623" title="All 2 branches missed.">        for (PreguntaCombo pc : combo.getPreguntas()) {</span>
+<span class="nc bnc" id="L624" title="All 6 branches missed.">            if (pc == null || pc == actual || pc.getPregunta() == null) {</span>
+<span class="nc" id="L625">                continue;</span>
+            }
+<span class="nc bnc" id="L627" title="All 2 branches missed.">            if (resolverPosicion(pc) == posDestino) {</span>
+<span class="nc" id="L628">                vecino = pc;</span>
+<span class="nc" id="L629">                break;</span>
+            }
+<span class="nc" id="L631">        }</span>
+
+<span class="nc bnc" id="L633" title="All 2 branches missed.">        if (vecino != null) {</span>
+<span class="nc" id="L634">            vecino.setPosicion(posActual);</span>
+<span class="nc" id="L635">            preguntaComboRepository.save(vecino);</span>
+        }
+<span class="nc" id="L637">        actual.setPosicion(posDestino);</span>
+<span class="nc" id="L638">        preguntaComboRepository.save(actual);</span>
+<span class="nc" id="L639">        entityManager.flush();</span>
+<span class="nc" id="L640">        return true;</span>
+    }
+
+    /** Posición persistida o, si falta (datos legacy), inferida por factor. */
+    private int resolverPosicion(PreguntaCombo pc) {
+<span class="nc bnc" id="L645" title="All 6 branches missed.">        if (pc.getPosicion() != null &amp;&amp; pc.getPosicion() &gt;= 1 &amp;&amp; pc.getPosicion() &lt;= 3) {</span>
+<span class="nc" id="L646">            return pc.getPosicion();</span>
+        }
+<span class="nc" id="L648">        return posicionDesdeFactor(pc.getFactorMultiplicacion());</span>
+    }
+
+    public void eliminar(Long id) {
+        // Verificar que el combo existe
+<span class="nc" id="L653">        Optional&lt;Combo&gt; comboOpt = comboRepository.findById(id);</span>
+<span class="nc bnc" id="L654" title="All 2 branches missed.">        if (comboOpt.isEmpty()) {</span>
+<span class="nc" id="L655">            throw new IllegalArgumentException(&quot;Combo con ID &quot; + id + &quot; no encontrado&quot;);</span>
+        }
+
+<span class="nc" id="L658">        Combo combo = comboOpt.get();</span>
+
+        // Verificar dependencias - no se puede eliminar si est? adjudicado o grabado (Admin sí puede)
+<span class="nc bnc" id="L661" title="All 4 branches missed.">        boolean esAdmin = authorizationService != null &amp;&amp; authorizationService.isAdmin();</span>
+<span class="nc bnc" id="L662" title="All 4 branches missed.">        if (!esAdmin &amp;&amp; combo.getEstado() == Combo.EstadoCombo.adjudicado) {</span>
+<span class="nc" id="L663">            throw new IllegalArgumentException(&quot;No se puede eliminar el combo porque est? adjudicado a una jornada. Desas?gnalo primero.&quot;);</span>
+        }
+<span class="nc bnc" id="L665" title="All 4 branches missed.">        if (!esAdmin &amp;&amp; combo.getEstado() == Combo.EstadoCombo.grabado) {</span>
+<span class="nc" id="L666">            throw new IllegalArgumentException(&quot;No se puede eliminar el combo porque est? grabado (asignado a concursantes). Desas?gnalo primero.&quot;);</span>
+        }
+
+        // Verificar si hay concursantes usando este combo
+<span class="nc" id="L670">        Long concursantesCount = entityManager.createQuery(</span>
+            &quot;SELECT COUNT(c) FROM Concursante c WHERE c.combo.id = :comboId&quot;, Long.class)
+<span class="nc" id="L672">            .setParameter(&quot;comboId&quot;, id)</span>
+<span class="nc" id="L673">            .getSingleResult();</span>
+        
+<span class="nc bnc" id="L675" title="All 2 branches missed.">        if (concursantesCount &gt; 0) {</span>
+<span class="nc" id="L676">            throw new IllegalArgumentException(&quot;No se puede eliminar el combo porque est? siendo usado por &quot; + </span>
+                concursantesCount + &quot; concursante(s). Desas?gnalo primero.&quot;);
+        }
+
+        // Verificar si est? en alguna jornada
+<span class="nc" id="L681">        Long jornadasCount = entityManager.createQuery(</span>
+            &quot;SELECT COUNT(a) FROM JornadaComboAsignacion a WHERE a.combo.id = :comboId&quot;, Long.class)
+<span class="nc" id="L683">            .setParameter(&quot;comboId&quot;, id)</span>
+<span class="nc" id="L684">            .getSingleResult();</span>
+            
+<span class="nc bnc" id="L686" title="All 2 branches missed.">        if (jornadasCount &gt; 0) {</span>
+<span class="nc" id="L687">            throw new IllegalArgumentException(&quot;No se puede eliminar el combo porque est? asignado a &quot; + </span>
+                jornadasCount + &quot; jornada(s). Desas?gnalo primero.&quot;);
+        }
+
+        // UNDO: capturar todo lo que este borrado destruye o modifica, ANTES de tocarlo:
+        // la fila del combo (se reinsertará con el mismo id), sus preguntas asociadas,
+        // el historial que se borra y los estados que se liberan
+<span class="nc" id="L694">        List&lt;Map&lt;String, Object&gt;&gt; accionesUndo = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L695">        Map&lt;String, Object&gt; filaCombo = undoService.snapshotFila(&quot;combos&quot;, id);</span>
+<span class="nc bnc" id="L696" title="All 2 branches missed.">        if (filaCombo != null) {</span>
+<span class="nc" id="L697">            accionesUndo.add(UndoService.accionInsertarFila(&quot;combos&quot;, filaCombo));</span>
+        }
+<span class="nc bnc" id="L699" title="All 2 branches missed.">        for (Map&lt;String, Object&gt; fila : undoService.snapshotFilas(&quot;combos_preguntas&quot;, &quot;combo_id&quot;, id)) {</span>
+<span class="nc" id="L700">            accionesUndo.add(UndoService.accionInsertarFila(&quot;combos_preguntas&quot;, fila));</span>
+<span class="nc" id="L701">        }</span>
+<span class="nc bnc" id="L702" title="All 2 branches missed.">        for (Map&lt;String, Object&gt; fila : undoService.snapshotFilas(&quot;historial_jornadas&quot;, &quot;combo_id&quot;, id)) {</span>
+<span class="nc" id="L703">            accionesUndo.add(UndoService.accionInsertarFila(&quot;historial_jornadas&quot;, fila));</span>
+<span class="nc" id="L704">        }</span>
+<span class="nc bnc" id="L705" title="All 2 branches missed.">        if (combo.getPreguntas() != null) {</span>
+<span class="nc bnc" id="L706" title="All 2 branches missed.">            for (PreguntaCombo pc : combo.getPreguntas()) {</span>
+<span class="nc" id="L707">                Map&lt;String, Object&gt; camposPrevios = new HashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L708" title="All 2 branches missed.">                camposPrevios.put(&quot;estado&quot;, pc.getPregunta().getEstado() != null ? pc.getPregunta().getEstado().name() : null);</span>
+<span class="nc bnc" id="L709" title="All 2 branches missed.">                camposPrevios.put(&quot;estado_disponibilidad&quot;, pc.getPregunta().getEstadoDisponibilidad() != null ? pc.getPregunta().getEstadoDisponibilidad().name() : null);</span>
+<span class="nc" id="L710">                accionesUndo.add(UndoService.accionActualizarCampos(&quot;preguntas&quot;, pc.getPregunta().getId(), camposPrevios));</span>
+<span class="nc" id="L711">            }</span>
+        }
+
+        // Eliminar registros del historial que referencian este combo (si la tabla existe)
+        try {
+            // Verificar si la tabla existe antes de intentar eliminar
+<span class="nc" id="L717">            Object result = entityManager.createNativeQuery(</span>
+                &quot;SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'historial_jornadas'&quot;)
+<span class="nc" id="L719">                .getSingleResult();</span>
+<span class="nc" id="L720">            Long tableExists = ((Number) result).longValue();</span>
+            
+<span class="nc bnc" id="L722" title="All 2 branches missed.">            if (tableExists &gt; 0) {</span>
+<span class="nc" id="L723">                entityManager.createNativeQuery(</span>
+                    &quot;DELETE FROM historial_jornadas WHERE combo_id = ?&quot;)
+<span class="nc" id="L725">                    .setParameter(1, id)</span>
+<span class="nc" id="L726">                    .executeUpdate();</span>
+            }
+<span class="nc" id="L728">        } catch (Exception e) {</span>
+            // Si hay error al eliminar el historial, continuamos de todas formas
+<span class="nc" id="L730">            log.warn(&quot;Advertencia: No se pudieron eliminar algunos registros del historial para el combo &quot; + id + &quot;: &quot; + e.getMessage());</span>
+<span class="nc" id="L731">        }</span>
+
+        // Si llegamos aqu?, es seguro eliminar - liberar las preguntas asociadas
+<span class="nc" id="L734">        Set&lt;PreguntaCombo&gt; preguntas = combo.getPreguntas();</span>
+<span class="nc bnc" id="L735" title="All 2 branches missed.">        for (PreguntaCombo pc : preguntas) {</span>
+            // Devolver a aprobada y marcar como liberada para poder reutilizar
+<span class="nc" id="L737">            entityManager.createNativeQuery(</span>
+                &quot;UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?&quot;)
+<span class="nc" id="L739">                .setParameter(1, pc.getPregunta().getId())</span>
+<span class="nc" id="L740">                .executeUpdate();</span>
+<span class="nc" id="L741">        }</span>
+        
+<span class="nc" id="L743">        comboRepository.deleteById(id);</span>
+
+        // UNDO: registrar el borrado como operación deshacible (reinserta con el mismo id)
+<span class="nc" id="L746">        undoService.registrar(&quot;eliminar_combo&quot;, &quot;Eliminar combo &quot; + id, accionesUndo);</span>
+<span class="nc" id="L747">    }</span>
+
+    public int limpiarPreguntasInvalidas(Long comboId) {
+        // Ya no eliminamos preguntas basadas en el factor, ya que ahora es un campo de texto libre
+<span class="nc" id="L751">        return 0;</span>
+    }
+
+    private Map&lt;String, Object&gt; mapearComboListado(Long comboId) {
+        try {
+<span class="nc" id="L756">            return obtenerComboConSlots(comboId);</span>
+<span class="nc" id="L757">        } catch (Exception e) {</span>
+<span class="nc" id="L758">            log.error(&quot;Error al mapear combo {} para el listado: {}&quot;, comboId, e.getMessage(), e);</span>
+<span class="nc" id="L759">            return null;</span>
+        }
+    }
+
+    private List&lt;Map&lt;String, Object&gt;&gt; mapearCombosListado(List&lt;Combo&gt; pagina) {
+<span class="nc bnc" id="L764" title="All 4 branches missed.">        if (pagina == null || pagina.isEmpty()) {</span>
+<span class="nc" id="L765">            return new ArrayList&lt;&gt;();</span>
+        }
+<span class="nc" id="L767">        List&lt;Long&gt; ids = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L768">        Map&lt;Long, Combo&gt; respaldo = new HashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L769" title="All 2 branches missed.">        for (Combo c : pagina) {</span>
+<span class="nc bnc" id="L770" title="All 4 branches missed.">            if (c != null &amp;&amp; c.getId() != null) {</span>
+<span class="nc" id="L771">                ids.add(c.getId());</span>
+<span class="nc" id="L772">                respaldo.putIfAbsent(c.getId(), c);</span>
+            }
+<span class="nc" id="L774">        }</span>
+<span class="nc" id="L775">        return mapearCombosPorIds(ids, respaldo);</span>
+    }
+
+    private List&lt;Map&lt;String, Object&gt;&gt; mapearCombosPorIds(List&lt;Long&gt; ids) {
+<span class="nc" id="L779">        return mapearCombosPorIds(ids, new HashMap&lt;&gt;());</span>
+    }
+
+    private List&lt;Map&lt;String, Object&gt;&gt; mapearCombosPorIds(List&lt;Long&gt; ids, Map&lt;Long, Combo&gt; respaldo) {
+<span class="nc bnc" id="L783" title="All 4 branches missed.">        if (ids == null || ids.isEmpty()) {</span>
+<span class="nc" id="L784">            return new ArrayList&lt;&gt;();</span>
+        }
+<span class="nc" id="L786">        Map&lt;Long, Combo&gt; cargados = cargarCombosConPreguntas(ids);</span>
+<span class="nc bnc" id="L787" title="All 2 branches missed.">        if (respaldo != null) {</span>
+<span class="nc bnc" id="L788" title="All 2 branches missed.">            for (Map.Entry&lt;Long, Combo&gt; entrada : respaldo.entrySet()) {</span>
+<span class="nc" id="L789">                cargados.putIfAbsent(entrada.getKey(), entrada.getValue());</span>
+<span class="nc" id="L790">            }</span>
+        }
+<span class="nc" id="L792">        Map&lt;Long, Long&gt; jornadas = jornadasDeCombos(ids);</span>
+<span class="nc" id="L793">        Map&lt;Long, Object[]&gt; historial = historialDeCombos(ids);</span>
+<span class="nc" id="L794">        List&lt;Map&lt;String, Object&gt;&gt; dtos = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L795" title="All 2 branches missed.">        for (Long id : ids) {</span>
+<span class="nc" id="L796">            Combo c = cargados.get(id);</span>
+<span class="nc bnc" id="L797" title="All 2 branches missed.">            if (c == null) continue;</span>
+            try {
+<span class="nc" id="L799">                Object[] fila = historial.get(id);</span>
+<span class="nc" id="L800">                Long reutilizadoId = null;</span>
+<span class="nc" id="L801">                String reutilizadoNombre = null;</span>
+<span class="nc bnc" id="L802" title="All 6 branches missed.">                if (fila != null &amp;&amp; fila.length &gt;= 3 &amp;&amp; fila[1] instanceof Number) {</span>
+<span class="nc" id="L803">                    reutilizadoId = ((Number) fila[1]).longValue();</span>
+<span class="nc bnc" id="L804" title="All 2 branches missed.">                    reutilizadoNombre = fila[2] != null ? fila[2].toString() : null;</span>
+                }
+<span class="nc" id="L806">                dtos.add(armarCabeceraCombo(c, jornadas.get(id), reutilizadoId, reutilizadoNombre));</span>
+<span class="nc" id="L807">            } catch (Exception e) {</span>
+<span class="nc" id="L808">                log.error(&quot;Error al mapear combo {} para el listado: {}&quot;, id, e.getMessage(), e);</span>
+<span class="nc" id="L809">            }</span>
+<span class="nc" id="L810">        }</span>
+<span class="nc" id="L811">        return dtos;</span>
+    }
+
+    private Map&lt;Long, Combo&gt; cargarCombosConPreguntas(List&lt;Long&gt; ids) {
+<span class="nc" id="L815">        Map&lt;Long, Combo&gt; map = new HashMap&lt;&gt;();</span>
+        try {
+<span class="nc" id="L817">            List&lt;?&gt; filas = entityManager.createQuery(</span>
+                &quot;SELECT DISTINCT c FROM Combo c &quot; +
+                &quot;LEFT JOIN FETCH c.preguntas pc &quot; +
+                &quot;LEFT JOIN FETCH pc.pregunta p &quot; +
+                &quot;LEFT JOIN FETCH p.creacionUsuario &quot; +
+                &quot;WHERE c.id IN :ids&quot;)
+<span class="nc" id="L823">                .setParameter(&quot;ids&quot;, ids)</span>
+<span class="nc" id="L824">                .getResultList();</span>
+<span class="nc bnc" id="L825" title="All 2 branches missed.">            for (Object fila : filas) {</span>
+<span class="nc bnc" id="L826" title="All 2 branches missed.">                if (fila instanceof Combo) {</span>
+<span class="nc" id="L827">                    Combo c = (Combo) fila;</span>
+<span class="nc bnc" id="L828" title="All 2 branches missed.">                    if (c.getId() != null) map.putIfAbsent(c.getId(), c);</span>
+                }
+<span class="nc" id="L830">            }</span>
+<span class="nc" id="L831">        } catch (Exception e) {</span>
+<span class="nc" id="L832">            log.warn(&quot;No se pudo cargar la página de combos de una vez: &quot; + e.getMessage());</span>
+<span class="nc" id="L833">        }</span>
+<span class="nc" id="L834">        return map;</span>
+    }
+
+    private Map&lt;Long, Long&gt; jornadasDeCombos(List&lt;Long&gt; ids) {
+<span class="nc" id="L838">        Map&lt;Long, Long&gt; map = new HashMap&lt;&gt;();</span>
+        try {
+<span class="nc" id="L840">            List&lt;?&gt; filas = entityManager.createQuery(</span>
+                &quot;SELECT a.combo.id, a.jornada.id FROM JornadaComboAsignacion a WHERE a.combo.id IN :ids&quot;)
+<span class="nc" id="L842">                .setParameter(&quot;ids&quot;, ids)</span>
+<span class="nc" id="L843">                .getResultList();</span>
+<span class="nc bnc" id="L844" title="All 2 branches missed.">            for (Object fila : filas) {</span>
+<span class="nc bnc" id="L845" title="All 2 branches missed.">                if (!(fila instanceof Object[])) continue;</span>
+<span class="nc" id="L846">                Object[] cols = (Object[]) fila;</span>
+<span class="nc bnc" id="L847" title="All 6 branches missed.">                if (cols.length &lt; 2 || !(cols[0] instanceof Number) || !(cols[1] instanceof Number)) continue;</span>
+<span class="nc" id="L848">                map.putIfAbsent(((Number) cols[0]).longValue(), ((Number) cols[1]).longValue());</span>
+<span class="nc" id="L849">            }</span>
+<span class="nc" id="L850">        } catch (Exception ignored) {}</span>
+<span class="nc" id="L851">        return map;</span>
+    }
+
+    private Map&lt;Long, Object[]&gt; historialDeCombos(List&lt;Long&gt; ids) {
+<span class="nc" id="L855">        Map&lt;Long, Object[]&gt; map = new HashMap&lt;&gt;();</span>
+        try {
+<span class="nc" id="L857">            List&lt;?&gt; filas = entityManager.createNativeQuery(</span>
+                &quot;SELECT h.combo_id, h.jornada_id, j.nombre &quot; +
+                &quot;FROM historial_jornadas h &quot; +
+                &quot;JOIN jornadas j ON h.jornada_id = j.id &quot; +
+                &quot;WHERE h.combo_id IN (:ids) AND h.estado_asignacion = 'reaprovechado' &quot; +
+                &quot;ORDER BY h.fecha_asignacion DESC&quot;)
+<span class="nc" id="L863">                .setParameter(&quot;ids&quot;, ids)</span>
+<span class="nc" id="L864">                .getResultList();</span>
+<span class="nc bnc" id="L865" title="All 2 branches missed.">            for (Object fila : filas) {</span>
+<span class="nc bnc" id="L866" title="All 2 branches missed.">                if (!(fila instanceof Object[])) continue;</span>
+<span class="nc" id="L867">                Object[] cols = (Object[]) fila;</span>
+<span class="nc bnc" id="L868" title="All 4 branches missed.">                if (cols.length &lt; 3 || !(cols[0] instanceof Number)) continue;</span>
+<span class="nc" id="L869">                map.putIfAbsent(((Number) cols[0]).longValue(), cols);</span>
+<span class="nc" id="L870">            }</span>
+<span class="nc" id="L871">        } catch (Exception e) {</span>
+<span class="nc" id="L872">            log.warn(&quot;No se pudo cargar el historial de la página de combos: &quot; + e.getMessage());</span>
+<span class="nc" id="L873">        }</span>
+<span class="nc" id="L874">        return map;</span>
+    }
+
+    private Map&lt;String, Object&gt; armarCabeceraCombo(Combo c, Long jornadaId, Long reutilizadoId, String reutilizadoNombre) {
+<span class="nc" id="L878">        Map&lt;String, Object&gt; dto = new HashMap&lt;&gt;();</span>
+<span class="nc" id="L879">        dto.put(&quot;id&quot;, c.getId());</span>
+<span class="nc" id="L880">        dto.put(&quot;version&quot;, c.getVersion());</span>
+<span class="nc" id="L881">        dto.put(&quot;estado&quot;, c.getEstado());</span>
+<span class="nc" id="L882">        dto.put(&quot;tipo&quot;, c.getTipo());</span>
+<span class="nc" id="L883">        dto.put(&quot;tematica&quot;, c.getTematica());</span>
+<span class="nc" id="L884">        dto.put(&quot;notasDireccion&quot;, c.getNotasDireccion());</span>
+<span class="nc" id="L885">        dto.put(&quot;preguntaUsadaId&quot;, c.getPreguntaUsadaId());</span>
+<span class="nc bnc" id="L886" title="All 2 branches missed.">        dto.put(&quot;fechaCreacion&quot;, c.getFechaCreacion() != null ? c.getFechaCreacion().toString() : null);</span>
+<span class="nc bnc" id="L887" title="All 2 branches missed.">        if (jornadaId != null) {</span>
+<span class="nc" id="L888">            dto.put(&quot;jornadaAsignada&quot;, jornadaId);</span>
+        }
+<span class="nc bnc" id="L890" title="All 2 branches missed.">        if (reutilizadoId != null) {</span>
+<span class="nc" id="L891">            dto.put(&quot;reutilizadoDeJornadaId&quot;, reutilizadoId);</span>
+<span class="nc" id="L892">            dto.put(&quot;reutilizadoDeJornadaNombre&quot;, reutilizadoNombre);</span>
+<span class="nc" id="L893">            log.debug(&quot;[DTO-COMBO] Combo &quot; + c.getId() + &quot; | estado=&quot; + c.getEstado() + &quot; | jornada=&quot; + jornadaId + &quot; | reutilizadoDe=&quot; + reutilizadoId);</span>
+        }
+<span class="nc" id="L895">        ponerPreguntasEnDtoCombo(c, dto);</span>
+<span class="nc" id="L896">        return dto;</span>
+    }
+
+    /**
+     * Devuelve un combo con las preguntas mapeadas a DTOs con slot/hueco.
+     */
+    public Map&lt;String, Object&gt; obtenerComboConSlots(Long id) {
+<span class="nc" id="L903">        Optional&lt;Combo&gt; opt = obtenerConPreguntas(id);</span>
+<span class="nc bnc" id="L904" title="All 2 branches missed.">        if (opt.isEmpty()) return null;</span>
+<span class="nc" id="L905">        Combo c = opt.get();</span>
+<span class="nc" id="L906">        Map&lt;String, Object&gt; dto = new java.util.HashMap&lt;&gt;();</span>
+<span class="nc" id="L907">        dto.put(&quot;id&quot;, c.getId());</span>
+<span class="nc" id="L908">        dto.put(&quot;version&quot;, c.getVersion());</span>
+<span class="nc" id="L909">        dto.put(&quot;estado&quot;, c.getEstado());</span>
+<span class="nc" id="L910">        dto.put(&quot;tipo&quot;, c.getTipo());</span>
+<span class="nc" id="L911">        dto.put(&quot;tematica&quot;, c.getTematica());</span>
+<span class="nc" id="L912">        dto.put(&quot;notasDireccion&quot;, c.getNotasDireccion());</span>
+<span class="nc" id="L913">        dto.put(&quot;preguntaUsadaId&quot;, c.getPreguntaUsadaId());</span>
+<span class="nc bnc" id="L914" title="All 2 branches missed.">        dto.put(&quot;fechaCreacion&quot;, c.getFechaCreacion() != null ? c.getFechaCreacion().toString() : null);</span>
+        // Jornada asignada (si existe)
+        try {
+<span class="nc" id="L917">            Long jornadaId = entityManager.createQuery(</span>
+                &quot;SELECT a.jornada.id FROM JornadaComboAsignacion a WHERE a.combo.id = :id&quot;, Long.class)
+<span class="nc" id="L919">                .setParameter(&quot;id&quot;, id)</span>
+<span class="nc" id="L920">                .setMaxResults(1)</span>
+<span class="nc" id="L921">                .getResultList()</span>
+<span class="nc" id="L922">                .stream().findFirst().orElse(null);</span>
+<span class="nc bnc" id="L923" title="All 2 branches missed.">            if (jornadaId != null) {</span>
+<span class="nc" id="L924">                dto.put(&quot;jornadaAsignada&quot;, jornadaId);</span>
+            }
+<span class="nc" id="L926">        } catch (Exception ignored) {}</span>
+        
+        // Verificar si fue reutilizado de alguna jornada
+        try {
+            @SuppressWarnings(&quot;unchecked&quot;)
+<span class="nc" id="L931">            java.util.List&lt;Object[]&gt; historialReutilizado = entityManager.createNativeQuery(</span>
+                &quot;SELECT h.jornada_id, j.nombre &quot; +
+                &quot;FROM historial_jornadas h &quot; +
+                &quot;JOIN jornadas j ON h.jornada_id = j.id &quot; +
+                &quot;WHERE h.combo_id = :cid AND h.estado_asignacion = 'reaprovechado' &quot; +
+                &quot;ORDER BY h.fecha_asignacion DESC &quot; +
+                &quot;LIMIT 1&quot;)
+<span class="nc" id="L938">                .setParameter(&quot;cid&quot;, id)</span>
+<span class="nc" id="L939">                .getResultList();</span>
+            
+<span class="nc bnc" id="L941" title="All 2 branches missed.">            if (!historialReutilizado.isEmpty()) {</span>
+<span class="nc" id="L942">                Object[] registro = historialReutilizado.get(0);</span>
+<span class="nc" id="L943">                dto.put(&quot;reutilizadoDeJornadaId&quot;, ((Number) registro[0]).longValue());</span>
+<span class="nc" id="L944">                dto.put(&quot;reutilizadoDeJornadaNombre&quot;, (String) registro[1]);</span>
+<span class="nc" id="L945">                log.debug(&quot;[DTO-COMBO] Combo &quot; + id + &quot; | estado=&quot; + c.getEstado() + &quot; | jornada=&quot; + dto.get(&quot;jornadaAsignada&quot;) + &quot; | reutilizadoDe=&quot; + dto.get(&quot;reutilizadoDeJornadaId&quot;));</span>
+            }
+<span class="nc" id="L947">        } catch (Exception e) {</span>
+<span class="nc" id="L948">            log.warn(&quot;[DTO-COMBO] ERROR al buscar historial para combo &quot; + id);</span>
+<span class="nc" id="L949">        }</span>
+        
+<span class="nc" id="L951">        ponerPreguntasEnDtoCombo(c, dto);</span>
+<span class="nc" id="L952">        return dto;</span>
+    }
+
+    private void ponerPreguntasEnDtoCombo(Combo c, Map&lt;String, Object&gt; dto) {
+<span class="nc bnc" id="L956" title="All 2 branches missed.">        Set&lt;PreguntaCombo&gt; preguntasCombo = c.getPreguntas() == null ? Collections.emptySet() : c.getPreguntas();</span>
+<span class="nc" id="L957">        java.util.List&lt;PreguntaCombo&gt; preguntasValidas = new java.util.ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L958" title="All 2 branches missed.">        for (PreguntaCombo pc : preguntasCombo) {</span>
+<span class="nc bnc" id="L959" title="All 6 branches missed.">            if (pc != null &amp;&amp; pc.getPregunta() != null &amp;&amp; pc.getPregunta().getId() != null) {</span>
+<span class="nc" id="L960">                preguntasValidas.add(pc);</span>
+            }
+<span class="nc" id="L962">        }</span>
+
+        // Mapear preguntas a slots PM1, PM2, PM3
+<span class="nc" id="L965">        java.util.Map&lt;String, Object&gt; mapPorSlot = new java.util.HashMap&lt;&gt;();</span>
+        
+        // Mapear preguntas a su slot usando la posicion almacenada (si existe)
+        // o fallback por orden de ID para datos legacy sin posicion
+<span class="nc bnc" id="L969" title="All 2 branches missed.">        boolean todosConPosicion = !preguntasValidas.isEmpty()</span>
+<span class="nc bnc" id="L970" title="All 4 branches missed.">            &amp;&amp; preguntasValidas.stream().allMatch(pc -&gt; pc.getPosicion() != null);</span>
+
+<span class="nc bnc" id="L972" title="All 2 branches missed.">        if (todosConPosicion) {</span>
+            // Camino principal: usar posicion persistida — garantiza orden estable
+<span class="nc bnc" id="L974" title="All 2 branches missed.">            for (PreguntaCombo pc : preguntasValidas) {</span>
+<span class="nc" id="L975">                String slot = &quot;PM&quot; + pc.getPosicion();</span>
+<span class="nc" id="L976">                mapPorSlot.put(slot, dtoPreguntaCombo(pc, slot, c.getPreguntaUsadaId()));</span>
+<span class="nc" id="L977">            }</span>
+        } else {
+            // Fallback legacy: inferir slot desde el factor convencional (PM1=X2, PM2=X3, PM3=X/0)
+            // antes de caer en orden por ID
+<span class="nc bnc" id="L981" title="All 2 branches missed.">            for (PreguntaCombo pc : preguntasValidas) {</span>
+<span class="nc" id="L982">                int pos = posicionDesdeFactor(pc.getFactorMultiplicacion());</span>
+<span class="nc" id="L983">                String slot = &quot;PM&quot; + pos;</span>
+<span class="nc bnc" id="L984" title="All 2 branches missed.">                if (!mapPorSlot.containsKey(slot)) {</span>
+<span class="nc" id="L985">                    mapPorSlot.put(slot, dtoPreguntaCombo(pc, slot, c.getPreguntaUsadaId()));</span>
+                }
+<span class="nc" id="L987">            }</span>
+            // Si tras inferir por factor quedan colisiones sin resolver, asignar por ID
+<span class="nc bnc" id="L989" title="All 2 branches missed.">            if (mapPorSlot.size() &lt; preguntasValidas.size()) {</span>
+<span class="nc" id="L990">                java.util.List&lt;PreguntaCombo&gt; sinSlot = new java.util.ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L991" title="All 2 branches missed.">                for (PreguntaCombo pc : preguntasValidas) {</span>
+<span class="nc" id="L992">                    int pos = posicionDesdeFactor(pc.getFactorMultiplicacion());</span>
+<span class="nc bnc" id="L993" title="All 2 branches missed.">                    if (!mapPorSlot.containsKey(&quot;PM&quot; + pos)) sinSlot.add(pc);</span>
+<span class="nc" id="L994">                }</span>
+<span class="nc" id="L995">                sinSlot.sort((a, b) -&gt; a.getPregunta().getId().compareTo(b.getPregunta().getId()));</span>
+<span class="nc" id="L996">                java.util.List&lt;String&gt; libres = new java.util.ArrayList&lt;&gt;(java.util.Arrays.asList(&quot;PM1&quot;,&quot;PM2&quot;,&quot;PM3&quot;));</span>
+<span class="nc" id="L997">                libres.removeAll(mapPorSlot.keySet());</span>
+<span class="nc bnc" id="L998" title="All 2 branches missed.">                for (int i = 0; i &lt; Math.min(sinSlot.size(), libres.size()); i++) {</span>
+<span class="nc" id="L999">                    PreguntaCombo pc = sinSlot.get(i);</span>
+<span class="nc" id="L1000">                    String slot = libres.get(i);</span>
+<span class="nc" id="L1001">                    mapPorSlot.put(slot, dtoPreguntaCombo(pc, slot, c.getPreguntaUsadaId()));</span>
+                }
+            }
+        }
+        
+        // Asegurar los 3 slots PM
+<span class="nc" id="L1007">        java.util.List&lt;Object&gt; preguntasDTO = new java.util.ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L1008" title="All 2 branches missed.">        for (String slot : java.util.Arrays.asList(&quot;PM1&quot;, &quot;PM2&quot;, &quot;PM3&quot;)) {</span>
+<span class="nc bnc" id="L1009" title="All 2 branches missed.">            if (mapPorSlot.containsKey(slot)) {</span>
+<span class="nc" id="L1010">                preguntasDTO.add(mapPorSlot.get(slot));</span>
+            } else {
+                // Slot vac?o
+<span class="nc" id="L1013">                Object vacio = new java.util.HashMap&lt;&gt;();</span>
+<span class="nc" id="L1014">                ((Map&lt;String, Object&gt;) vacio).put(&quot;slot&quot;, slot);</span>
+<span class="nc" id="L1015">                ((Map&lt;String, Object&gt;) vacio).put(&quot;pregunta&quot;, null);</span>
+<span class="nc" id="L1016">                ((Map&lt;String, Object&gt;) vacio).put(&quot;factorMultiplicacion&quot;, null);</span>
+<span class="nc" id="L1017">                preguntasDTO.add(vacio);</span>
+            }
+<span class="nc" id="L1019">        }</span>
+<span class="nc" id="L1020">        dto.put(&quot;preguntas&quot;, preguntasDTO);</span>
+<span class="nc" id="L1021">    }</span>
+
+    private Map&lt;String, Object&gt; dtoPreguntaCombo(PreguntaCombo pc, String slot, Long preguntaUsadaId) {
+<span class="nc" id="L1024">        Map&lt;String, Object&gt; pcdto = new java.util.HashMap&lt;&gt;();</span>
+<span class="nc" id="L1025">        pcdto.put(&quot;pregunta&quot;, mapPreguntaToDTO(pc.getPregunta()));</span>
+<span class="nc" id="L1026">        pcdto.put(&quot;factorMultiplicacion&quot;, pc.getFactorMultiplicacion());</span>
+<span class="nc" id="L1027">        pcdto.put(&quot;posicion&quot;, pc.getPosicion());</span>
+<span class="nc" id="L1028">        pcdto.put(&quot;slot&quot;, slot);</span>
+<span class="nc bnc" id="L1029" title="All 2 branches missed.">        Long pid = pc.getPregunta() != null ? pc.getPregunta().getId() : null;</span>
+<span class="nc bnc" id="L1030" title="All 4 branches missed.">        pcdto.put(&quot;usada&quot;, preguntaUsadaId != null &amp;&amp; preguntaUsadaId.equals(pid));</span>
+<span class="nc" id="L1031">        return pcdto;</span>
+    }
+
+    private Map&lt;String, Object&gt; mapPreguntaToDTO(Pregunta p) {
+<span class="nc" id="L1035">        Map&lt;String, Object&gt; dto = new java.util.HashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L1036" title="All 2 branches missed.">        if (p == null) {</span>
+<span class="nc" id="L1037">            return dto;</span>
+        }
+<span class="nc" id="L1039">        dto.put(&quot;id&quot;, p.getId());</span>
+<span class="nc" id="L1040">        dto.put(&quot;pregunta&quot;, p.getPregunta());</span>
+<span class="nc" id="L1041">        dto.put(&quot;respuesta&quot;, p.getRespuesta());</span>
+<span class="nc" id="L1042">        dto.put(&quot;tematica&quot;, p.getTematica());</span>
+<span class="nc bnc" id="L1043" title="All 2 branches missed.">        dto.put(&quot;nivel&quot;, p.getNivel() != null ? p.getNivel().name() : null);</span>
+<span class="nc bnc" id="L1044" title="All 2 branches missed.">        dto.put(&quot;estado&quot;, p.getEstado() != null ? p.getEstado().name() : null);</span>
+<span class="nc" id="L1045">        dto.put(&quot;fuentes&quot;, p.getFuentes());</span>
+<span class="nc" id="L1046">        dto.put(&quot;datosExtra&quot;, p.getDatosExtra());</span>
+<span class="nc" id="L1047">        return dto;</span>
+    }
+
+    /**
+     * Valida que un combo est? en el estado esperado para prevenir conflictos de concurrencia
+     */
+    private void validarEstadoComboParaAsignacion(Long comboId, Combo.EstadoCombo estadoEsperado) {
+<span class="nc" id="L1054">        Optional&lt;Combo&gt; comboOpt = comboRepository.findById(comboId);</span>
+<span class="nc bnc" id="L1055" title="All 2 branches missed.">        if (comboOpt.isEmpty()) {</span>
+<span class="nc" id="L1056">            throw new IllegalArgumentException(&quot;Combo con ID &quot; + comboId + &quot; no encontrado&quot;);</span>
+        }
+        
+<span class="nc" id="L1059">        Combo combo = comboOpt.get();</span>
+<span class="nc bnc" id="L1060" title="All 2 branches missed.">        if (combo.getEstado() != estadoEsperado) {</span>
+<span class="nc" id="L1061">            throw new IllegalStateException(&quot;El combo &quot; + comboId + &quot; no est? en estado '&quot; + estadoEsperado + </span>
+<span class="nc" id="L1062">                &quot;'. Estado actual: '&quot; + combo.getEstado() + &quot;'. Otro usuario pudo haberlo modificado.&quot;);</span>
+        }
+<span class="nc" id="L1064">    }</span>
+
+    /**
+     * Cambia el estado de un combo de forma at?mica con validaci?n de concurrencia
+     */
+    @Transactional
+    public boolean cambiarEstadoAtomico(Long comboId, Combo.EstadoCombo estadoActualEsperado, 
+                                       Combo.EstadoCombo nuevoEstado) {
+        // Usar query nativa para cambio at?mico con verificaci?n de estado
+<span class="nc" id="L1073">        int filasActualizadas = entityManager.createNativeQuery(</span>
+            &quot;UPDATE combos SET estado = ? WHERE id = ? AND estado = ?&quot;)
+<span class="nc" id="L1075">            .setParameter(1, nuevoEstado.name())</span>
+<span class="nc" id="L1076">            .setParameter(2, comboId)</span>
+<span class="nc" id="L1077">            .setParameter(3, estadoActualEsperado.name())</span>
+<span class="nc" id="L1078">            .executeUpdate();</span>
+            
+<span class="nc bnc" id="L1080" title="All 2 branches missed.">        if (filasActualizadas == 0) {</span>
+<span class="nc" id="L1081">            throw new IllegalStateException(&quot;No se pudo cambiar el estado del combo &quot; + comboId + </span>
+                &quot; porque otro usuario lo modific? simult?neamente. Estado esperado: &quot; + estadoActualEsperado);
+        }
+        
+<span class="nc" id="L1085">        return true;</span>
+    }
+
+    /**
+     * Verifica y reserva las preguntas de un combo de forma atómica
+     * @param preguntaIdsConFactores Map de ID de pregunta -&gt; factor multiplicaci?n
+     * @return true si todas las preguntas fueron reservadas exitosamente
+     * @throws IllegalArgumentException si alguna pregunta no est? disponible
+     */
+    @Transactional
+    public boolean verificarYReservarPreguntasComboAtomico(Map&lt;Long, Integer&gt; preguntaIdsConFactores) {
+        // Normalizar IDs: quitar nulos y duplicados para evitar falsos positivos de validaci?n
+<span class="nc" id="L1097">        java.util.List&lt;Long&gt; preguntaIds = new java.util.ArrayList&lt;&gt;();</span>
+<span class="nc" id="L1098">        java.util.Set&lt;Long&gt; vistos = new java.util.LinkedHashSet&lt;&gt;();</span>
+<span class="nc bnc" id="L1099" title="All 2 branches missed.">        for (Long id : preguntaIdsConFactores.keySet()) {</span>
+<span class="nc bnc" id="L1100" title="All 2 branches missed.">            if (id == null) continue;</span>
+<span class="nc bnc" id="L1101" title="All 2 branches missed.">            if (vistos.add(id)) {</span>
+<span class="nc" id="L1102">                preguntaIds.add(id);</span>
+            }
+<span class="nc" id="L1104">        }</span>
+        
+<span class="nc bnc" id="L1106" title="All 2 branches missed.">        if (preguntaIds.isEmpty()) {</span>
+<span class="nc" id="L1107">            return true;</span>
+        }
+        
+        // PASO 1: Verificar que todas las preguntas existen y est?n en estado correcto
+<span class="nc" id="L1111">        List&lt;Pregunta&gt; preguntas = preguntaRepository.findAllById(preguntaIds);</span>
+        
+<span class="nc bnc" id="L1113" title="All 2 branches missed.">        if (preguntas.size() != preguntaIds.size()) {</span>
+            // Construir lista expl?cita de IDs faltantes para facilitar el debug
+<span class="nc" id="L1115">            java.util.Set&lt;Long&gt; encontrados = new java.util.HashSet&lt;&gt;();</span>
+<span class="nc bnc" id="L1116" title="All 2 branches missed.">            for (Pregunta p : preguntas) {</span>
+<span class="nc bnc" id="L1117" title="All 4 branches missed.">                if (p != null &amp;&amp; p.getId() != null) {</span>
+<span class="nc" id="L1118">                    encontrados.add(p.getId());</span>
+                }
+<span class="nc" id="L1120">            }</span>
+<span class="nc" id="L1121">            java.util.List&lt;Long&gt; faltantes = new java.util.ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L1122" title="All 2 branches missed.">            for (Long id : preguntaIds) {</span>
+<span class="nc bnc" id="L1123" title="All 4 branches missed.">                if (id != null &amp;&amp; !encontrados.contains(id)) {</span>
+<span class="nc" id="L1124">                    faltantes.add(id);</span>
+                }
+<span class="nc" id="L1126">            }</span>
+<span class="nc bnc" id="L1127" title="All 2 branches missed.">            String detalle = faltantes.isEmpty()</span>
+<span class="nc" id="L1128">                ? &quot;&quot;</span>
+<span class="nc" id="L1129">                : &quot; (IDs faltantes: &quot; + faltantes + &quot;)&quot;;</span>
+<span class="nc" id="L1130">            throw new IllegalArgumentException(&quot;Una o m?s preguntas no fueron encontradas&quot; + detalle);</span>
+        }
+        
+        // Verificar el estado de cada pregunta (promover 'verificada' -&gt; 'aprobada' si aplica)
+<span class="nc bnc" id="L1134" title="All 2 branches missed.">        for (Pregunta pregunta : preguntas) {</span>
+<span class="nc bnc" id="L1135" title="All 2 branches missed.">            if (pregunta.getEstado() != Pregunta.EstadoPregunta.aprobada) {</span>
+<span class="nc bnc" id="L1136" title="All 2 branches missed.">                if (pregunta.getEstado() == Pregunta.EstadoPregunta.verificada) {</span>
+<span class="nc" id="L1137">                    entityManager.createNativeQuery(&quot;UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'&quot;)</span>
+<span class="nc" id="L1138">                        .setParameter(1, pregunta.getId())</span>
+<span class="nc" id="L1139">                        .executeUpdate();</span>
+<span class="nc" id="L1140">                    pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);</span>
+                } else {
+<span class="nc" id="L1142">                    throw new IllegalArgumentException(&quot;La pregunta &quot; + pregunta.getId() + &quot; no est? aprobada (estado: &quot; + pregunta.getEstado() + &quot;)&quot;);</span>
+                }
+            }
+            
+<span class="nc bnc" id="L1146" title="All 2 branches missed.">            if (pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.disponible &amp;&amp; </span>
+<span class="nc bnc" id="L1147" title="All 2 branches missed.">                pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.liberada) {</span>
+<span class="nc" id="L1148">                throw new IllegalArgumentException(mensajePreguntaNoAsignable(pregunta));</span>
+            }
+            
+<span class="nc" id="L1151">        }</span>
+        
+        // PASO 2: Reservar todas las preguntas AT?MICAMENTE con una sola query
+<span class="nc" id="L1154">        String preguntaIdsStr = preguntaIds.stream()</span>
+<span class="nc" id="L1155">            .map(String::valueOf)</span>
+<span class="nc" id="L1156">            .reduce((a, b) -&gt; a + &quot;,&quot; + b)</span>
+<span class="nc" id="L1157">            .orElse(&quot;&quot;);</span>
+            
+<span class="nc" id="L1159">        int preguntasReservadas = entityManager.createNativeQuery(</span>
+            &quot;UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' &quot; +
+            &quot;WHERE id IN (&quot; + preguntaIdsStr + &quot;) &quot; +
+            &quot;AND estado_disponibilidad IN ('disponible', 'liberada') &quot; +
+            &quot;AND estado = 'aprobada'&quot;
+<span class="nc" id="L1164">        ).executeUpdate();</span>
+        
+        // PASO 3: Verificar que se reservaron TODAS las preguntas
+<span class="nc bnc" id="L1167" title="All 2 branches missed.">        if (preguntasReservadas != preguntaIds.size()) {</span>
+            // Rollback - alguna pregunta fue tomada por otro usuario
+<span class="nc" id="L1169">            throw new IllegalStateException(&quot;Conflicto de concurrencia: &quot; + (preguntaIds.size() - preguntasReservadas) + </span>
+                &quot; pregunta(s) fueron reservadas por otro usuario. Por favor, verifica la disponibilidad e intenta nuevamente.&quot;);
+        }
+        
+<span class="nc" id="L1173">        return true;</span>
+    }
+
+    /**
+     * Libera m?ltiples preguntas de combo at?micamente
+     */
+    @Transactional
+    public void liberarPreguntasComboAtomico(List&lt;Long&gt; preguntaIds) {
+<span class="nc bnc" id="L1181" title="All 4 branches missed.">        if (preguntaIds == null || preguntaIds.isEmpty()) return;</span>
+        
+<span class="nc" id="L1183">        String preguntaIdsStr = preguntaIds.stream()</span>
+<span class="nc" id="L1184">            .filter(java.util.Objects::nonNull)</span>
+<span class="nc" id="L1185">            .distinct()</span>
+<span class="nc" id="L1186">            .map(String::valueOf)</span>
+<span class="nc" id="L1187">            .reduce((a, b) -&gt; a + &quot;,&quot; + b)</span>
+<span class="nc" id="L1188">            .orElse(&quot;&quot;);</span>
+            
+<span class="nc" id="L1190">        entityManager.createNativeQuery(</span>
+            &quot;UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' &quot; +
+            &quot;WHERE id IN (&quot; + preguntaIdsStr + &quot;) AND estado_disponibilidad = 'usada'&quot;
+<span class="nc" id="L1193">        ).executeUpdate();</span>
+<span class="nc" id="L1194">    }</span>
+
+    /**
+     * Crea un combo con m?ltiples preguntas de forma at?mica
+     */
+    @Transactional
+    public Combo crearComboDesdeDTO(CrearComboDTO dto, Usuario usuario) {
+        // PASO 1: Preparar mapa de preguntas con factores
+<span class="nc" id="L1202">        Map&lt;Long, Integer&gt; preguntaIdsConFactores = new java.util.HashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L1203" title="All 2 branches missed.">        for (CrearComboDTO.PreguntaMultiplicadoraDTO pm : dto.getPreguntasMultiplicadoras()) {</span>
+<span class="nc" id="L1204">            String factor = pm.getFactor();</span>
+<span class="nc bnc" id="L1205" title="All 4 branches missed.">            if (factor == null || factor.trim().isEmpty()) {</span>
+<span class="nc" id="L1206">                factor = &quot;1&quot;;</span>
+            }
+            // Extraer el n?mero del factor (X2 -&gt; 2, X3 -&gt; 3, X -&gt; 1)
+<span class="nc" id="L1209">            String numeroFactor = factor.replaceAll(&quot;[^0-9]&quot;, &quot;&quot;);</span>
+<span class="nc bnc" id="L1210" title="All 2 branches missed.">            if (numeroFactor.isEmpty()) {</span>
+<span class="nc" id="L1211">                numeroFactor = &quot;1&quot;; // Si no hay n?mero, usar 1</span>
+            }
+<span class="nc" id="L1213">            preguntaIdsConFactores.put(pm.getId(), Integer.valueOf(numeroFactor));</span>
+<span class="nc" id="L1214">        }</span>
+        
+        // PASO 2: VERIFICACI?N Y RESERVA AT?MICA de todas las preguntas
+        try {
+<span class="nc" id="L1218">            verificarYReservarPreguntasComboAtomico(preguntaIdsConFactores);</span>
+<span class="nc" id="L1219">        } catch (IllegalStateException e) {</span>
+            // Error de concurrencia - mensaje espec?fico
+<span class="nc" id="L1221">            throw new IllegalArgumentException(&quot;Error de concurrencia al reservar preguntas: &quot; + e.getMessage());</span>
+<span class="nc" id="L1222">        } catch (IllegalArgumentException e) {</span>
+            // Error de validaci?n - reenviar tal como est?
+<span class="nc" id="L1224">            throw e;</span>
+<span class="nc" id="L1225">        }</span>
+        
+        // PASO 3: Crear el combo (las preguntas ya est?n reservadas)
+<span class="nc" id="L1228">        Combo combo = new Combo();</span>
+<span class="nc" id="L1229">        combo.setCreacionUsuario(usuario);</span>
+        // Usar el estado del DTO si se proporciona, sino usar &quot;borrador&quot; por defecto
+<span class="nc bnc" id="L1231" title="All 4 branches missed.">        if (dto.getEstado() != null &amp;&amp; !dto.getEstado().trim().isEmpty()) {</span>
+            try {
+<span class="nc" id="L1233">                combo.setEstado(EstadoCombo.valueOf(dto.getEstado()));</span>
+<span class="nc" id="L1234">            } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L1235">                combo.setEstado(EstadoCombo.borrador); // Si el estado no es válido, usar borrador</span>
+<span class="nc" id="L1236">            }</span>
+        } else {
+<span class="nc" id="L1238">            combo.setEstado(EstadoCombo.borrador);</span>
+        }
+<span class="nc" id="L1240">        combo.setNivel(NivelCombo.NORMAL);</span>
+<span class="nc" id="L1241">        combo.setTipo(Combo.TipoCombo.valueOf(dto.getTipo()));</span>
+<span class="nc" id="L1242">        combo.setTematica(dto.getTematica());</span>
+<span class="nc" id="L1243">        combo.setNotasDireccion(dto.getNotasDireccion());</span>
+<span class="nc" id="L1244">        combo = comboRepository.save(combo);</span>
+
+        // PASO 4: Crear las relaciones pregunta-combo (preguntas ya reservadas)
+        // Iteramos sobre la lista del DTO para preservar el orden y asignar posicion 1,2,3
+        try {
+<span class="nc" id="L1249">            java.util.List&lt;CrearComboDTO.PreguntaMultiplicadoraDTO&gt; pmList = dto.getPreguntasMultiplicadoras();</span>
+<span class="nc bnc" id="L1250" title="All 2 branches missed.">            for (int idx = 0; idx &lt; pmList.size(); idx++) {</span>
+<span class="nc" id="L1251">                CrearComboDTO.PreguntaMultiplicadoraDTO pmDto = pmList.get(idx);</span>
+<span class="nc" id="L1252">                Long preguntaId = pmDto.getId();</span>
+<span class="nc" id="L1253">                String factorStr = pmDto.getFactor();</span>
+<span class="nc bnc" id="L1254" title="All 4 branches missed.">                if (factorStr == null || factorStr.trim().isEmpty()) factorStr = &quot;1&quot;;</span>
+<span class="nc" id="L1255">                String numeroFactor = factorStr.replaceAll(&quot;[^0-9]&quot;, &quot;&quot;);</span>
+<span class="nc bnc" id="L1256" title="All 2 branches missed.">                if (numeroFactor.isEmpty()) numeroFactor = &quot;1&quot;;</span>
+                
+<span class="nc" id="L1258">                Pregunta pregunta = preguntaRepository.findById(preguntaId)</span>
+<span class="nc" id="L1259">                    .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Pregunta no encontrada: &quot; + preguntaId));</span>
+                
+<span class="nc" id="L1261">                PreguntaCombo pc = new PreguntaCombo();</span>
+<span class="nc" id="L1262">                PreguntaCombo.PreguntaComboId id = new PreguntaCombo.PreguntaComboId();</span>
+<span class="nc" id="L1263">                id.setPreguntaId(preguntaId);</span>
+<span class="nc" id="L1264">                id.setComboId(combo.getId());</span>
+                
+<span class="nc" id="L1266">                pc.setId(id);</span>
+<span class="nc" id="L1267">                pc.setPregunta(pregunta);</span>
+<span class="nc" id="L1268">                pc.setCombo(combo);</span>
+<span class="nc" id="L1269">                pc.setFactorMultiplicacion(numeroFactor);</span>
+<span class="nc" id="L1270">                pc.setPosicion(idx + 1); // PM1=1, PM2=2, PM3=3</span>
+                
+<span class="nc" id="L1272">                preguntaComboRepository.save(pc);</span>
+                // Nota: La pregunta ya fue marcada como 'usada' en verificarYReservarPreguntasComboAtomico()
+            }
+<span class="nc" id="L1275">            return comboRepository.findById(combo.getId()).orElse(combo);</span>
+<span class="nc" id="L1276">        } catch (Exception e) {</span>
+            // En caso de error, liberar las preguntas reservadas
+<span class="nc" id="L1278">            liberarPreguntasComboAtomico(new java.util.ArrayList&lt;&gt;(preguntaIdsConFactores.keySet()));</span>
+            // Eliminar el combo creado
+<span class="nc" id="L1280">            comboRepository.deleteById(combo.getId());</span>
+<span class="nc" id="L1281">            throw new RuntimeException(&quot;Error al crear relaciones pregunta-combo: &quot; + e.getMessage());</span>
+        }
+    }
+
+    /**
+     * Infiere la posicion (1=PM1, 2=PM2, 3=PM3) a partir del factor almacenado.
+     * Convención: PM1=X2 (&quot;2&quot;), PM2=X3 (&quot;3&quot;), PM3=X (&quot;0&quot; o &quot;1&quot;).
+     */
+    private int posicionDesdeFactor(String factor) {
+<span class="nc bnc" id="L1290" title="All 2 branches missed.">        if (factor == null) return 3;</span>
+<span class="nc" id="L1291">        String f = factor.trim();</span>
+        // Formato numérico directo (&quot;2&quot;, &quot;3&quot;, &quot;0&quot;, &quot;1&quot;)
+<span class="nc bnc" id="L1293" title="All 2 branches missed.">        if (&quot;2&quot;.equals(f)) return 1;</span>
+<span class="nc bnc" id="L1294" title="All 2 branches missed.">        if (&quot;3&quot;.equals(f)) return 2;</span>
+<span class="nc bnc" id="L1295" title="All 4 branches missed.">        if (&quot;0&quot;.equals(f) || &quot;1&quot;.equals(f)) return 3;</span>
+        // Formato texto (&quot;X2&quot;, &quot;X3&quot;, &quot;X&quot;)
+<span class="nc" id="L1297">        String num = f.replaceAll(&quot;[^0-9]&quot;, &quot;&quot;);</span>
+<span class="nc bnc" id="L1298" title="All 2 branches missed.">        if (&quot;2&quot;.equals(num)) return 1;</span>
+<span class="nc bnc" id="L1299" title="All 2 branches missed.">        if (&quot;3&quot;.equals(num)) return 2;</span>
+<span class="nc" id="L1300">        return 3; // &quot;X&quot; sin número → PM3</span>
+    }
+
+    /**
+     * Obtiene las preguntas de un combo espec?fico
+     */
+    public List&lt;Map&lt;String, Object&gt;&gt; obtenerPreguntasCombo(Long comboId) {
+<span class="nc" id="L1307">        Combo combo = comboRepository.findById(comboId)</span>
+<span class="nc" id="L1308">            .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Combo no encontrado con ID: &quot; + comboId));</span>
+        
+<span class="nc" id="L1310">        List&lt;Map&lt;String, Object&gt;&gt; preguntas = new java.util.ArrayList&lt;&gt;();</span>
+        
+<span class="nc bnc" id="L1312" title="All 2 branches missed.">        if (combo.getPreguntas() != null) {</span>
+<span class="nc bnc" id="L1313" title="All 2 branches missed.">            for (PreguntaCombo pc : combo.getPreguntas()) {</span>
+<span class="nc" id="L1314">                Pregunta pregunta = pc.getPregunta();</span>
+<span class="nc bnc" id="L1315" title="All 2 branches missed.">                if (pregunta == null) {</span>
+<span class="nc" id="L1316">                    continue;</span>
+                }
+<span class="nc" id="L1318">                Map&lt;String, Object&gt; preguntaMap = new java.util.HashMap&lt;&gt;();</span>
+<span class="nc" id="L1319">                preguntaMap.put(&quot;id&quot;, pregunta.getId());</span>
+<span class="nc" id="L1320">                preguntaMap.put(&quot;pregunta&quot;, pregunta.getPregunta());</span>
+<span class="nc" id="L1321">                preguntaMap.put(&quot;respuesta&quot;, pregunta.getRespuesta());</span>
+<span class="nc" id="L1322">                preguntaMap.put(&quot;tematica&quot;, pregunta.getTematica());</span>
+<span class="nc bnc" id="L1323" title="All 2 branches missed.">                preguntaMap.put(&quot;nivel&quot;, pregunta.getNivel() != null ? pregunta.getNivel().name() : null);</span>
+<span class="nc" id="L1324">                preguntaMap.put(&quot;factor&quot;, pc.getFactorMultiplicacion());</span>
+<span class="nc" id="L1325">                preguntaMap.put(&quot;datosExtra&quot;, pregunta.getDatosExtra());</span>
+<span class="nc" id="L1326">                preguntaMap.put(&quot;posicion&quot;, pc.getPosicion());</span>
+<span class="nc bnc" id="L1327" title="All 2 branches missed.">                preguntaMap.put(&quot;usada&quot;, combo.getPreguntaUsadaId() != null</span>
+<span class="nc bnc" id="L1328" title="All 2 branches missed.">                    &amp;&amp; combo.getPreguntaUsadaId().equals(pregunta.getId()));</span>
+<span class="nc" id="L1329">                preguntas.add(preguntaMap);</span>
+<span class="nc" id="L1330">            }</span>
+        }
+        
+<span class="nc" id="L1333">        return preguntas;</span>
+    }
+
+    private String mensajePreguntaNoAsignable(Pregunta pregunta) {
+<span class="nc" id="L1337">        Long id = pregunta.getId();</span>
+<span class="nc" id="L1338">        Pregunta.EstadoDisponibilidad disp = pregunta.getEstadoDisponibilidad();</span>
+<span class="nc bnc" id="L1339" title="All 2 branches missed.">        if (disp == Pregunta.EstadoDisponibilidad.usada) {</span>
+<span class="nc" id="L1340">            return &quot;La pregunta &quot; + id + &quot; ya está asignada a otro cuestionario o combo y no se puede volver a usar&quot;;</span>
+        }
+<span class="nc bnc" id="L1342" title="All 2 branches missed.">        if (disp == Pregunta.EstadoDisponibilidad.descartada) {</span>
+<span class="nc" id="L1343">            return &quot;La pregunta &quot; + id + &quot; está descartada y no se puede asignar&quot;;</span>
+        }
+<span class="nc" id="L1345">        return &quot;La pregunta &quot; + id + &quot; no está disponible para asignar (disponibilidad: &quot; + disp + &quot;)&quot;;</span>
+    }
+} 
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

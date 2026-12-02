@@ -56,6 +56,8 @@ let lastScrollYConcursantes = 0;
 // Jornada activa para filtrar cuestionarios/combos en los selectores (si procede)
 let jornadaFiltroSeleccion = null;
 let selectorModoOtrasJornadas = false;
+let busquedaCuestionariosSeq = 0;
+let busquedaCombosSeq = 0;
 // Arrastres elegidos en el formulario, pendientes de anotar hasta guardar: { cuestionario|combo: {itemId, jornadaId} }
 let arrastresPendientes = {};
 
@@ -144,6 +146,28 @@ function leerCuestionarioComboDesdeFormulario() {
     return { cuestionarioId, comboId };
 }
 
+function asegurarOpcionJornadaEnSelect(sel, jornadaId, jornadaNombre) {
+    if (!sel || jornadaId == null || jornadaId === '') return null;
+    const jid = String(jornadaId);
+    let opt = Array.from(sel.options).find(o => String(o.value) === jid);
+    if (!opt) {
+        opt = document.createElement('option');
+        opt.value = jid;
+        opt.textContent = jornadaNombre || ('Jornada ' + jid);
+        sel.insertBefore(opt, sel.options[1] || null);
+    } else if (jornadaNombre && (!opt.textContent || opt.textContent === ('Jornada ' + jid))) {
+        opt.textContent = jornadaNombre;
+    }
+    return jid;
+}
+
+function unwrapJornadaApi(resp) {
+    if (!resp) return null;
+    if (resp.id != null) return resp;
+    if (resp.datos && resp.datos.id != null) return resp.datos;
+    return null;
+}
+
 function actualizarRestriccionJornadaEnFormulario() {
     const sel = document.getElementById('jornada-select');
     if (!sel) return;
@@ -151,14 +175,19 @@ function actualizarRestriccionJornadaEnFormulario() {
     if (!sinAsignar) return;
     const { cuestionarioId, comboId } = leerCuestionarioComboDesdeFormulario();
     const bloqueado = concursanteTieneCuestionarioOCombo({ cuestionarioId, comboId });
-    sinAsignar.disabled = bloqueado;
-    sinAsignar.hidden = bloqueado;
-    if (bloqueado && sel.value === '') {
-        const jid = concursanteActual?.jornadaId;
-        if (jid && Array.from(sel.options).some(o => String(o.value) === String(jid))) {
-            sel.value = String(jid);
-        }
+    // Restaurar jornada ANTES de deshabilitar "Sin asignar": si no, el navegador
+    // puede auto-seleccionar la primera jornada reciente y pisar la asignada.
+    if (bloqueado && !sel.value) {
+        const jid = asegurarOpcionJornadaEnSelect(
+            sel,
+            concursanteActual?.jornadaId,
+            concursanteActual?.jornadaNombre
+        );
+        if (jid) sel.value = jid;
     }
+    const puedeBloquearSinAsignar = bloqueado && !!sel.value;
+    sinAsignar.disabled = puedeBloquearSinAsignar;
+    sinAsignar.hidden = puedeBloquearSinAsignar;
     actualizarBotonesBusquedaPorJornada();
 }
 
@@ -530,7 +559,7 @@ function avisarSinPermisoEdicion() {
     const ahora = Date.now();
     if (ahora - ultimoAvisoPermisoEdicion < 800) return false;
     ultimoAvisoPermisoEdicion = ahora;
-    mostrarError(MENSAJE_SIN_PERMISO_EDICION);
+    mostrarError(Utils.avisoPermiso(MENSAJE_SIN_PERMISO_EDICION));
     return false;
 }
 
@@ -816,6 +845,7 @@ try {
         mostrarEstadoCarga();
 
         // Obtener filtros del formulario
+        const numeroConcursanteTxt = document.getElementById('filtro-numero-concursante')?.value || '';
         const estado = document.getElementById('filtro-estado-concursante')?.value || '';
         const jornadaFiltro = document.getElementById('filtro-jornada-text')?.value || '';
         const lugar = document.getElementById('filtro-lugar')?.value || '';
@@ -834,6 +864,7 @@ try {
         });
 
         // Agregar filtros a los parámetros si tienen valor
+        if (numeroConcursanteTxt) params.append('numeroConcursante', numeroConcursanteTxt);
         if (estado) params.append('estado', estado);
         if (jornadaFiltro) params.append('jornada', jornadaFiltro);
         if (lugar) params.append('lugar', lugar);
@@ -847,6 +878,7 @@ try {
         const url = `/api/concursantes?${params}`;
         console.info('📄 [CONCURSANTES] Fetch', url, {
             filtros: {
+                numeroConcursanteTxt,
                 estado,
                 jornadaFiltro,
                 lugar,
@@ -1016,6 +1048,7 @@ mostrarError('Error al cargar programas: ' + error.message);
 
 // Funciones de UI
 function setupEventListeners() {
+const fnum = document.getElementById('filtro-numero-concursante');
 const fe = document.getElementById('filtro-estado-concursante');
 const fjText = document.getElementById('filtro-jornada-text');
 const fl = document.getElementById('filtro-lugar');
@@ -1025,6 +1058,7 @@ const fdfmax = document.getElementById('filtro-duracion-final-max');
 const fvalfin = document.getElementById('filtro-valoracion-final');
 const fbon = document.getElementById('filtro-bonico');
 const fb = document.getElementById('buscar-concursante');
+if (fnum) fnum.addEventListener('keyup', filtrarConcursantes);
 if (fe) fe.addEventListener('change', filtrarConcursantes);
 if (fjText) fjText.addEventListener('keyup', filtrarConcursantes);
 if (fl) fl.addEventListener('keyup', filtrarConcursantes);
@@ -1074,9 +1108,9 @@ const tbody = document.getElementById('tabla-concursantes');
 const puedeEditarFila = puedeEditarConcursanteSegunEstado(concursante.estado);
 const celdas = [];
 
-// ID
+// Nº concursante (no el id de BBDD)
 if (configuracionColumnas.columnasVisibles['numero-concur']) {
-celdas.push(`<td class="${claseColumna('numero-concur')}">${concursante.id || ''}</td>`);
+celdas.push(`<td class="${claseColumna('numero-concur')}">${concursante.numeroConcursante ?? ''}</td>`);
 }
 
 // JORNADA
@@ -1343,7 +1377,7 @@ function filtrarConcursantes() {
 }
 
 function limpiarFiltrosConcursantes() {
-['filtro-estado-concursante','filtro-programa','filtro-jornada','filtro-valoracion','filtro-lugar','buscar-concursante']
+['filtro-numero-concursante','buscar-concursante','filtro-estado-concursante','filtro-jornada-text','filtro-lugar','filtro-numero-pgm','filtro-duracion-final-min','filtro-duracion-final-max','filtro-valoracion-final','filtro-bonico','filtro-programa','filtro-jornada','filtro-valoracion']
 .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     mostrarConcursantes();
     
@@ -1436,19 +1470,17 @@ await cargarJornadas();
 const jornadaSel = document.getElementById('jornada-select');
 if (jornadaSel) {
     if (concursanteActual.jornadaId) {
-        // Si no está en los 5 últimos, intentar cargarla por ID y añadirla
-        if (!Array.from(jornadaSel.options).some(o => String(o.value) === String(concursanteActual.jornadaId))) {
-            try {
-                const j = await apiManager.get(`/api/jornadas/${concursanteActual.jornadaId}`);
-                if (j && j.id) {
-                    const opt = document.createElement('option');
-                    opt.value = j.id;
-                    opt.textContent = `${j.nombre || ('Jornada ' + j.id)}${j.fechaJornada ? ' - ' + new Date(j.fechaJornada).toLocaleDateString('es-ES') : ''}`;
-                    jornadaSel.insertBefore(opt, jornadaSel.options[1] || null);
-                }
-            } catch {}
-        }
-        jornadaSel.value = concursanteActual.jornadaId;
+        // La lista solo trae 5 recientes: asegurar opción con datos del concursante
+        // (el GET /api/jornadas/{id} viene envuelto en ApiResponse.datos).
+        let etiqueta = concursanteActual.jornadaNombre || null;
+        try {
+            const j = unwrapJornadaApi(await apiManager.get(`/api/jornadas/${concursanteActual.jornadaId}`));
+            if (j) {
+                etiqueta = `${j.nombre || ('Jornada ' + j.id)}${j.fechaJornada ? ' - ' + new Date(j.fechaJornada).toLocaleDateString('es-ES') : ''}`;
+            }
+        } catch {}
+        const jid = asegurarOpcionJornadaEnSelect(jornadaSel, concursanteActual.jornadaId, etiqueta);
+        jornadaSel.value = jid || '';
     } else {
         jornadaSel.value = '';
     }
@@ -1716,6 +1748,31 @@ function leerFotoParaGuardar(esEdicion) {
 }
 
 // Guardar concursante con gestión de errores mejorada
+async function pintarConcursanteGuardado(id, esNuevo) {
+    if (!id) return;
+    const fresco = await apiManager.get(`/api/concursantes/${id}`);
+    if (!fresco || fresco.id == null) return;
+    const idx = concursantes.findIndex(c => c && Number(c.id) === Number(fresco.id));
+    if (idx !== -1) {
+        concursantes[idx] = fresco;
+    } else if (esNuevo) {
+        concursantes.unshift(fresco);
+        if (concursantes.length > tamanioPagina) concursantes.pop();
+        totalConcursantes = (totalConcursantes || 0) + 1;
+        totalPaginas = Math.max(1, Math.ceil(totalConcursantes / tamanioPagina));
+    } else {
+        return;
+    }
+    mostrarConcursantes();
+    actualizarPaginacion();
+    const fila = document.querySelector(`#tabla-concursantes tr[data-id='${id}']`);
+    if (fila) {
+        fila.classList.add('table-warning');
+        fila.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => fila.classList.remove('table-warning'), 2000);
+    }
+}
+
 async function guardarConcursante() {
 const form = document.getElementById('form-concursante');
 
@@ -1827,12 +1884,10 @@ let response;
             if (String(nuevaJornada || '') !== String(prevJornada || '')) {
                 await sincronizarJornadaConcursante(datosConcursante.id, nuevaJornada);
             }
-            await cargarConcursantes(true);
         };
         const undoAction = async () => {
             await apiManager.put(`/api/concursantes/${datosConcursante.id}`, snapshotPrevio);
             await sincronizarJornadaConcursante(datosConcursante.id, prevJornada);
-            await cargarConcursantes(true);
         };
         await doAction();
         if (window.UndoManager) window.UndoManager.record(accionUndoConcursante(datosConcursante.id, { do: doAction, undo: undoAction, label: `Actualizar concursante ${datosConcursante.id}` }));
@@ -1910,43 +1965,7 @@ if (response.ok) {
         mostrarExito(esEdicion ? 'Concursante editado correctamente' : 'Concursante guardado correctamente');
         $('#modal-concursante').modal('hide');
         const idEditado = datosConcursante.id || (concursanteActual && concursanteActual.id) || idParaFoto;
-        const paginaAntes = esEdicion ? paginaActual : 0;
-        console.info('🔄 [GUARDAR] Recargando lista', { idEditado, paginaAntes, sortByConcursantes, sortAscConcursantes });
-        // Recargar y posicionar
-        await cargarConcursantes(true);
-        paginaActual = paginaAntes;
-        setTimeout(() => {
-            try {
-                const fila = document.querySelector(`#tabla-concursantes tr[data-id='${idEditado}']`);
-                if (fila) {
-                    fila.classList.add('table-warning');
-                    fila.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    setTimeout(() => fila.classList.remove('table-warning'), 2000);
-                } else {
-                    console.warn('🔍 [GUARDAR] Fila no encontrada tras recarga', { idEditado });
-                    // Fallback: obtener por ID e inyectar al inicio para que sea visible
-                    (async () => {
-                        try {
-                            if (!idEditado) return;
-                            const creado = await apiManager.get(`/api/concursantes/${idEditado}`);
-                            if (creado && creado.id) {
-                                // Prepend y re-render
-                                concursantes = [creado, ...concursantes.filter(c => c && c.id !== creado.id)];
-                                mostrarConcursantes();
-                                const fila2 = document.querySelector(`#tabla-concursantes tr[data-id='${idEditado}']`);
-                                if (fila2) {
-                                    fila2.classList.add('table-warning');
-                                    fila2.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                    setTimeout(() => fila2.classList.remove('table-warning'), 2000);
-                                }
-                            }
-                        } catch (e) {
-                            console.warn('⚠️ [GUARDAR] Fallback por ID falló', e);
-                        }
-                    })();
-                }
-            } catch {}
-        }, 100);
+        await pintarConcursanteGuardado(idEditado, !esEdicion);
 } else {
         await cancelarReciclajePendiente();
         const mensaje = await Utils.mensajeDesdeResponse(response, 'guardar concursantes');
@@ -2420,6 +2439,17 @@ function datosExtraPreguntaPreview(q) {
     return q.datosExtra || q.datos_extra || '';
 }
 
+function engancharClickPreguntaNuevaPestana(contenedor) {
+    if (!contenedor) return;
+    contenedor.querySelectorAll('tr[data-id]').forEach(fila => {
+        fila.addEventListener('click', (e) => {
+            if (e.target.closest('button, input, select, textarea, a')) return;
+            const pid = fila.getAttribute('data-id');
+            if (pid) Utils.abrirEnNuevaPestana(`preguntas.html?id=${pid}`);
+        });
+    });
+}
+
 async function verCuestionario(id, concursanteId) {
     try {
         if (concursanteId) concursanteParaReemplazo = concursanteId;
@@ -2438,7 +2468,8 @@ async function verCuestionario(id, concursanteId) {
                     const nivel = Utils.formatearNivel((q.nivel && typeof q.nivel === 'string') ? q.nivel : (q.nivel || ''));
                     const texto = q.pregunta;
                     const resp = (q.respuesta && typeof q.respuesta === 'string') ? q.respuesta : (q.respuesta || '');
-                    return `<tr><td class="col-nivel-preview">${nivel || ''}</td><td class="col-pregunta-preview">${texto}</td><td class="col-respuesta-preview">${resp || ''}</td><td class="col-datos-preview">${datosExtraPreguntaPreview(q)}</td></tr>`;
+                    const qid = q.id != null ? q.id : '';
+                    return `<tr data-id="${qid}" style="cursor:pointer;" title="Abrir pregunta #${qid} en pestaña nueva"><td class="col-nivel-preview">${nivel || ''}</td><td class="col-pregunta-preview">${texto}</td><td class="col-respuesta-preview">${resp || ''}</td><td class="col-datos-preview">${datosExtraPreguntaPreview(q)}</td></tr>`;
                 })
                 .join('');
             cont.innerHTML = `
@@ -2448,6 +2479,7 @@ async function verCuestionario(id, concursanteId) {
                     </thead>
                     <tbody>${filas}</tbody>
                 </table>`;
+            engancharClickPreguntaNuevaPestana(cont);
         }
         new bootstrap.Modal(document.getElementById('modal-preview-cuestionario')).show();
     } catch (e) {
@@ -2476,7 +2508,7 @@ async function verCombo(id, concursanteId) {
                 const factor = item.factorMultiplicacion || item.factor || '';
                 const qid = q.id != null ? q.id : item.preguntaId;
                 const usada = data.preguntaUsadaId != null && qid != null && Number(data.preguntaUsadaId) === Number(qid);
-                return `<tr class="${usada ? 'pregunta-combo-usada-fila' : ''}"><td class="col-nivel-preview">${nivel || ''}</td><td class="col-pregunta-preview">${usada ? '<span class="badge me-1" style="background:#e57373;">Usada</span>' : ''}<span class="${usada ? 'pregunta-combo-usada' : ''}">${texto || ''}</span></td><td class="col-respuesta-preview">${resp || ''}</td><td class="col-factor-preview">${factor || ''}</td><td class="col-datos-preview">${datosExtraPreguntaPreview(q)}</td></tr>`;
+                return `<tr class="${usada ? 'pregunta-combo-usada-fila' : ''}" data-id="${qid || ''}" style="cursor:pointer;" title="Abrir pregunta #${qid || ''} en pestaña nueva"><td class="col-nivel-preview">${nivel || ''}</td><td class="col-pregunta-preview">${usada ? '<span class="badge me-1" style="background:#e57373;">Usada</span>' : ''}<span class="${usada ? 'pregunta-combo-usada' : ''}">${texto || ''}</span></td><td class="col-respuesta-preview">${resp || ''}</td><td class="col-factor-preview">${factor || ''}</td><td class="col-datos-preview">${datosExtraPreguntaPreview(q)}</td></tr>`;
             }).join('');
             cont.innerHTML = `
                 <table class="table table-sm table-striped tabla-preview-preguntas">
@@ -2485,6 +2517,7 @@ async function verCombo(id, concursanteId) {
                     </thead>
                     <tbody>${filas}</tbody>
                 </table>`;
+            engancharClickPreguntaNuevaPestana(cont);
         }
         const btnPreviewReciclar = document.getElementById('btn-reciclar-combo-preview');
         if (btnPreviewReciclar) {
@@ -2659,8 +2692,24 @@ function resumenTextosPreguntas(items, limite = 4) {
             return (typeof q?.pregunta === 'string') ? q.pregunta.trim() : '';
         })
         .filter(Boolean)
-        .slice(0, limite)
-        .map(texto => texto.length > 50 ? texto.substring(0, 50) + '…' : texto);
+        .slice(0, limite);
+}
+
+function mostrarSelectorEncima(el) {
+    if (!el) return null;
+    if (el.parentElement !== document.body) {
+        document.body.appendChild(el);
+    }
+    if (!el._encimaBound) {
+        el._encimaBound = true;
+        el.addEventListener('shown.bs.modal', () => {
+            el.style.zIndex = '1080';
+            const fondos = document.querySelectorAll('.modal-backdrop');
+            const fondo = fondos[fondos.length - 1];
+            if (fondo) fondo.style.zIndex = '1070';
+        });
+    }
+    return bootstrap.Modal.getInstance(el) || new bootstrap.Modal(el);
 }
 
 function actualizarUiSelectorOtras(tipo) {
@@ -2677,8 +2726,8 @@ function actualizarUiSelectorOtras(tipo) {
     if (titulo) {
         if (selectorModoOtrasJornadas) {
             titulo.textContent = esCombo
-                ? 'Seleccionar Combo de otras jornadas'
-                : 'Seleccionar Cuestionario de otras jornadas';
+                ? 'Seleccionar Combo de las jornadas de alrededor'
+                : 'Seleccionar Cuestionario de las jornadas de alrededor';
         } else {
             titulo.textContent = esCombo
                 ? 'Seleccionar Combo (Preguntas Multiplicadoras)'
@@ -2760,8 +2809,7 @@ selectorModoOtrasJornadas = !!modoOtras;
 modalCuestPagina = 1;
 actualizarUiSelectorOtras('cuestionario');
 buscarCuestionariosModal();
-const modal = new bootstrap.Modal(document.getElementById('modal-selector-cuestionario'));
-modal.show();
+mostrarSelectorEncima(document.getElementById('modal-selector-cuestionario')).show();
 }
 
 function abrirSelectorCuestionarioOtras() {
@@ -2769,11 +2817,17 @@ function abrirSelectorCuestionarioOtras() {
 }
 
 async function buscarCuestionariosModal() {
+const seq = ++busquedaCuestionariosSeq;
+const modoOtras = !!selectorModoOtrasJornadas;
 const filtro = (document.getElementById('buscador-cuestionario')?.value || '').trim().toLowerCase();
+const tbodyInicio = document.getElementById('tabla-selector-cuestionario');
+if (tbodyInicio) {
+    tbodyInicio.innerHTML = `<tr><td colspan="${modoOtras ? 7 : 6}" class="text-center">${modoOtras ? 'Buscando en las 3 jornadas de detrás y las 3 de delante…' : 'Buscando…'}</td></tr>`;
+}
 
 try {
 let cuestionarios = [];
-if (jornadaFiltroSeleccion && selectorModoOtrasJornadas) {
+if (jornadaFiltroSeleccion && modoOtras) {
     const resp = await apiManager.get(`/api/jornadas/${jornadaFiltroSeleccion}/contenido-otras?tipo=cuestionarios`);
     cuestionarios = unwrapListaApi(resp);
 } else if (jornadaFiltroSeleccion) {
@@ -2784,6 +2838,7 @@ if (jornadaFiltroSeleccion && selectorModoOtrasJornadas) {
             .filter(id => id != null);
         const detalles = [];
         for (const id of ids) {
+            if (seq !== busquedaCuestionariosSeq) return;
             try { detalles.push(await apiManager.get(`/api/cuestionarios/${id}`)); } catch {}
         }
         cuestionarios = detalles;
@@ -2806,6 +2861,8 @@ if (!jornadaFiltroSeleccion) {
     cuestionarios = cuestionarios.filter(c => c.estado && c.estado.toLowerCase() === 'aprobado');
 }
 
+if (seq !== busquedaCuestionariosSeq) return;
+
 if (filtro) {
     cuestionarios = cuestionarios.filter(c => coincideBusquedaIdOTexto(c, filtro));
 }
@@ -2818,15 +2875,15 @@ const pageItems = cuestionarios.slice(start, start + modalCuestPorPagina);
 
 const tbody = document.getElementById('tabla-selector-cuestionario');
 tbody.innerHTML = '';
-const colspan = selectorModoOtrasJornadas ? 7 : 6;
+const colspan = modoOtras ? 7 : 6;
 
 if (!pageItems.length) {
-tbody.innerHTML = `<tr><td colspan="${colspan}" class="text-center">No hay cuestionarios disponibles</td></tr>`;
+tbody.innerHTML = `<tr><td colspan="${colspan}" class="text-center">${modoOtras ? 'No hay cuestionarios en las 3 jornadas de detrás ni en las 3 de delante' : 'No hay cuestionarios disponibles'}</td></tr>`;
 } else {
 pageItems.forEach(c => {
 const tr = document.createElement('tr');
 const resumenId = `resumen-cuestionario-${c.id}`;
-const jornadaCelda = selectorModoOtrasJornadas
+const jornadaCelda = modoOtras
     ? `<td>${c.jornadaNombre || c.jornadaId || ''}</td>`
     : '';
 tr.innerHTML = `
@@ -2834,9 +2891,9 @@ tr.innerHTML = `
                <td>${c.tematica || 'Sin temática'}</td>
                <td><span class="badge ${Utils.getEstadoBadgeClass(c.estado, 'cuestionario')}">${Utils.formatearEstadoCuestionario(c.estado)}</span></td>
                <td>${c.fechaCreacion ? formatFechaFlexible(c.fechaCreacion) : ''}</td>
-               <td style="max-width: 300px; font-size: 0.85em;"><em id="${resumenId}">Cargando…</em></td>
+               <td><em id="${resumenId}">Cargando…</em></td>
                ${jornadaCelda}
-               <td><button class="btn btn-sm btn-success" onclick="seleccionarCuestionarioModal(${c.id})">Seleccionar</button></td>
+               <td class="selector-accion"><button type="button" class="btn btn-sm btn-success" onclick="seleccionarCuestionarioModal(${c.id})">Seleccionar</button></td>
            `;
 tbody.appendChild(tr);
 
@@ -2891,6 +2948,7 @@ if (totalPag > 1) {
     pagEl.appendChild(ul);
 }
 } catch (e) {
+if (seq !== busquedaCuestionariosSeq) return;
 mostrarError('Error al buscar cuestionarios: ' + e.message);
 }
 }
@@ -2952,8 +3010,7 @@ jornadaFiltroSeleccion = jornadaId;
 selectorModoOtrasJornadas = !!modoOtras;
 actualizarUiSelectorOtras('cuestionario');
 buscarCuestionariosModal();
-const modal = new bootstrap.Modal(document.getElementById('modal-selector-cuestionario'));
-modal.show();
+mostrarSelectorEncima(document.getElementById('modal-selector-cuestionario')).show();
 }
 
 function abrirSelectorComboParaConcursante(concursanteId, modoOtras = false) {
@@ -2967,8 +3024,7 @@ jornadaFiltroSeleccion = jornadaId;
 selectorModoOtrasJornadas = !!modoOtras;
 actualizarUiSelectorOtras('combo');
 buscarCombosModal();
-const modal = new bootstrap.Modal(document.getElementById('modal-selector-combo'));
-modal.show();
+mostrarSelectorEncima(document.getElementById('modal-selector-combo')).show();
 }
 
 async function seleccionarCuestionarioModal(id) {
@@ -3122,8 +3178,7 @@ selectorModoOtrasJornadas = !!modoOtras;
 modalComboPagina = 1;
 actualizarUiSelectorOtras('combo');
 buscarCombosModal();
-const modal = new bootstrap.Modal(document.getElementById('modal-selector-combo'));
-modal.show();
+mostrarSelectorEncima(document.getElementById('modal-selector-combo')).show();
 }
 
 function abrirSelectorComboOtras() {
@@ -3131,11 +3186,17 @@ function abrirSelectorComboOtras() {
 }
 
 async function buscarCombosModal() {
+const seq = ++busquedaCombosSeq;
+const modoOtras = !!selectorModoOtrasJornadas;
 const filtro = (document.getElementById('buscador-combo')?.value || '').trim().toLowerCase();
+const tbodyInicio = document.getElementById('tabla-selector-combo');
+if (tbodyInicio) {
+    tbodyInicio.innerHTML = `<tr><td colspan="${modoOtras ? 7 : 6}" class="text-center">${modoOtras ? 'Buscando en las 3 jornadas de detrás y las 3 de delante…' : 'Buscando…'}</td></tr>`;
+}
 
 try {
 let combos = [];
-if (jornadaFiltroSeleccion && selectorModoOtrasJornadas) {
+if (jornadaFiltroSeleccion && modoOtras) {
     const resp = await apiManager.get(`/api/jornadas/${jornadaFiltroSeleccion}/contenido-otras?tipo=combos`);
     combos = unwrapListaApi(resp);
 } else if (jornadaFiltroSeleccion) {
@@ -3146,6 +3207,7 @@ if (jornadaFiltroSeleccion && selectorModoOtrasJornadas) {
             .filter(id => id != null);
         const detalles = [];
         for (const id of ids) {
+            if (seq !== busquedaCombosSeq) return;
             try { detalles.push(await apiManager.get(`/api/combos/${id}`)); } catch {}
         }
         combos = detalles;
@@ -3164,6 +3226,8 @@ if (jornadaFiltroSeleccion && selectorModoOtrasJornadas) {
     }
 }
 
+if (seq !== busquedaCombosSeq) return;
+
 if (!jornadaFiltroSeleccion) {
     combos = combos.filter(c => c.estado && c.estado.toLowerCase() === 'aprobado');
 }
@@ -3180,7 +3244,7 @@ const pageItems = combos.slice(start, start + modalComboPorPagina);
 
 const tbody = document.getElementById('tabla-selector-combo');
 tbody.innerHTML = '';
-const colspan = selectorModoOtrasJornadas ? 7 : 6;
+const colspan = modoOtras ? 7 : 6;
 
 if (!pageItems.length) {
 tbody.innerHTML = `<tr><td colspan="${colspan}" class="text-center">No hay combos disponibles</td></tr>`;
@@ -3190,7 +3254,7 @@ const comboId = c.id ?? c.datos?.id;
 if (!comboId) return;
 const tr = document.createElement('tr');
 const resumenId = `resumen-combo-${comboId}`;
-const jornadaCelda = selectorModoOtrasJornadas
+const jornadaCelda = modoOtras
     ? `<td>${c.jornadaNombre || c.jornadaId || ''}</td>`
     : '';
 tr.innerHTML = `
@@ -3198,9 +3262,9 @@ tr.innerHTML = `
                <td>${c.tematica || 'Sin temática'}</td>
                <td><span class="badge ${Utils.getEstadoBadgeClass(c.estado, 'combo')}">${Utils.formatearEstadoCombo(c.estado)}</span></td>
                <td>${c.fechaCreacion ? formatFechaFlexible(c.fechaCreacion) : ''}</td>
-               <td style="max-width: 350px; font-size: 0.85em;"><em id="${resumenId}">Cargando…</em></td>
+               <td><em id="${resumenId}">Cargando…</em></td>
                ${jornadaCelda}
-               <td class="text-nowrap">
+               <td class="selector-accion">
                    <button type="button" class="btn btn-sm btn-success" onclick="seleccionarComboModal(${comboId})">Seleccionar</button>
                </td>
            `;
@@ -3210,10 +3274,9 @@ const pintarResumen = (items) => {
     const textos = (items || []).filter(it => it && it.pregunta).slice(0, 3).map(it => {
         const q = (typeof it.pregunta === 'object' && it.pregunta) ? it.pregunta : it;
         const texto = q?.pregunta || '';
-        const corta = texto.length > 40 ? texto.substring(0, 40) + '…' : texto;
         const factor = it.factorMultiplicacion || it.factor || '';
         const fx = factor ? `<span class="badge bg-warning">${factor}</span> ` : '';
-        return `${fx}${corta}`.trim();
+        return `${fx}${texto}`.trim();
     }).filter(Boolean);
     const el = document.getElementById(resumenId);
     if (el) el.innerHTML = textos.length ? textos.join('<br>') : '<em>Sin preguntas</em>';
@@ -3264,6 +3327,7 @@ if (totalPag > 1) {
     pagEl.appendChild(ul);
 }
 } catch (error) {
+if (seq !== busquedaCombosSeq) return;
 mostrarError('Error al cargar combos: ' + error.message);
 }
 }
@@ -3828,20 +3892,14 @@ async function buscarJornadaPorId() {
         if (!input || !sel) return;
         const id = (input.value || '').trim();
         if (!id) return;
-        const j = await apiManager.get(`/api/jornadas/${id}`);
+        const j = unwrapJornadaApi(await apiManager.get(`/api/jornadas/${id}`));
         if (!j || !j.id) {
             mostrarError('Jornada no encontrada');
             return;
         }
-        // Si no está en el select, añadirla al principio
-        if (!Array.from(sel.options).some(o => String(o.value) === String(j.id))) {
-            const texto = `${j.nombre || ('Jornada ' + j.id)}${j.fechaJornada ? ' - ' + new Date(j.fechaJornada).toLocaleDateString('es-ES') : ''}`;
-            const opt = document.createElement('option');
-            opt.value = j.id;
-            opt.textContent = texto;
-            sel.insertBefore(opt, sel.options[1] || null); // tras "Sin asignar"
-        }
-        sel.value = j.id;
+        const texto = `${j.nombre || ('Jornada ' + j.id)}${j.fechaJornada ? ' - ' + new Date(j.fechaJornada).toLocaleDateString('es-ES') : ''}`;
+        const jid = asegurarOpcionJornadaEnSelect(sel, j.id, texto);
+        sel.value = jid || '';
         actualizarRestriccionJornadaEnFormulario();
     } catch (e) {
         mostrarError('No se pudo cargar la jornada indicada');

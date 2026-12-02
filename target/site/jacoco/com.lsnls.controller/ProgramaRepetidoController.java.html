@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ProgramaRepetidoController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">LSNLS - Sistema de Gestión de Preguntas y Concursantes</a> &gt; <a href="index.source.html" class="el_package">com.lsnls.controller</a> &gt; <span class="el_source">ProgramaRepetidoController.java</span></div><h1>ProgramaRepetidoController.java</h1><pre class="source lang-java linenums">package com.lsnls.controller;
+
+import com.lsnls.config.MensajesUsuario;
+import com.lsnls.dto.ConcursanteDTO;
+import com.lsnls.dto.ConcursanteEmitidoOpcionDTO;
+import com.lsnls.dto.CrearProgramaRepetidoDTO;
+import com.lsnls.dto.ProgramaEmitidoOpcionDTO;
+import com.lsnls.dto.ProgramaRepetidoDTO;
+import com.lsnls.dto.ResultadoBusquedaDTO;
+import com.lsnls.entity.AuditLog;
+import com.lsnls.service.EditLockService;
+import com.lsnls.service.ProgramaRepetidoService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping(&quot;/api/programas/repetidos&quot;)
+@PreAuthorize(&quot;hasAnyAuthority('ROLE_ADMIN', 'ROLE_CONSULTA', 'ROLE_GUION', 'ROLE_VERIFICACION', 'ROLE_DIRECCION')&quot;)
+<span class="nc" id="L40">public class ProgramaRepetidoController {</span>
+
+    @Autowired
+    private ProgramaRepetidoService programaRepetidoService;
+
+    @Autowired
+    private EditLockService editLockService;
+
+    @GetMapping
+    public ResponseEntity&lt;List&lt;ProgramaRepetidoDTO&gt;&gt; findAll() {
+<span class="nc" id="L50">        return ResponseEntity.ok(programaRepetidoService.findAll());</span>
+    }
+
+    @GetMapping(&quot;/siguiente-codigo&quot;)
+    public ResponseEntity&lt;?&gt; siguienteCodigo(
+            @RequestParam(defaultValue = &quot;REPE&quot;) String tipo,
+            @RequestParam(required = false) Integer temporada) {
+        try {
+<span class="nc" id="L58">            return ResponseEntity.ok(Map.of(&quot;codigo&quot;, programaRepetidoService.siguienteCodigoSugerido(tipo, temporada)));</span>
+<span class="nc" id="L59">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L60">            return ResponseEntity.badRequest().body(MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @GetMapping(&quot;/origen/programas&quot;)
+    public ResponseEntity&lt;?&gt; buscarProgramasEmitidos(
+            @RequestParam(required = false) String fechaEmision,
+            @RequestParam(required = false) String codigo,
+            @RequestParam(required = false) String valoracionMinima,
+            @RequestParam(defaultValue = &quot;0&quot;) int page) {
+        try {
+<span class="nc" id="L71">            ResultadoBusquedaDTO&lt;ProgramaEmitidoOpcionDTO&gt; resultado =</span>
+<span class="nc" id="L72">                    programaRepetidoService.buscarProgramasEmitidos(fechaEmision, codigo, valoracionMinima, page);</span>
+<span class="nc" id="L73">            return ResponseEntity.ok(resultado);</span>
+<span class="nc" id="L74">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L75">            return ResponseEntity.badRequest().body(MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @GetMapping(&quot;/origen/concursantes&quot;)
+    public ResponseEntity&lt;?&gt; buscarConcursantesEmitidos(
+            @RequestParam(required = false) String valoracionMinima,
+            @RequestParam(required = false) String tiempo,
+            @RequestParam(required = false) String numero,
+            @RequestParam(required = false) String ciudad,
+            @RequestParam(required = false) String estado,
+            @RequestParam(defaultValue = &quot;0&quot;) int page,
+            @RequestParam(defaultValue = &quot;25&quot;) int size) {
+        try {
+<span class="nc" id="L89">            ResultadoBusquedaDTO&lt;ConcursanteEmitidoOpcionDTO&gt; resultado =</span>
+<span class="nc" id="L90">                    programaRepetidoService.buscarConcursantesEmitidos(</span>
+                            valoracionMinima, tiempo, numero, ciudad, estado, page, size);
+<span class="nc" id="L92">            return ResponseEntity.ok(resultado);</span>
+<span class="nc" id="L93">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L94">            return ResponseEntity.badRequest().body(MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @PostMapping
+    @PreAuthorize(&quot;hasAnyAuthority('ROLE_ADMIN', 'ROLE_DIRECCION')&quot;)
+    public ResponseEntity&lt;?&gt; crear(@RequestBody CrearProgramaRepetidoDTO dto) {
+        try {
+<span class="nc" id="L102">            return ResponseEntity.ok(programaRepetidoService.crear(dto));</span>
+<span class="nc" id="L103">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L104">            return ResponseEntity.badRequest().body(MensajesUsuario.sanitizar(e.getMessage()));</span>
+<span class="nc" id="L105">        } catch (DataIntegrityViolationException e) {</span>
+<span class="nc" id="L106">            return ResponseEntity.status(409).body(</span>
+                    &quot;Ya existe un repetido con el mismo tipo, código, temporada y fecha de emisión.&quot;);
+        }
+    }
+
+    @DeleteMapping(&quot;/{id}&quot;)
+    @PreAuthorize(&quot;hasAnyAuthority('ROLE_ADMIN', 'ROLE_DIRECCION')&quot;)
+    public ResponseEntity&lt;?&gt; delete(@PathVariable Long id) {
+        try {
+<span class="nc" id="L115">            programaRepetidoService.delete(id);</span>
+<span class="nc" id="L116">            return ResponseEntity.ok().body(&quot;Programa repetido eliminado&quot;);</span>
+<span class="nc" id="L117">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L118">            return ResponseEntity.badRequest().body(MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @GetMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;?&gt; findById(@PathVariable Long id) {
+        try {
+<span class="nc" id="L125">            return ResponseEntity.ok(programaRepetidoService.findById(id));</span>
+<span class="nc" id="L126">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L127">            return ResponseEntity.status(404).body(MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @PatchMapping(&quot;/{id}/campo&quot;)
+    @PreAuthorize(&quot;hasAnyAuthority('ROLE_ADMIN', 'ROLE_DIRECCION')&quot;)
+    public ResponseEntity&lt;?&gt; updateCampo(@PathVariable Long id, @RequestBody Map&lt;String, Object&gt; campo) {
+        try {
+<span class="nc bnc" id="L135" title="All 4 branches missed.">            if (campo == null || campo.isEmpty()) {</span>
+<span class="nc" id="L136">                return ResponseEntity.badRequest().body(&quot;Debe proporcionar al menos un campo para actualizar.&quot;);</span>
+            }
+<span class="nc" id="L138">            editLockService.assertCanEdit(AuditLog.EntityType.PROGRAMA_REPETIDO, id);</span>
+<span class="nc" id="L139">            return ResponseEntity.ok(programaRepetidoService.updateCampo(id, campo));</span>
+<span class="nc" id="L140">        } catch (ResponseStatusException e) {</span>
+<span class="nc" id="L141">            return ResponseEntity.status(e.getStatus()).body(e.getReason());</span>
+<span class="nc" id="L142">        } catch (ObjectOptimisticLockingFailureException e) {</span>
+<span class="nc" id="L143">            return ResponseEntity.status(409).body(</span>
+                    &quot;El programa ha sido modificado por otro usuario. Por favor, recarga e intenta nuevamente.&quot;);
+<span class="nc" id="L145">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L146">            return ResponseEntity.badRequest().body(MensajesUsuario.sanitizar(e.getMessage()));</span>
+<span class="nc" id="L147">        } catch (DataIntegrityViolationException e) {</span>
+<span class="nc" id="L148">            return ResponseEntity.status(409).body(</span>
+                    &quot;Ya existe un repetido con el mismo tipo, código, temporada y fecha de emisión.&quot;);
+        }
+    }
+
+    @GetMapping(&quot;/{id}/concursantes&quot;)
+    public ResponseEntity&lt;?&gt; findConcursantes(@PathVariable Long id) {
+        try {
+<span class="nc" id="L156">            return ResponseEntity.ok(programaRepetidoService.findConcursantes(id));</span>
+<span class="nc" id="L157">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L158">            return ResponseEntity.status(404).body(e.getMessage());</span>
+        }
+    }
+
+    @GetMapping(&quot;/{id}/disponibles&quot;)
+    public ResponseEntity&lt;?&gt; findDisponibles(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = &quot;0&quot;) int page,
+            @RequestParam(defaultValue = &quot;10&quot;) int size,
+            @RequestParam(required = false) String busqueda,
+            @RequestParam(required = false) String estado) {
+        try {
+<span class="nc" id="L170">            Pageable pageable = PageRequest.of(page, size, Sort.by(&quot;id&quot;).descending());</span>
+<span class="nc" id="L171">            Page&lt;ConcursanteDTO&gt; concursantes = programaRepetidoService.findDisponibles(id, pageable, busqueda, estado);</span>
+<span class="nc" id="L172">            return ResponseEntity.ok(concursantes);</span>
+<span class="nc" id="L173">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L174">            return ResponseEntity.status(404).body(e.getMessage());</span>
+<span class="nc" id="L175">        } catch (Exception e) {</span>
+<span class="nc" id="L176">            return ResponseEntity.internalServerError()</span>
+<span class="nc" id="L177">                    .body(&quot;Error interno al obtener concursantes: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @PostMapping(&quot;/{id}/concursantes/{concursanteId}&quot;)
+    @PreAuthorize(&quot;hasAnyAuthority('ROLE_ADMIN', 'ROLE_DIRECCION')&quot;)
+    public ResponseEntity&lt;?&gt; asignar(
+            @PathVariable Long id,
+            @PathVariable Long concursanteId,
+            @RequestParam(required = false) Integer posicion) {
+        try {
+<span class="nc" id="L188">            return ResponseEntity.ok(programaRepetidoService.asignar(id, concursanteId, posicion));</span>
+<span class="nc" id="L189">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L190">            return ResponseEntity.badRequest().body(e.getMessage());</span>
+        }
+    }
+
+    @DeleteMapping(&quot;/{id}/concursantes/{concursanteId}&quot;)
+    @PreAuthorize(&quot;hasAnyAuthority('ROLE_ADMIN', 'ROLE_DIRECCION')&quot;)
+    public ResponseEntity&lt;?&gt; quitar(@PathVariable Long id, @PathVariable Long concursanteId) {
+        try {
+<span class="nc" id="L198">            programaRepetidoService.quitar(id, concursanteId);</span>
+<span class="nc" id="L199">            return ResponseEntity.ok().build();</span>
+<span class="nc" id="L200">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L201">            return ResponseEntity.badRequest().body(e.getMessage());</span>
+        }
+    }
+
+    @PutMapping(&quot;/{id}/concursantes/{concursanteId}/posicion&quot;)
+    @PreAuthorize(&quot;hasAnyAuthority('ROLE_ADMIN', 'ROLE_DIRECCION')&quot;)
+    public ResponseEntity&lt;?&gt; moverPosicion(
+            @PathVariable Long id,
+            @PathVariable Long concursanteId,
+            @RequestBody java.util.Map&lt;String, Object&gt; request) {
+        try {
+<span class="nc bnc" id="L212" title="All 2 branches missed.">            Object dirObj = request != null ? request.get(&quot;direccion&quot;) : null;</span>
+<span class="nc bnc" id="L213" title="All 2 branches missed.">            if (dirObj == null) {</span>
+<span class="nc" id="L214">                return ResponseEntity.badRequest().body(&quot;Error: Falta el parámetro direccion (up o down)&quot;);</span>
+            }
+<span class="nc" id="L216">            return ResponseEntity.ok(programaRepetidoService.moverPosicion(id, concursanteId, dirObj.toString()));</span>
+<span class="nc" id="L217">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L218">            return ResponseEntity.badRequest().body(e.getMessage());</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

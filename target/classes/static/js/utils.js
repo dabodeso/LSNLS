@@ -238,12 +238,36 @@ class Utils {
         };
     }
 
+    static mensajeSoloVer() {
+        return 'Solo tienes permiso para ver, no puedes cambiar nada';
+    }
+
+    static esRolConsulta() {
+        try {
+            const actual = (typeof authManager !== 'undefined' && authManager && authManager.currentUser)
+                ? authManager.currentUser
+                : JSON.parse(localStorage.getItem('usuario') || 'null');
+            return !!(actual && actual.rol === 'ROLE_CONSULTA');
+        } catch (e) {
+            return false;
+        }
+    }
+
+    static avisoPermiso(defecto) {
+        return Utils.esRolConsulta() ? Utils.mensajeSoloVer() : defecto;
+    }
+
+    static textoVisible(prefijo, detalle) {
+        const texto = detalle == null ? '' : String(detalle);
+        if (texto === Utils.mensajeSoloVer()) return Utils.mensajeSoloVer();
+        return prefijo + texto;
+    }
+
     // Verificar permisos y mostrar mensaje si no tiene acceso
     static async checkPermissionAndAlert(permission, action) {
         const permissions = await authManager.checkPermissions();
         if (!permissions || !permissions[permission]) {
-            const roleRequired = Utils.getRoleRequiredForPermission(permission);
-            Utils.showAlert('No tienes permisos para esta acción.', 'warning');
+            Utils.showAlert(Utils.avisoPermiso('No tienes permisos para esta acción.'), 'warning');
             return false;
         }
         return true;
@@ -253,8 +277,8 @@ class Utils {
     static getRoleRequiredForPermission(permission) {
         const roleMap = {
             canDelete: 'DIRECCION',
-            canValidate: 'DIRECCION',
-            canVerify: 'VERIFICACION o DIRECCION',
+            canValidate: 'GUION, VERIFICACION o DIRECCION',
+            canVerify: 'GUION, VERIFICACION o DIRECCION',
             canCreate: 'GUION o DIRECCION',
             canEdit: 'GUION o DIRECCION'
         };
@@ -513,6 +537,9 @@ class Utils {
 
     /** Mensajes HTTP estándar; prioriza el detalle del backend si es claro. */
     static mensajeErrorHttp(status, detalle, accion = 'realizar esta acción') {
+        if (Number(status) === 403 && Utils.esRolConsulta()) {
+            return Utils.mensajeSoloVer();
+        }
         const texto = Utils.extraerDetalleErrorCuerpo(detalle) || (typeof detalle === 'string' ? detalle.trim() : '');
         if (texto && !Utils.esMensajeHttpGenerico(texto) && !Utils.esMensajeTecnico(texto)) {
             return Utils.prepararTextoUsuario(texto, accion);
@@ -713,5 +740,85 @@ window.refrescarPaginaActual = async function refrescarPaginaActual() {
         }
     } catch (e) {
         console.error('[refrescarPaginaActual] Error:', e);
+    }
+};
+
+/**
+ * Desplegable con caja de búsqueda (temática / subtema).
+ * Espera: hidden + botón toggle + input search + contenedor de opciones.
+ */
+window.FiltroBuscable = {
+    init({ hiddenId, toggleId, searchId, optionsId, items, emptyLabel = 'Todos', emptyValue = '', onChange }) {
+        const hidden = document.getElementById(hiddenId);
+        const toggle = document.getElementById(toggleId);
+        const search = document.getElementById(searchId);
+        const cont = document.getElementById(optionsId);
+        if (!hidden || !toggle || !search || !cont) return;
+
+        const lista = Array.isArray(items) ? items.filter(Boolean) : [];
+        const etiquetaVacia = emptyLabel || 'Todos';
+
+        const render = (filtro = '') => {
+            const q = (filtro || '').trim().toLowerCase();
+            cont.innerHTML = '';
+            const visibles = [etiquetaVacia, ...lista].filter(t =>
+                String(t).toLowerCase().includes(q)
+            );
+            if (visibles.length === 0) {
+                cont.innerHTML = '<div class="px-2 py-1 text-muted small">Sin resultados</div>';
+                return;
+            }
+            visibles.forEach(t => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'dropdown-item';
+                btn.textContent = t;
+                btn.onclick = () => {
+                    const valor = t === etiquetaVacia ? emptyValue : t;
+                    hidden.value = valor;
+                    toggle.textContent = valor || etiquetaVacia;
+                    search.value = '';
+                    document.body.click();
+                    if (typeof onChange === 'function') onChange(valor);
+                };
+                cont.appendChild(btn);
+            });
+        };
+
+        render('');
+        search.oninput = () => render(search.value || '');
+        search.onkeydown = (e) => e.stopPropagation();
+
+        const menu = toggle.closest('.dropdown')?.querySelector('.dropdown-menu');
+        if (menu && !menu._filtroBuscableBound) {
+            menu._filtroBuscableBound = true;
+            menu.addEventListener('click', (e) => e.stopPropagation());
+        }
+        if (!toggle._filtroBuscableFocus) {
+            toggle._filtroBuscableFocus = true;
+            toggle.addEventListener('shown.bs.dropdown', () => {
+                search.value = '';
+                render('');
+                setTimeout(() => search.focus(), 0);
+            });
+        }
+
+        // Si el valor actual ya no está en la lista, resetear etiqueta
+        const actual = hidden.value || '';
+        if (!actual) {
+            toggle.textContent = etiquetaVacia;
+        } else if (!lista.includes(actual)) {
+            hidden.value = emptyValue;
+            toggle.textContent = etiquetaVacia;
+        } else {
+            toggle.textContent = actual;
+        }
+    },
+
+    setEmpty(hiddenId, toggleId, emptyLabel = 'Todos') {
+        const hidden = document.getElementById(hiddenId);
+        const toggle = document.getElementById(toggleId);
+        if (hidden) hidden.value = '';
+        if (toggle) toggle.textContent = emptyLabel;
     }
 };

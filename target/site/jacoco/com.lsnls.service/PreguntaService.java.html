@@ -1,0 +1,1191 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PreguntaService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">LSNLS - Sistema de Gestión de Preguntas y Concursantes</a> &gt; <a href="index.source.html" class="el_package">com.lsnls.service</a> &gt; <span class="el_source">PreguntaService.java</span></div><h1>PreguntaService.java</h1><pre class="source lang-java linenums">package com.lsnls.service;
+
+import com.lsnls.entity.Combo;
+import com.lsnls.entity.HistorialJornada;
+import com.lsnls.entity.Jornada;
+import com.lsnls.entity.Pregunta;
+import com.lsnls.entity.Pregunta.EstadoPregunta;
+import com.lsnls.entity.Pregunta.EstadoDisponibilidad;
+import com.lsnls.entity.Pregunta.NivelPregunta;
+import com.lsnls.entity.Usuario;
+import java.util.Arrays;
+import com.lsnls.repository.PreguntaRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import javax.persistence.criteria.Join;
+import javax.persistence.criteria.JoinType;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.sql.Timestamp;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import com.lsnls.dto.PreguntaDTO;
+import javax.persistence.EntityManager;
+import java.util.ArrayList;
+import org.springframework.security.core.context.SecurityContextHolder;
+import java.util.Collections;
+import java.util.Map;
+import java.util.HashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+@Service
+@Transactional
+<span class="nc" id="L42">public class PreguntaService {</span>
+    
+<span class="nc" id="L44">    private static final Logger log = LoggerFactory.getLogger(PreguntaService.class);</span>
+    
+    @Autowired
+    private PreguntaRepository preguntaRepository;
+    
+    @Autowired
+    private DataTransformationService dataTransformationService;
+
+    @Autowired
+    private UndoService undoService;
+
+    @Autowired
+    private EntityManager entityManager;
+    
+    @Autowired(required = false)
+    private UsuarioService usuarioService; // no usado actualmente
+
+    public Pregunta crear(Pregunta pregunta) {
+        // Transformar datos automáticamente a mayúsculas y limpiar
+<span class="nc" id="L63">        pregunta.setPregunta(dataTransformationService.normalizarPregunta(pregunta.getPregunta()));</span>
+<span class="nc" id="L64">        pregunta.setRespuesta(dataTransformationService.normalizarRespuesta(pregunta.getRespuesta()));</span>
+<span class="nc" id="L65">        pregunta.setTematica(dataTransformationService.normalizarTematica(pregunta.getTematica()));</span>
+        
+        // Validar datos transformados
+<span class="nc" id="L68">        DataTransformationService.ValidationResult validation = </span>
+<span class="nc" id="L69">            dataTransformationService.validarPreguntaCompleta(</span>
+<span class="nc" id="L70">                pregunta.getPregunta(), </span>
+<span class="nc" id="L71">                pregunta.getRespuesta(), </span>
+<span class="nc" id="L72">                pregunta.getTematica()</span>
+            );
+        
+<span class="nc bnc" id="L75" title="All 2 branches missed.">        if (!validation.isValid()) {</span>
+<span class="nc" id="L76">            throw new IllegalArgumentException(&quot;Datos no válidos: &quot; + validation.getErrorsAsString());</span>
+        }
+        
+<span class="nc" id="L79">        pregunta.setFechaCreacion(LocalDateTime.now());</span>
+<span class="nc bnc" id="L80" title="All 2 branches missed.">        if (pregunta.getEstado() == null) {</span>
+<span class="nc" id="L81">            pregunta.setEstado(EstadoPregunta.borrador);</span>
+        }
+<span class="nc bnc" id="L83" title="All 2 branches missed.">        if (pregunta.getEstadoDisponibilidad() == null) {</span>
+<span class="nc" id="L84">            pregunta.setEstadoDisponibilidad(EstadoDisponibilidad.disponible);</span>
+        }
+<span class="nc" id="L86">        return preguntaRepository.save(pregunta);</span>
+    }
+
+    /**
+     * Comprueba que la pregunta tiene los campos mínimos para pasar a &quot;para verificar&quot;.
+     */
+    public void validarRequisitosParaVerificar(String tematica, String pregunta, String respuesta, String fuentes) {
+<span class="nc" id="L93">        List&lt;String&gt; faltantes = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L94" title="All 4 branches missed.">        if (tematica == null || tematica.trim().isEmpty()) {</span>
+<span class="nc" id="L95">            faltantes.add(&quot;temática&quot;);</span>
+        }
+<span class="nc bnc" id="L97" title="All 4 branches missed.">        if (pregunta == null || pregunta.trim().isEmpty()) {</span>
+<span class="nc" id="L98">            faltantes.add(&quot;pregunta&quot;);</span>
+        }
+<span class="nc bnc" id="L100" title="All 4 branches missed.">        if (respuesta == null || respuesta.trim().isEmpty()) {</span>
+<span class="nc" id="L101">            faltantes.add(&quot;respuesta&quot;);</span>
+        }
+<span class="nc bnc" id="L103" title="All 4 branches missed.">        if (fuentes == null || fuentes.trim().isEmpty()) {</span>
+<span class="nc" id="L104">            faltantes.add(&quot;fuente&quot;);</span>
+        }
+<span class="nc bnc" id="L106" title="All 2 branches missed.">        if (!faltantes.isEmpty()) {</span>
+<span class="nc" id="L107">            throw new IllegalArgumentException(</span>
+<span class="nc" id="L108">                &quot;Para pasar a 'para verificar' son obligatorios: &quot; + String.join(&quot;, &quot;, faltantes));</span>
+        }
+<span class="nc" id="L110">    }</span>
+
+    /**
+     * Restaura una pregunta eliminada recreándola con el mismo ID del snapshot (undo).
+     */
+    public Pregunta restaurarDesdeSnapshot(PreguntaDTO dto) {
+<span class="nc bnc" id="L116" title="All 2 branches missed.">        if (dto == null) {</span>
+<span class="nc" id="L117">            throw new IllegalArgumentException(&quot;Snapshot de pregunta vacío&quot;);</span>
+        }
+<span class="nc bnc" id="L119" title="All 2 branches missed.">        if (dto.getId() == null) {</span>
+<span class="nc" id="L120">            throw new IllegalArgumentException(&quot;El ID es obligatorio para restaurar la pregunta&quot;);</span>
+        }
+<span class="nc bnc" id="L122" title="All 2 branches missed.">        if (preguntaRepository.existsById(dto.getId())) {</span>
+<span class="nc" id="L123">            throw new IllegalArgumentException(&quot;Ya existe una pregunta con ID &quot; + dto.getId());</span>
+        }
+<span class="nc bnc" id="L125" title="All 2 branches missed.">        if (dto.getNivel() == null) {</span>
+<span class="nc" id="L126">            throw new IllegalArgumentException(&quot;El nivel es obligatorio para restaurar&quot;);</span>
+        }
+<span class="nc bnc" id="L128" title="All 4 branches missed.">        if (dto.getTematica() == null || dto.getTematica().trim().isEmpty()) {</span>
+<span class="nc" id="L129">            throw new IllegalArgumentException(&quot;La temática es obligatoria para restaurar&quot;);</span>
+        }
+<span class="nc bnc" id="L131" title="All 4 branches missed.">        if (dto.getPregunta() == null || dto.getPregunta().trim().isEmpty()) {</span>
+<span class="nc" id="L132">            throw new IllegalArgumentException(&quot;El texto de la pregunta es obligatorio para restaurar&quot;);</span>
+        }
+<span class="nc bnc" id="L134" title="All 4 branches missed.">        if (dto.getRespuesta() == null || dto.getRespuesta().trim().isEmpty()) {</span>
+<span class="nc" id="L135">            throw new IllegalArgumentException(&quot;La respuesta es obligatoria para restaurar&quot;);</span>
+        }
+
+<span class="nc" id="L138">        Long id = dto.getId();</span>
+<span class="nc" id="L139">        String tematica = dataTransformationService.normalizarTematica(dto.getTematica());</span>
+<span class="nc" id="L140">        String pregunta = dataTransformationService.normalizarPregunta(dto.getPregunta());</span>
+<span class="nc" id="L141">        String respuesta = dataTransformationService.normalizarRespuesta(dto.getRespuesta());</span>
+
+<span class="nc" id="L143">        DataTransformationService.ValidationResult validation =</span>
+<span class="nc" id="L144">            dataTransformationService.validarPreguntaCompleta(pregunta, respuesta, tematica);</span>
+<span class="nc bnc" id="L145" title="All 2 branches missed.">        if (!validation.isValid()) {</span>
+<span class="nc" id="L146">            throw new IllegalArgumentException(&quot;Datos no válidos: &quot; + validation.getErrorsAsString());</span>
+        }
+
+<span class="nc" id="L149">        EstadoPregunta estado = EstadoPregunta.borrador;</span>
+<span class="nc bnc" id="L150" title="All 4 branches missed.">        if (dto.getEstado() != null &amp;&amp; !dto.getEstado().isBlank()) {</span>
+<span class="nc" id="L151">            estado = EstadoPregunta.valueOf(dto.getEstado().trim());</span>
+        }
+<span class="nc bnc" id="L153" title="All 2 branches missed.">        EstadoDisponibilidad estadoDisponibilidad = estado == EstadoPregunta.usada</span>
+<span class="nc" id="L154">            ? EstadoDisponibilidad.usada</span>
+<span class="nc" id="L155">            : EstadoDisponibilidad.disponible;</span>
+
+<span class="nc" id="L157">        LocalDateTime fechaCreacion = parseSnapshotDateTime(dto.getFechaCreacion()).orElse(LocalDateTime.now());</span>
+<span class="nc" id="L158">        LocalDateTime fechaVerificacion = parseSnapshotDateTime(dto.getFechaVerificacion()).orElse(null);</span>
+<span class="nc bnc" id="L159" title="All 2 branches missed.">        Long version = dto.getVersion() != null ? dto.getVersion() : 0L;</span>
+
+<span class="nc" id="L161">        entityManager.createNativeQuery(</span>
+            &quot;INSERT INTO preguntas (&quot; +
+            &quot;id, version, creacion_usuario_id, fecha_creacion, fecha_verificacion, &quot; +
+            &quot;verificacion_usuario_id, respuesta, tematica, pregunta, subtema, &quot; +
+            &quot;datos_extra, fuentes, autor, notas, notas_verificacion, notas_direccion, &quot; +
+            &quot;verificacion, estado, estado_disponibilidad, factor, nivel&quot; +
+            &quot;) VALUES (&quot; +
+            &quot;:id, :version, :creacionUsuarioId, :fechaCreacion, :fechaVerificacion, &quot; +
+            &quot;:verificacionUsuarioId, :respuesta, :tematica, :pregunta, :subtema, &quot; +
+            &quot;:datosExtra, :fuentes, :autor, :notas, :notasVerificacion, :notasDireccion, &quot; +
+            &quot;:verificacion, :estado, :estadoDisponibilidad, :factor, :nivel&quot; +
+            &quot;)&quot;
+        )
+<span class="nc" id="L174">        .setParameter(&quot;id&quot;, id)</span>
+<span class="nc" id="L175">        .setParameter(&quot;version&quot;, version)</span>
+<span class="nc" id="L176">        .setParameter(&quot;creacionUsuarioId&quot;, dto.getCreacionUsuarioId())</span>
+<span class="nc" id="L177">        .setParameter(&quot;fechaCreacion&quot;, Timestamp.valueOf(fechaCreacion))</span>
+<span class="nc bnc" id="L178" title="All 2 branches missed.">        .setParameter(&quot;fechaVerificacion&quot;, fechaVerificacion != null ? Timestamp.valueOf(fechaVerificacion) : null)</span>
+<span class="nc" id="L179">        .setParameter(&quot;verificacionUsuarioId&quot;, null)</span>
+<span class="nc" id="L180">        .setParameter(&quot;respuesta&quot;, respuesta)</span>
+<span class="nc" id="L181">        .setParameter(&quot;tematica&quot;, tematica)</span>
+<span class="nc" id="L182">        .setParameter(&quot;pregunta&quot;, pregunta)</span>
+<span class="nc" id="L183">        .setParameter(&quot;subtema&quot;, dto.getSubtema())</span>
+<span class="nc" id="L184">        .setParameter(&quot;datosExtra&quot;, dto.getDatosExtra())</span>
+<span class="nc" id="L185">        .setParameter(&quot;fuentes&quot;, dto.getFuentes())</span>
+<span class="nc" id="L186">        .setParameter(&quot;autor&quot;, dto.getAutor())</span>
+<span class="nc" id="L187">        .setParameter(&quot;notas&quot;, dto.getNotas())</span>
+<span class="nc" id="L188">        .setParameter(&quot;notasVerificacion&quot;, dto.getNotasVerificacion())</span>
+<span class="nc" id="L189">        .setParameter(&quot;notasDireccion&quot;, dto.getNotasDireccion())</span>
+<span class="nc" id="L190">        .setParameter(&quot;verificacion&quot;, dto.getVerificacion())</span>
+<span class="nc" id="L191">        .setParameter(&quot;estado&quot;, estado.name())</span>
+<span class="nc" id="L192">        .setParameter(&quot;estadoDisponibilidad&quot;, estadoDisponibilidad.name())</span>
+<span class="nc bnc" id="L193" title="All 2 branches missed.">        .setParameter(&quot;factor&quot;, dto.getFactor() != null ? dto.getFactor().name() : null)</span>
+<span class="nc" id="L194">        .setParameter(&quot;nivel&quot;, dto.getNivel().name())</span>
+<span class="nc" id="L195">        .executeUpdate();</span>
+
+<span class="nc" id="L197">        sincronizarAutoIncrementPreguntas();</span>
+<span class="nc" id="L198">        entityManager.flush();</span>
+<span class="nc" id="L199">        entityManager.clear();</span>
+
+<span class="nc" id="L201">        return preguntaRepository.findById(id)</span>
+<span class="nc" id="L202">            .orElseThrow(() -&gt; new IllegalStateException(&quot;No se pudo cargar la pregunta restaurada con ID &quot; + id));</span>
+    }
+
+    private Optional&lt;LocalDateTime&gt; parseSnapshotDateTime(String raw) {
+<span class="nc bnc" id="L206" title="All 4 branches missed.">        if (raw == null || raw.isBlank()) {</span>
+<span class="nc" id="L207">            return Optional.empty();</span>
+        }
+        try {
+<span class="nc" id="L210">            return Optional.of(LocalDateTime.parse(raw));</span>
+<span class="nc" id="L211">        } catch (DateTimeParseException e) {</span>
+            try {
+<span class="nc" id="L213">                return Optional.of(LocalDateTime.parse(raw, DateTimeFormatter.ISO_OFFSET_DATE_TIME));</span>
+<span class="nc" id="L214">            } catch (DateTimeParseException e2) {</span>
+<span class="nc" id="L215">                log.warn(&quot;[RESTAURAR] Fecha no parseable: '{}'&quot;, raw);</span>
+<span class="nc" id="L216">                return Optional.empty();</span>
+            }
+        }
+    }
+
+    private void sincronizarAutoIncrementPreguntas() {
+<span class="nc" id="L222">        Number maxId = (Number) entityManager.createNativeQuery(</span>
+            &quot;SELECT COALESCE(MAX(id), 0) FROM preguntas&quot;
+<span class="nc" id="L224">        ).getSingleResult();</span>
+<span class="nc" id="L225">        long nextId = maxId.longValue() + 1;</span>
+<span class="nc" id="L226">        entityManager.createNativeQuery(</span>
+            &quot;ALTER TABLE preguntas AUTO_INCREMENT = &quot; + nextId
+<span class="nc" id="L228">        ).executeUpdate();</span>
+<span class="nc" id="L229">    }</span>
+
+    private Optional&lt;Usuario&gt; obtenerUsuarioActual() {
+        try {
+            org.springframework.security.core.Authentication auth =
+<span class="nc" id="L234">                SecurityContextHolder.getContext().getAuthentication();</span>
+<span class="nc bnc" id="L235" title="All 8 branches missed.">            if (auth != null &amp;&amp; auth.isAuthenticated() &amp;&amp; !&quot;anonymousUser&quot;.equals(auth.getName()) &amp;&amp; usuarioService != null) {</span>
+<span class="nc" id="L236">                return usuarioService.obtenerPorNombre(auth.getName());</span>
+            }
+<span class="nc" id="L238">        } catch (Exception ignored) {}</span>
+<span class="nc" id="L239">        return Optional.empty();</span>
+    }
+
+    public List&lt;Pregunta&gt; obtenerTodas() {
+<span class="nc" id="L243">        return preguntaRepository.findAll();</span>
+    }
+
+    public Page&lt;Pregunta&gt; obtenerPaginadas(Pageable pageable) {
+<span class="nc" id="L247">        return preguntaRepository.findAll(pageable);</span>
+    }
+
+    public Optional&lt;Pregunta&gt; obtenerPorId(Long id) {
+<span class="nc" id="L251">        return preguntaRepository.findById(id);</span>
+    }
+
+    public List&lt;Pregunta&gt; obtenerPorEstado(EstadoPregunta estado) {
+<span class="nc" id="L255">        return preguntaRepository.findByEstado(estado);</span>
+    }
+
+    public List&lt;Pregunta&gt; obtenerPorNivel(NivelPregunta nivel) {
+<span class="nc" id="L259">        return preguntaRepository.findByNivel(nivel);</span>
+    }
+
+    public List&lt;Pregunta&gt; obtenerDisponibles() {
+<span class="nc" id="L263">        return preguntaRepository.findByEstadoAndEstadoDisponibilidad(</span>
+            EstadoPregunta.aprobada, EstadoDisponibilidad.disponible);
+    }
+
+    public List&lt;Pregunta&gt; buscarPorTematica(String tematica) {
+<span class="nc" id="L268">        return preguntaRepository.findByTematicaContainingIgnoreCase(tematica);</span>
+    }
+
+    public List&lt;Pregunta&gt; obtenerPorEstadoYNivel(EstadoPregunta estado, NivelPregunta nivel) {
+<span class="nc" id="L272">        return preguntaRepository.findByEstadoAndNivel(estado, nivel);</span>
+    }
+
+    public Pregunta actualizar(Long id, Pregunta pregunta) {
+<span class="nc" id="L276">        log.debug(&quot;🔍 [BACKEND] Iniciando actualización de pregunta ID: &quot; + id);</span>
+<span class="nc" id="L277">        log.debug(&quot;🔍 [BACKEND] Datos recibidos - tematica: &quot; + pregunta.getTematica() + &quot;, verificacion: &quot; + pregunta.getVerificacion());</span>
+<span class="nc" id="L278">        log.debug(&quot;🔍 [BACKEND] notasVerificacion recibidas: '&quot; + pregunta.getNotasVerificacion() + &quot;'&quot;);</span>
+        
+<span class="nc bnc" id="L280" title="All 2 branches missed.">        if (preguntaRepository.existsById(id)) {</span>
+            // Obtener pregunta existente PRIMERO
+<span class="nc" id="L282">            Pregunta preguntaExistente = preguntaRepository.findById(id).orElse(null);</span>
+<span class="nc bnc" id="L283" title="All 2 branches missed.">            if (preguntaExistente == null) {</span>
+<span class="nc" id="L284">                return null;</span>
+            }
+            
+<span class="nc" id="L287">            log.debug(&quot;📥 [BACKEND] Pregunta existente - tematica: &quot; + preguntaExistente.getTematica() + &quot;, verificacion: &quot; + preguntaExistente.getVerificacion());</span>
+<span class="nc" id="L288">            log.debug(&quot;📥 [BACKEND] notasVerificacion existentes: '&quot; + preguntaExistente.getNotasVerificacion() + &quot;'&quot;);</span>
+            
+            // IMPORTANTE: Solo transformar y actualizar los campos que REALMENTE se enviaron (no son null)
+            // Copiar todos los valores existentes al objeto a guardar
+<span class="nc" id="L292">            pregunta.setId(id);</span>
+<span class="nc" id="L293">            pregunta.setVersion(preguntaExistente.getVersion());</span>
+<span class="nc" id="L294">            pregunta.setCreacionUsuario(preguntaExistente.getCreacionUsuario());</span>
+<span class="nc" id="L295">            pregunta.setFechaCreacion(preguntaExistente.getFechaCreacion());</span>
+<span class="nc" id="L296">            pregunta.setVerificacionUsuario(preguntaExistente.getVerificacionUsuario());</span>
+<span class="nc" id="L297">            pregunta.setFechaVerificacion(preguntaExistente.getFechaVerificacion());</span>
+<span class="nc" id="L298">            pregunta.setEstadoDisponibilidad(preguntaExistente.getEstadoDisponibilidad());</span>
+<span class="nc" id="L299">            pregunta.setFactor(preguntaExistente.getFactor());</span>
+<span class="nc" id="L300">            pregunta.setNotas(preguntaExistente.getNotas());</span>
+            
+            // Solo actualizar campos específicos si vienen en la petición
+<span class="nc bnc" id="L303" title="All 2 branches missed.">            if (pregunta.getPregunta() == null) {</span>
+<span class="nc" id="L304">                pregunta.setPregunta(preguntaExistente.getPregunta());</span>
+            } else {
+<span class="nc" id="L306">                pregunta.setPregunta(dataTransformationService.normalizarPregunta(pregunta.getPregunta()));</span>
+            }
+            
+<span class="nc bnc" id="L309" title="All 2 branches missed.">            if (pregunta.getRespuesta() == null) {</span>
+<span class="nc" id="L310">                pregunta.setRespuesta(preguntaExistente.getRespuesta());</span>
+            } else {
+<span class="nc" id="L312">                pregunta.setRespuesta(dataTransformationService.normalizarRespuesta(pregunta.getRespuesta()));</span>
+            }
+            
+<span class="nc bnc" id="L315" title="All 2 branches missed.">            if (pregunta.getTematica() == null) {</span>
+<span class="nc" id="L316">                pregunta.setTematica(preguntaExistente.getTematica());</span>
+            } else {
+<span class="nc" id="L318">                pregunta.setTematica(dataTransformationService.normalizarTematica(pregunta.getTematica()));</span>
+            }
+            
+<span class="nc bnc" id="L321" title="All 2 branches missed.">            if (pregunta.getSubtema() == null) {</span>
+<span class="nc" id="L322">                pregunta.setSubtema(preguntaExistente.getSubtema());</span>
+            }
+            
+<span class="nc bnc" id="L325" title="All 2 branches missed.">            if (pregunta.getNivel() == null) {</span>
+<span class="nc" id="L326">                pregunta.setNivel(preguntaExistente.getNivel());</span>
+            }
+            
+<span class="nc bnc" id="L329" title="All 2 branches missed.">            if (pregunta.getDatosExtra() == null) {</span>
+<span class="nc" id="L330">                pregunta.setDatosExtra(preguntaExistente.getDatosExtra());</span>
+            }
+            
+<span class="nc bnc" id="L333" title="All 2 branches missed.">            if (pregunta.getFuentes() == null) {</span>
+<span class="nc" id="L334">                pregunta.setFuentes(preguntaExistente.getFuentes());</span>
+            }
+            
+<span class="nc bnc" id="L337" title="All 2 branches missed.">            if (pregunta.getNotasDireccion() == null) {</span>
+<span class="nc" id="L338">                pregunta.setNotasDireccion(preguntaExistente.getNotasDireccion());</span>
+            }
+            
+            // Manejar campo notasVerificacion
+<span class="nc bnc" id="L342" title="All 2 branches missed.">            if (pregunta.getNotasVerificacion() == null) {</span>
+<span class="nc" id="L343">                pregunta.setNotasVerificacion(preguntaExistente.getNotasVerificacion());</span>
+            }
+            
+            // Manejar campo verificacion - SOLO actualizar si el estado cambia a verificada
+<span class="nc bnc" id="L347" title="All 4 branches missed.">            if (pregunta.getEstado() != null &amp;&amp; preguntaExistente.getEstado() != null &amp;&amp;</span>
+<span class="nc bnc" id="L348" title="All 2 branches missed.">                pregunta.getEstado() == Pregunta.EstadoPregunta.verificada &amp;&amp; </span>
+<span class="nc bnc" id="L349" title="All 2 branches missed.">                preguntaExistente.getEstado() != Pregunta.EstadoPregunta.verificada) {</span>
+                
+<span class="nc" id="L351">                log.debug(&quot;🔄 [BACKEND] Estado cambiado a VERIFICADA, actualizando verificacion...&quot;);</span>
+                
+                // Obtener el usuario actual del contexto de seguridad
+<span class="nc" id="L354">                String nombreUsuario = null;</span>
+                try {
+                    org.springframework.security.core.Authentication auth = 
+<span class="nc" id="L357">                        SecurityContextHolder.getContext().getAuthentication();</span>
+<span class="nc bnc" id="L358" title="All 6 branches missed.">                    if (auth != null &amp;&amp; auth.isAuthenticated() &amp;&amp; !&quot;anonymousUser&quot;.equals(auth.getName())) {</span>
+<span class="nc" id="L359">                        nombreUsuario = auth.getName();</span>
+                    }
+<span class="nc" id="L361">                } catch (Exception e) {</span>
+<span class="nc" id="L362">                    nombreUsuario = &quot;Usuario&quot;;</span>
+<span class="nc" id="L363">                }</span>
+                
+<span class="nc bnc" id="L365" title="All 2 branches missed.">                if (nombreUsuario != null) {</span>
+<span class="nc" id="L366">                    String verificacionActual = preguntaExistente.getVerificacion();</span>
+                    
+<span class="nc bnc" id="L368" title="All 4 branches missed.">                    if (verificacionActual == null || verificacionActual.trim().isEmpty()) {</span>
+<span class="nc" id="L369">                        pregunta.setVerificacion(nombreUsuario);</span>
+<span class="nc" id="L370">                        log.debug(&quot;🆕 [BACKEND] Nueva verificacion: &quot; + nombreUsuario);</span>
+                    } else {
+<span class="nc bnc" id="L372" title="All 2 branches missed.">                        if (!verificacionActual.contains(nombreUsuario)) {</span>
+<span class="nc" id="L373">                            pregunta.setVerificacion(verificacionActual + &quot;, &quot; + nombreUsuario);</span>
+<span class="nc" id="L374">                            log.debug(&quot;📝 [BACKEND] Verificacion actualizada: &quot; + pregunta.getVerificacion());</span>
+                        } else {
+<span class="nc" id="L376">                            pregunta.setVerificacion(verificacionActual);</span>
+<span class="nc" id="L377">                            log.debug(&quot;🔄 [BACKEND] Usuario ya incluido, manteniendo: &quot; + verificacionActual);</span>
+                        }
+                    }
+                }
+<span class="nc" id="L381">            } else {</span>
+                // Si no cambia a verificada, mantener verificacion existente
+<span class="nc" id="L383">                pregunta.setVerificacion(preguntaExistente.getVerificacion());</span>
+<span class="nc" id="L384">                log.debug(&quot;🔒 [BACKEND] Estado no cambia a VERIFICADA, manteniendo verificacion: &quot; + preguntaExistente.getVerificacion());</span>
+            }
+            
+            // Validar datos finales
+<span class="nc" id="L388">            DataTransformationService.ValidationResult validation = </span>
+<span class="nc" id="L389">                dataTransformationService.validarPreguntaCompleta(pregunta.getPregunta(), pregunta.getRespuesta(), pregunta.getTematica());</span>
+            
+<span class="nc bnc" id="L391" title="All 2 branches missed.">            if (!validation.isValid()) {</span>
+<span class="nc" id="L392">                throw new IllegalArgumentException(&quot;Datos no válidos: &quot; + validation.getErrorsAsString());</span>
+            }
+            
+<span class="nc" id="L395">            Pregunta resultado = preguntaRepository.save(pregunta);</span>
+<span class="nc" id="L396">            log.debug(&quot;💾 [BACKEND] Pregunta guardada - ID: &quot; + resultado.getId() + &quot;, tematica: &quot; + resultado.getTematica() + &quot;, verificacion: &quot; + resultado.getVerificacion());</span>
+<span class="nc" id="L397">            return resultado;</span>
+        }
+<span class="nc" id="L399">        return null;</span>
+    }
+
+    public Pregunta cambiarEstado(Long id, EstadoPregunta nuevoEstado) {
+<span class="nc" id="L403">        return cambiarEstado(id, nuevoEstado, null);</span>
+    }
+
+    public Pregunta cambiarEstado(Long id, EstadoPregunta nuevoEstado, Usuario usuarioActual) {
+<span class="nc" id="L407">        return preguntaRepository.findById(id).map(pregunta -&gt; {</span>
+<span class="nc" id="L408">            pregunta.setEstado(nuevoEstado);</span>
+<span class="nc bnc" id="L409" title="All 2 branches missed.">            if (nuevoEstado == EstadoPregunta.verificada) {</span>
+<span class="nc" id="L410">                pregunta.setFechaVerificacion(LocalDateTime.now());</span>
+<span class="nc bnc" id="L411" title="All 2 branches missed.">                if (usuarioActual != null) {</span>
+<span class="nc" id="L412">                    pregunta.setVerificacionUsuario(usuarioActual);</span>
+                }
+            }
+<span class="nc bnc" id="L415" title="All 2 branches missed.">            if (nuevoEstado == EstadoPregunta.aprobada) {</span>
+<span class="nc" id="L416">                pregunta.setEstadoDisponibilidad(EstadoDisponibilidad.disponible);</span>
+<span class="nc" id="L417">                log.debug(&quot;✅ Pregunta ID &quot; + id + &quot; aprobada y marcada como DISPONIBLE&quot;);</span>
+            }
+<span class="nc" id="L419">            return preguntaRepository.save(pregunta);</span>
+<span class="nc" id="L420">        }).orElse(null);</span>
+    }
+
+    /**
+     * Cambia el estado de una pregunta de forma atómica con validación de concurrencia
+     * @param id ID de la pregunta
+     * @param estadoActualEsperado Estado actual esperado
+     * @param nuevoEstado Nuevo estado a asignar
+     * @param usuarioActual Usuario que realiza el cambio (opcional)
+     * @return true si el estado fue cambiado exitosamente
+     * @throws IllegalStateException si otro usuario modificó la pregunta simultáneamente
+     */
+    @Transactional
+    public boolean cambiarEstadoAtomico(Long id, EstadoPregunta estadoActualEsperado, 
+                                       EstadoPregunta nuevoEstado, Usuario usuarioActual) {
+
+<span class="nc bnc" id="L436" title="All 4 branches missed.">        if (nuevoEstado == EstadoPregunta.para_verificar</span>
+            &amp;&amp; estadoActualEsperado != EstadoPregunta.para_verificar) {
+<span class="nc" id="L438">            Pregunta pregunta = preguntaRepository.findById(id)</span>
+<span class="nc" id="L439">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Pregunta con ID &quot; + id + &quot; no encontrada&quot;));</span>
+<span class="nc" id="L440">            validarRequisitosParaVerificar(</span>
+<span class="nc" id="L441">                pregunta.getTematica(), pregunta.getPregunta(), pregunta.getRespuesta(), pregunta.getFuentes());</span>
+        }
+        
+        // Construir query base. version sube para que un guardado posterior vea este cambio.
+<span class="nc" id="L445">        StringBuilder query = new StringBuilder(</span>
+                &quot;UPDATE preguntas SET estado = ?, version = COALESCE(version, 0) + 1&quot;);
+<span class="nc" id="L447">        List&lt;Object&gt; parametros = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L448">        parametros.add(nuevoEstado.name());</span>
+        
+<span class="nc" id="L450">        int paramIndex = 2; // mantenido para claridad aunque no se usa después</span>
+        
+        // Agregar campos adicionales según el nuevo estado
+<span class="nc bnc" id="L453" title="All 2 branches missed.">        if (nuevoEstado == EstadoPregunta.verificada) {</span>
+<span class="nc" id="L454">            query.append(&quot;, fecha_verificacion = ?&quot;);</span>
+<span class="nc" id="L455">            parametros.add(java.sql.Timestamp.valueOf(LocalDateTime.now()));</span>
+<span class="nc" id="L456">            paramIndex++;</span>
+            
+<span class="nc bnc" id="L458" title="All 2 branches missed.">            if (usuarioActual != null) {</span>
+<span class="nc" id="L459">                query.append(&quot;, verificacion_usuario_id = ?&quot;);</span>
+<span class="nc" id="L460">                parametros.add(usuarioActual.getId());</span>
+<span class="nc" id="L461">                paramIndex++;</span>
+                
+                // Actualizar también el campo verificacion con el nombre del usuario
+<span class="nc" id="L464">                query.append(&quot;, verificacion = ?&quot;);</span>
+                
+                // Primero obtener el valor actual del campo verificacion
+<span class="nc" id="L467">                String verificacionActual = null;</span>
+                try {
+<span class="nc" id="L469">                    Object result = entityManager.createNativeQuery(&quot;SELECT verificacion FROM preguntas WHERE id = ?&quot;)</span>
+<span class="nc" id="L470">                        .setParameter(1, id)</span>
+<span class="nc" id="L471">                        .getSingleResult();</span>
+<span class="nc bnc" id="L472" title="All 2 branches missed.">                    verificacionActual = result != null ? result.toString() : null;</span>
+<span class="nc" id="L473">                } catch (Exception e) {</span>
+                    // Si hay error, dejar verificacionActual como null
+<span class="nc" id="L475">                    log.debug(&quot;No se pudo obtener el valor actual de verificacion: &quot; + e.getMessage());</span>
+<span class="nc" id="L476">                }</span>
+                
+                // Construir el nuevo valor de verificacion
+                String nuevoValorVerificacion;
+<span class="nc bnc" id="L480" title="All 4 branches missed.">                if (verificacionActual == null || verificacionActual.trim().isEmpty()) {</span>
+<span class="nc" id="L481">                    nuevoValorVerificacion = usuarioActual.getNombre();</span>
+                } else {
+                    // Verificar si el usuario ya está incluido
+<span class="nc bnc" id="L484" title="All 2 branches missed.">                    if (!verificacionActual.contains(usuarioActual.getNombre())) {</span>
+<span class="nc" id="L485">                        nuevoValorVerificacion = verificacionActual + &quot;, &quot; + usuarioActual.getNombre();</span>
+                    } else {
+<span class="nc" id="L487">                        nuevoValorVerificacion = verificacionActual;</span>
+                    }
+                }
+                
+<span class="nc" id="L491">                parametros.add(nuevoValorVerificacion);</span>
+<span class="nc" id="L492">                paramIndex++;</span>
+                
+<span class="nc" id="L494">                log.debug(&quot;✅ Actualizando campo verificacion a: &quot; + nuevoValorVerificacion);</span>
+            }
+        }
+        
+<span class="nc bnc" id="L498" title="All 2 branches missed.">        if (nuevoEstado == EstadoPregunta.aprobada) {</span>
+<span class="nc" id="L499">            query.append(&quot;, estado_disponibilidad = ?&quot;);</span>
+<span class="nc" id="L500">            parametros.add(EstadoDisponibilidad.disponible.name());</span>
+<span class="nc" id="L501">            paramIndex++;</span>
+        }
+        
+        // Agregar condiciones WHERE con verificación de estado
+<span class="nc" id="L505">        query.append(&quot; WHERE id = ? AND estado = ?&quot;);</span>
+<span class="nc" id="L506">        parametros.add(id);</span>
+<span class="nc" id="L507">        parametros.add(estadoActualEsperado.name());</span>
+        
+        // Ejecutar query nativa atómica
+<span class="nc" id="L510">        javax.persistence.Query nativeQuery = entityManager.createNativeQuery(query.toString());</span>
+<span class="nc bnc" id="L511" title="All 2 branches missed.">        for (int i = 0; i &lt; parametros.size(); i++) {</span>
+<span class="nc" id="L512">            nativeQuery.setParameter(i + 1, parametros.get(i));</span>
+        }
+        
+<span class="nc" id="L515">        int filasActualizadas = nativeQuery.executeUpdate();</span>
+        
+<span class="nc bnc" id="L517" title="All 2 branches missed.">        if (filasActualizadas == 0) {</span>
+<span class="nc" id="L518">            throw new IllegalStateException(&quot;No se pudo cambiar el estado de la pregunta &quot; + id + </span>
+                &quot; porque otro usuario la modificó simultáneamente. Estado esperado: &quot; + estadoActualEsperado);
+        }
+        
+<span class="nc bnc" id="L522" title="All 2 branches missed.">        if (nuevoEstado == EstadoPregunta.aprobada) {</span>
+<span class="nc" id="L523">            log.debug(&quot;✅ Pregunta ID &quot; + id + &quot; aprobada atómicamente y marcada como DISPONIBLE&quot;);</span>
+        }
+
+<span class="nc" id="L526">        refrescarPregunta(id);</span>
+<span class="nc" id="L527">        return true;</span>
+    }
+
+    public Pregunta verificar(Long id, EstadoPregunta nuevoEstado, String notas, Usuario verificador) {
+<span class="nc" id="L531">        return preguntaRepository.findById(id).map(pregunta -&gt; {</span>
+<span class="nc" id="L532">            pregunta.setEstado(nuevoEstado);</span>
+<span class="nc" id="L533">            pregunta.setVerificacionUsuario(verificador);</span>
+<span class="nc" id="L534">            pregunta.setFechaVerificacion(LocalDateTime.now());</span>
+<span class="nc bnc" id="L535" title="All 4 branches missed.">            if (notas != null &amp;&amp; !notas.trim().isEmpty()) {</span>
+<span class="nc" id="L536">                pregunta.setNotas(notas);</span>
+            }
+<span class="nc" id="L538">            return preguntaRepository.save(pregunta);</span>
+<span class="nc" id="L539">        }).orElse(null);</span>
+    }
+
+    public Pregunta rechazar(Long id, String motivo) {
+<span class="nc" id="L543">        return preguntaRepository.findById(id).map(pregunta -&gt; {</span>
+<span class="nc" id="L544">            pregunta.setEstado(EstadoPregunta.rechazada);</span>
+<span class="nc bnc" id="L545" title="All 4 branches missed.">            if (motivo != null &amp;&amp; !motivo.trim().isEmpty()) {</span>
+<span class="nc" id="L546">                pregunta.setNotas(&quot;RECHAZADA: &quot; + motivo);</span>
+            }
+<span class="nc" id="L548">            return preguntaRepository.save(pregunta);</span>
+<span class="nc" id="L549">        }).orElse(null);</span>
+    }
+
+    /**
+     * Rechaza una pregunta de forma atómica con validación de concurrencia
+     * @param id ID de la pregunta
+     * @param estadoActualEsperado Estado actual esperado
+     * @param motivo Motivo del rechazo
+     * @return true si la pregunta fue rechazada exitosamente
+     * @throws IllegalStateException si otro usuario modificó la pregunta simultáneamente
+     */
+    @Transactional
+    public boolean rechazarAtomico(Long id, EstadoPregunta estadoActualEsperado, String motivo) {
+        // Construir query con estado y notas
+<span class="nc" id="L563">        String query = &quot;UPDATE preguntas SET estado = ?, notas = ?, version = COALESCE(version, 0) + 1 WHERE id = ? AND estado = ?&quot;;</span>
+        
+<span class="nc bnc" id="L565" title="All 4 branches missed.">        String notasRechazo = &quot;RECHAZADA: &quot; + (motivo != null &amp;&amp; !motivo.trim().isEmpty() ? motivo : &quot;Sin motivo especificado&quot;);</span>
+        
+        // Ejecutar query nativa atómica
+<span class="nc" id="L568">        int filasActualizadas = entityManager.createNativeQuery(query)</span>
+<span class="nc" id="L569">            .setParameter(1, EstadoPregunta.rechazada.name())</span>
+<span class="nc" id="L570">            .setParameter(2, notasRechazo)</span>
+<span class="nc" id="L571">            .setParameter(3, id)</span>
+<span class="nc" id="L572">            .setParameter(4, estadoActualEsperado.name())</span>
+<span class="nc" id="L573">            .executeUpdate();</span>
+        
+<span class="nc bnc" id="L575" title="All 2 branches missed.">        if (filasActualizadas == 0) {</span>
+<span class="nc" id="L576">            throw new IllegalStateException(&quot;No se pudo rechazar la pregunta &quot; + id + </span>
+                &quot; porque otro usuario la modificó simultáneamente. Estado esperado: &quot; + estadoActualEsperado);
+        }
+
+<span class="nc" id="L580">        refrescarPregunta(id);</span>
+<span class="nc" id="L581">        return true;</span>
+    }
+
+    /**
+     * El UPDATE nativo no actualiza la pregunta que ya está en memoria.
+     * Sin esta recarga, la respuesta del cambio de estado trae el estado anterior.
+     */
+    private void refrescarPregunta(Long id) {
+<span class="nc bnc" id="L589" title="All 2 branches missed.">        if (id == null) {</span>
+<span class="nc" id="L590">            return;</span>
+        }
+<span class="nc" id="L592">        Pregunta gestionada = entityManager.find(Pregunta.class, id);</span>
+<span class="nc bnc" id="L593" title="All 2 branches missed.">        if (gestionada != null) {</span>
+<span class="nc" id="L594">            entityManager.refresh(gestionada);</span>
+        }
+<span class="nc" id="L596">    }</span>
+
+    public Pregunta marcarParaRevisar(Long id, String notas, Usuario usuario) {
+<span class="nc" id="L599">        return preguntaRepository.findById(id).map(pregunta -&gt; {</span>
+<span class="nc" id="L600">            pregunta.setEstado(EstadoPregunta.revisar);</span>
+<span class="nc" id="L601">            pregunta.setVerificacionUsuario(usuario);</span>
+<span class="nc" id="L602">            pregunta.setFechaVerificacion(LocalDateTime.now());</span>
+<span class="nc bnc" id="L603" title="All 4 branches missed.">            if (notas != null &amp;&amp; !notas.trim().isEmpty()) {</span>
+<span class="nc" id="L604">                pregunta.setNotasVerificacion(&quot;REVISAR: &quot; + notas);</span>
+            }
+<span class="nc" id="L606">            return preguntaRepository.save(pregunta);</span>
+<span class="nc" id="L607">        }).orElse(null);</span>
+    }
+
+    public Pregunta marcarParaCorregir(Long id, String notas, Usuario usuario) {
+<span class="nc" id="L611">        return preguntaRepository.findById(id).map(pregunta -&gt; {</span>
+<span class="nc" id="L612">            pregunta.setEstado(EstadoPregunta.corregir);</span>
+<span class="nc" id="L613">            pregunta.setVerificacionUsuario(usuario);</span>
+<span class="nc" id="L614">            pregunta.setFechaVerificacion(LocalDateTime.now());</span>
+<span class="nc bnc" id="L615" title="All 4 branches missed.">            if (notas != null &amp;&amp; !notas.trim().isEmpty()) {</span>
+<span class="nc" id="L616">                pregunta.setNotasVerificacion(&quot;CORREGIR: &quot; + notas);</span>
+            }
+<span class="nc" id="L618">            return preguntaRepository.save(pregunta);</span>
+<span class="nc" id="L619">        }).orElse(null);</span>
+    }
+
+    public Pregunta verificarPregunta(Long id, Long verificadorId, EstadoPregunta nuevoEstado) {
+<span class="nc" id="L623">        return preguntaRepository.findById(id).map(pregunta -&gt; {</span>
+<span class="nc" id="L624">            pregunta.setEstado(nuevoEstado);</span>
+<span class="nc" id="L625">            pregunta.setFechaVerificacion(LocalDateTime.now());</span>
+<span class="nc" id="L626">            return preguntaRepository.save(pregunta);</span>
+<span class="nc" id="L627">        }).orElse(null);</span>
+    }
+
+    public void marcarComoUsada(Long id) {
+<span class="nc" id="L631">        preguntaRepository.findById(id).ifPresent(pregunta -&gt; {</span>
+<span class="nc" id="L632">            pregunta.setEstadoDisponibilidad(EstadoDisponibilidad.usada);</span>
+            // Cambiar el estado de la pregunta a 'usada' si estaba en 'aprobada'
+<span class="nc bnc" id="L634" title="All 2 branches missed.">            if (pregunta.getEstado() == EstadoPregunta.aprobada) {</span>
+<span class="nc" id="L635">                pregunta.setEstado(EstadoPregunta.usada);</span>
+<span class="nc" id="L636">                log.debug(&quot;✅ Pregunta ID &quot; + id + &quot; marcada como USADA&quot;);</span>
+            }
+<span class="nc" id="L638">            preguntaRepository.save(pregunta);</span>
+<span class="nc" id="L639">        });</span>
+<span class="nc" id="L640">    }</span>
+
+    public void liberarPregunta(Long id) {
+<span class="nc" id="L643">        preguntaRepository.findById(id).ifPresent(pregunta -&gt; {</span>
+<span class="nc" id="L644">            pregunta.setEstadoDisponibilidad(EstadoDisponibilidad.liberada);</span>
+            // Cambiar el estado de la pregunta a 'aprobada' si estaba en 'usada'
+<span class="nc bnc" id="L646" title="All 2 branches missed.">            if (pregunta.getEstado() == EstadoPregunta.usada) {</span>
+<span class="nc" id="L647">                pregunta.setEstado(EstadoPregunta.aprobada);</span>
+<span class="nc" id="L648">                log.debug(&quot;✅ Pregunta ID &quot; + id + &quot; liberada y marcada como APROBADA&quot;);</span>
+            }
+<span class="nc" id="L650">            preguntaRepository.save(pregunta);</span>
+<span class="nc" id="L651">        });</span>
+<span class="nc" id="L652">    }</span>
+
+    public void eliminar(Long id) {
+        // Verificar que la pregunta existe
+<span class="nc" id="L656">        Optional&lt;Pregunta&gt; preguntaOpt = preguntaRepository.findById(id);</span>
+<span class="nc bnc" id="L657" title="All 2 branches missed.">        if (preguntaOpt.isEmpty()) {</span>
+<span class="nc" id="L658">            throw new IllegalArgumentException(&quot;Pregunta con ID &quot; + id + &quot; no encontrada&quot;);</span>
+        }
+
+<span class="nc" id="L661">        Pregunta pregunta = preguntaOpt.get(); // usado para validaciones más abajo</span>
+
+        // Verificar si está siendo usada en cuestionarios
+<span class="nc" id="L664">        Long cuestionariosCount = entityManager.createQuery(</span>
+            &quot;SELECT COUNT(pc) FROM PreguntaCuestionario pc WHERE pc.pregunta.id = :preguntaId&quot;, Long.class)
+<span class="nc" id="L666">            .setParameter(&quot;preguntaId&quot;, id)</span>
+<span class="nc" id="L667">            .getSingleResult();</span>
+        
+<span class="nc bnc" id="L669" title="All 2 branches missed.">        if (cuestionariosCount &gt; 0) {</span>
+<span class="nc" id="L670">            throw new IllegalArgumentException(&quot;No se puede eliminar la pregunta porque está siendo usada en &quot; + </span>
+                cuestionariosCount + &quot; cuestionario(s). Quítala de los cuestionarios primero.&quot;);
+        }
+
+        // Verificar si está siendo usada en combos
+<span class="nc" id="L675">        Long combosCount = entityManager.createQuery(</span>
+            &quot;SELECT COUNT(pc) FROM PreguntaCombo pc WHERE pc.pregunta.id = :preguntaId&quot;, Long.class)
+<span class="nc" id="L677">            .setParameter(&quot;preguntaId&quot;, id)</span>
+<span class="nc" id="L678">            .getSingleResult();</span>
+        
+<span class="nc bnc" id="L680" title="All 2 branches missed.">        if (combosCount &gt; 0) {</span>
+<span class="nc" id="L681">            throw new IllegalArgumentException(&quot;No se puede eliminar la pregunta porque está siendo usada en &quot; + </span>
+                combosCount + &quot; combo(s). Quítala de los combos primero.&quot;);
+        }
+
+        // UNDO: capturar la fila completa antes de borrar (se reinsertará con el mismo id)
+<span class="nc" id="L686">        Map&lt;String, Object&gt; filaPregunta = undoService.snapshotFila(&quot;preguntas&quot;, id);</span>
+
+        // Si llegamos aquí, es seguro eliminar
+<span class="nc" id="L689">        preguntaRepository.deleteById(id);</span>
+
+<span class="nc bnc" id="L691" title="All 2 branches missed.">        if (filaPregunta != null) {</span>
+<span class="nc" id="L692">            undoService.registrar(&quot;eliminar_pregunta&quot;, &quot;Eliminar pregunta &quot; + id,</span>
+<span class="nc" id="L693">                Collections.singletonList(UndoService.accionInsertarFila(&quot;preguntas&quot;, filaPregunta)));</span>
+        }
+<span class="nc" id="L695">    }</span>
+    
+    /**
+     * Método específico para validar una pregunta sin guardarla
+     */
+    public DataTransformationService.ValidationResult validarPregunta(Pregunta pregunta) {
+<span class="nc" id="L701">        String preguntaTexto = dataTransformationService.normalizarPregunta(pregunta.getPregunta());</span>
+<span class="nc" id="L702">        String respuestaTexto = dataTransformationService.normalizarRespuesta(pregunta.getRespuesta());</span>
+<span class="nc" id="L703">        String tematicaTexto = dataTransformationService.normalizarTematica(pregunta.getTematica());</span>
+        
+<span class="nc" id="L705">        return dataTransformationService.validarPreguntaCompleta(preguntaTexto, respuestaTexto, tematicaTexto);</span>
+    }
+
+    public Pregunta actualizarDesdeDTO(Long id, PreguntaDTO dto) {
+<span class="nc" id="L709">        Pregunta pregunta = preguntaRepository.findById(id).orElseThrow(() -&gt; new IllegalArgumentException(&quot;Pregunta no encontrada&quot;));</span>
+
+<span class="nc bnc" id="L711" title="All 4 branches missed.">        if (dto.getVersion() != null &amp;&amp; !dto.getVersion().equals(pregunta.getVersion())) {</span>
+<span class="nc" id="L712">            throw new org.springframework.orm.ObjectOptimisticLockingFailureException(Pregunta.class, id);</span>
+        }
+        
+<span class="nc" id="L715">        log.debug(&quot;✅ [ACTUALIZAR] Iniciando actualización de pregunta ID: &quot; + id);</span>
+<span class="nc" id="L716">        log.debug(&quot;✅ [ACTUALIZAR] Estado actual: &quot; + pregunta.getEstado() + &quot;, Estado solicitado: &quot; + dto.getEstado());</span>
+        
+        // Proteger el campo de autoría - no permitir modificaciones
+<span class="nc bnc" id="L719" title="All 4 branches missed.">        if (dto.getCreacionUsuarioId() != null &amp;&amp; !dto.getCreacionUsuarioId().equals(pregunta.getCreacionUsuario().getId())) {</span>
+<span class="nc" id="L720">            throw new IllegalArgumentException(&quot;No se puede modificar el campo de autoría de una pregunta&quot;);</span>
+        }
+
+        // Guardar el valor anterior del estado para comparar
+<span class="nc" id="L724">        Pregunta.EstadoPregunta estadoAnterior = pregunta.getEstado();</span>
+        
+        // IMPORTANTE: Manejar explícitamente el cambio de estado
+<span class="nc bnc" id="L727" title="All 2 branches missed.">        if (dto.getEstado() != null) {</span>
+            try {
+<span class="nc" id="L729">                EstadoPregunta nuevoEstado = EstadoPregunta.valueOf(dto.getEstado());</span>
+<span class="nc" id="L730">                log.debug(&quot;✅ [ACTUALIZAR] Cambiando estado de &quot; + pregunta.getEstado() + &quot; a &quot; + nuevoEstado);</span>
+<span class="nc" id="L731">                pregunta.setEstado(nuevoEstado);</span>
+<span class="nc" id="L732">            } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L733">                log.warn(&quot;❌ [ACTUALIZAR] Estado inválido: &quot; + dto.getEstado());</span>
+<span class="nc" id="L734">                throw new IllegalArgumentException(&quot;Estado inválido: &quot; + dto.getEstado());</span>
+<span class="nc" id="L735">            }</span>
+        }
+
+<span class="nc bnc" id="L738" title="All 2 branches missed.">        if (dto.getTematica() != null) pregunta.setTematica(dataTransformationService.normalizarTematica(dto.getTematica()));</span>
+<span class="nc bnc" id="L739" title="All 2 branches missed.">        if (dto.getPregunta() != null) pregunta.setPregunta(dataTransformationService.normalizarPregunta(dto.getPregunta()));</span>
+<span class="nc bnc" id="L740" title="All 2 branches missed.">        if (dto.getRespuesta() != null) pregunta.setRespuesta(dataTransformationService.normalizarRespuesta(dto.getRespuesta()));</span>
+<span class="nc bnc" id="L741" title="All 2 branches missed.">        if (dto.getDatosExtra() != null) pregunta.setDatosExtra(dto.getDatosExtra());</span>
+<span class="nc bnc" id="L742" title="All 2 branches missed.">        if (dto.getFuentes() != null) pregunta.setFuentes(dto.getFuentes());</span>
+<span class="nc bnc" id="L743" title="All 2 branches missed.">        if (dto.getNivel() != null) pregunta.setNivel(dto.getNivel());</span>
+<span class="nc bnc" id="L744" title="All 2 branches missed.">        if (dto.getNotas() != null) pregunta.setNotas(dto.getNotas());</span>
+<span class="nc bnc" id="L745" title="All 2 branches missed.">        if (dto.getFactor() != null) pregunta.setFactor(dto.getFactor());</span>
+<span class="nc bnc" id="L746" title="All 2 branches missed.">        if (dto.getNotasVerificacion() != null) pregunta.setNotasVerificacion(dto.getNotasVerificacion());</span>
+<span class="nc bnc" id="L747" title="All 2 branches missed.">        if (dto.getNotasDireccion() != null) pregunta.setNotasDireccion(dto.getNotasDireccion());</span>
+<span class="nc bnc" id="L748" title="All 2 branches missed.">        if (dto.getSubtema() != null) pregunta.setSubtema(dto.getSubtema());</span>
+
+<span class="nc bnc" id="L750" title="All 4 branches missed.">        if (pregunta.getEstado() == EstadoPregunta.para_verificar</span>
+            &amp;&amp; estadoAnterior != EstadoPregunta.para_verificar) {
+<span class="nc" id="L752">            validarRequisitosParaVerificar(</span>
+<span class="nc" id="L753">                pregunta.getTematica(), pregunta.getPregunta(), pregunta.getRespuesta(), pregunta.getFuentes());</span>
+        }
+        
+        // Manejar actualización del campo verificacion SOLO cuando se cambia a estado verificada
+<span class="nc bnc" id="L757" title="All 2 branches missed.">        if (dto.getEstado() != null &amp;&amp; </span>
+<span class="nc bnc" id="L758" title="All 4 branches missed.">            EstadoPregunta.verificada.name().equals(dto.getEstado()) &amp;&amp; </span>
+            estadoAnterior != EstadoPregunta.verificada) {
+            
+<span class="nc" id="L761">            log.debug(&quot;✅ [ACTUALIZAR] Estado cambiado a VERIFICADA, actualizando verificacion&quot;);</span>
+            
+            // Obtener el usuario actual del contexto de seguridad
+<span class="nc" id="L764">            String nombreUsuario = null;</span>
+            try {
+                org.springframework.security.core.Authentication auth = 
+<span class="nc" id="L767">                    SecurityContextHolder.getContext().getAuthentication();</span>
+<span class="nc bnc" id="L768" title="All 6 branches missed.">                if (auth != null &amp;&amp; auth.isAuthenticated() &amp;&amp; !&quot;anonymousUser&quot;.equals(auth.getName())) {</span>
+<span class="nc" id="L769">                    nombreUsuario = auth.getName();</span>
+                }
+<span class="nc" id="L771">            } catch (Exception e) {</span>
+                // Si no se puede obtener el usuario, usar un valor por defecto
+<span class="nc" id="L773">                nombreUsuario = &quot;Usuario&quot;;</span>
+<span class="nc" id="L774">            }</span>
+            
+<span class="nc bnc" id="L776" title="All 2 branches missed.">            if (nombreUsuario != null) {</span>
+<span class="nc" id="L777">                String verificacionActual = pregunta.getVerificacion();</span>
+                
+<span class="nc bnc" id="L779" title="All 4 branches missed.">                if (verificacionActual == null || verificacionActual.trim().isEmpty()) {</span>
+                    // Si no hay verificacion previa, usar solo el nombre del usuario actual
+<span class="nc" id="L781">                    pregunta.setVerificacion(nombreUsuario);</span>
+                } else {
+                    // Si ya hay verificacion previa, agregar el nuevo usuario si no está ya incluido
+<span class="nc bnc" id="L784" title="All 2 branches missed.">                    if (!verificacionActual.contains(nombreUsuario)) {</span>
+<span class="nc" id="L785">                        pregunta.setVerificacion(verificacionActual + &quot;, &quot; + nombreUsuario);</span>
+                    }
+                    // Si ya está incluido, mantener la verificacion actual (no hacer nada)
+                }
+            }
+        }
+        
+        // Validar y guardar
+<span class="nc" id="L793">        DataTransformationService.ValidationResult validation = dataTransformationService.validarPreguntaCompleta(</span>
+<span class="nc" id="L794">            pregunta.getPregunta(), pregunta.getRespuesta(), pregunta.getTematica()</span>
+        );
+<span class="nc bnc" id="L796" title="All 2 branches missed.">        if (!validation.isValid()) {</span>
+<span class="nc" id="L797">            throw new IllegalArgumentException(&quot;Datos no válidos: &quot; + validation.getErrorsAsString());</span>
+        }
+        
+<span class="nc" id="L800">        Pregunta preguntaGuardada = preguntaRepository.save(pregunta);</span>
+<span class="nc" id="L801">        log.debug(&quot;✅ [ACTUALIZAR] Pregunta guardada con éxito. Estado final: &quot; + preguntaGuardada.getEstado());</span>
+<span class="nc" id="L802">        return preguntaGuardada;</span>
+    }
+
+    public Page&lt;Pregunta&gt; buscarPreguntasPaginadas(String nivel, String factor, String id, String pregunta, String respuesta, String tematica, Pageable pageable) {
+<span class="nc" id="L806">        Pregunta.NivelPregunta nivelEnum = null;</span>
+<span class="nc" id="L807">        Pregunta.FactorPregunta factorEnum = null;</span>
+        try {
+<span class="nc bnc" id="L809" title="All 6 branches missed.">            if (nivel != null &amp;&amp; !nivel.isBlank()) nivelEnum = Pregunta.NivelPregunta.valueOf(nivel.startsWith(&quot;_&quot;) ? nivel : (&quot;_&quot;+nivel));</span>
+<span class="nc" id="L810">        } catch (Exception ignored) {}</span>
+        try {
+<span class="nc bnc" id="L812" title="All 4 branches missed.">            if (factor != null &amp;&amp; !factor.isBlank()) factorEnum = Pregunta.FactorPregunta.valueOf(factor);</span>
+<span class="nc" id="L813">        } catch (Exception ignored) {}</span>
+        
+<span class="nc" id="L815">        log.info(&quot;[BUSCAR] Parámetros de búsqueda - Nivel: {}, Factor: {}, ID: {}, Pregunta: {}, Respuesta: {}, Temática: {}&quot;, </span>
+            nivel, factor, id, pregunta, respuesta, tematica);
+<span class="nc" id="L817">        log.info(&quot;[BUSCAR] Enums convertidos - NivelEnum: {}, FactorEnum: {}&quot;, nivelEnum, factorEnum);</span>
+        
+        // TEMPORAL: Usar el método sin filtro de disponibilidad para debug
+<span class="nc" id="L820">        Page&lt;Pregunta&gt; resultado = preguntaRepository.buscarPreguntasSinFiltroDisponibilidad(</span>
+            nivelEnum,
+            factorEnum,
+<span class="nc bnc" id="L823" title="All 4 branches missed.">            (id != null &amp;&amp; !id.isBlank()) ? id : null,</span>
+<span class="nc bnc" id="L824" title="All 4 branches missed.">            (pregunta != null &amp;&amp; !pregunta.isBlank()) ? pregunta : null,</span>
+<span class="nc bnc" id="L825" title="All 4 branches missed.">            (respuesta != null &amp;&amp; !respuesta.isBlank()) ? respuesta : null,</span>
+<span class="nc bnc" id="L826" title="All 4 branches missed.">            (tematica != null &amp;&amp; !tematica.isBlank()) ? tematica : null,</span>
+            Pregunta.EstadoPregunta.aprobada,
+            pageable
+        );
+        
+<span class="nc" id="L831">        log.info(&quot;[BUSCAR] Resultado - Total elementos: {}, Total páginas: {}, Elementos en esta página: {}&quot;, </span>
+<span class="nc" id="L832">            resultado.getTotalElements(), resultado.getTotalPages(), resultado.getContent().size());</span>
+        
+<span class="nc" id="L834">        return resultado;</span>
+    }
+
+    /**
+     * True si una pregunta &quot;usada&quot; no se puede editar (salvo admin):
+     * &lt;ul&gt;
+     *   &lt;li&gt;cuestionario en jornada completada/archivada, o&lt;/li&gt;
+     *   &lt;li&gt;combo en jornada en_grabacion que no ha sido reciclado&lt;/li&gt;
+     * &lt;/ul&gt;
+     * Sí se puede editar si el combo está reciclado, o no está en una jornada
+     * en grabación, o el usuario es admin (ese bypass lo aplica el controller).
+     */
+    public boolean estaEnJornadaCerrada(Long preguntaId) {
+<span class="nc bnc" id="L847" title="All 2 branches missed.">        if (preguntaId == null) {</span>
+<span class="nc" id="L848">            return false;</span>
+        }
+<span class="nc" id="L850">        List&lt;Jornada.EstadoJornada&gt; cerrados = Arrays.asList(</span>
+                Jornada.EstadoJornada.completada, Jornada.EstadoJornada.archivada);
+<span class="nc" id="L852">        Long enCuestionario = entityManager.createQuery(</span>
+                &quot;SELECT COUNT(a) FROM JornadaCuestionarioAsignacion a, PreguntaCuestionario pc &quot;
+                        + &quot;WHERE pc.cuestionario = a.cuestionario AND pc.pregunta.id = :pid &quot;
+                        + &quot;AND a.jornada.estado IN :estados&quot;,
+                Long.class)
+<span class="nc" id="L857">                .setParameter(&quot;pid&quot;, preguntaId)</span>
+<span class="nc" id="L858">                .setParameter(&quot;estados&quot;, cerrados)</span>
+<span class="nc" id="L859">                .getSingleResult();</span>
+<span class="nc bnc" id="L860" title="All 4 branches missed.">        if (enCuestionario != null &amp;&amp; enCuestionario &gt; 0) {</span>
+<span class="nc" id="L861">            return true;</span>
+        }
+        // Combo: solo bloquea en_grabacion y si no está reciclado/reaprovechado
+<span class="nc" id="L864">        Long enComboGrabacion = entityManager.createQuery(</span>
+                &quot;SELECT COUNT(a) FROM JornadaComboAsignacion a, PreguntaCombo pc &quot;
+                        + &quot;WHERE pc.combo = a.combo AND pc.pregunta.id = :pid &quot;
+                        + &quot;AND a.jornada.estado = :enGrabacion &quot;
+                        + &quot;AND a.combo.estado &lt;&gt; :reaprovechado &quot;
+                        + &quot;AND NOT EXISTS (&quot;
+                        + &quot;  SELECT h FROM HistorialJornada h &quot;
+                        + &quot;  WHERE h.combo = a.combo AND h.jornada = a.jornada &quot;
+                        + &quot;  AND h.estadoAsignacion = :histReciclado&quot;
+                        + &quot;)&quot;,
+                Long.class)
+<span class="nc" id="L875">                .setParameter(&quot;pid&quot;, preguntaId)</span>
+<span class="nc" id="L876">                .setParameter(&quot;enGrabacion&quot;, Jornada.EstadoJornada.en_grabacion)</span>
+<span class="nc" id="L877">                .setParameter(&quot;reaprovechado&quot;, Combo.EstadoCombo.reaprovechado)</span>
+<span class="nc" id="L878">                .setParameter(&quot;histReciclado&quot;, HistorialJornada.EstadoAsignacion.reaprovechado)</span>
+<span class="nc" id="L879">                .getSingleResult();</span>
+<span class="nc bnc" id="L880" title="All 4 branches missed.">        return enComboGrabacion != null &amp;&amp; enComboGrabacion &gt; 0;</span>
+    }
+
+    public void eliminarPorId(Long id) {
+        // Verificar que la pregunta existe
+<span class="nc" id="L885">        Optional&lt;Pregunta&gt; preguntaOpt = preguntaRepository.findById(id);</span>
+<span class="nc bnc" id="L886" title="All 2 branches missed.">        if (preguntaOpt.isEmpty()) {</span>
+<span class="nc" id="L887">            throw new IllegalArgumentException(&quot;Pregunta con ID &quot; + id + &quot; no encontrada&quot;);</span>
+        }
+
+<span class="nc" id="L890">        Pregunta pregunta = preguntaOpt.get();</span>
+        
+        // Verificar si la pregunta está en estado &quot;usada&quot;
+<span class="nc bnc" id="L893" title="All 2 branches missed.">        if (pregunta.getEstado() == EstadoPregunta.usada || </span>
+<span class="nc bnc" id="L894" title="All 2 branches missed.">            pregunta.getEstadoDisponibilidad() == EstadoDisponibilidad.usada) {</span>
+<span class="nc" id="L895">            throw new IllegalArgumentException(&quot;No se puede eliminar la pregunta porque está siendo usada en un cuestionario o combo&quot;);</span>
+        }
+        
+        // Verificar si está siendo usada en cuestionarios
+<span class="nc" id="L899">        Long cuestionariosCount = entityManager.createQuery(</span>
+            &quot;SELECT COUNT(pc) FROM PreguntaCuestionario pc WHERE pc.pregunta.id = :preguntaId&quot;, Long.class)
+<span class="nc" id="L901">            .setParameter(&quot;preguntaId&quot;, id)</span>
+<span class="nc" id="L902">            .getSingleResult();</span>
+        
+<span class="nc bnc" id="L904" title="All 2 branches missed.">        if (cuestionariosCount &gt; 0) {</span>
+<span class="nc" id="L905">            throw new IllegalArgumentException(&quot;No se puede eliminar la pregunta porque está siendo usada en &quot; + </span>
+                cuestionariosCount + &quot; cuestionario(s). Quítala de los cuestionarios primero.&quot;);
+        }
+
+        // Verificar si está siendo usada en combos
+<span class="nc" id="L910">        Long combosCount = entityManager.createQuery(</span>
+            &quot;SELECT COUNT(pc) FROM PreguntaCombo pc WHERE pc.pregunta.id = :preguntaId&quot;, Long.class)
+<span class="nc" id="L912">            .setParameter(&quot;preguntaId&quot;, id)</span>
+<span class="nc" id="L913">            .getSingleResult();</span>
+        
+<span class="nc bnc" id="L915" title="All 2 branches missed.">        if (combosCount &gt; 0) {</span>
+<span class="nc" id="L916">            throw new IllegalArgumentException(&quot;No se puede eliminar la pregunta porque está siendo usada en &quot; + </span>
+                combosCount + &quot; combo(s). Quítala de los combos primero.&quot;);
+        }
+
+        // UNDO: capturar la fila completa antes de borrar (se reinsertará con el mismo id)
+<span class="nc" id="L921">        Map&lt;String, Object&gt; filaPregunta = undoService.snapshotFila(&quot;preguntas&quot;, id);</span>
+
+        // Si llegamos aquí, es seguro eliminar
+<span class="nc" id="L924">        preguntaRepository.deleteById(id);</span>
+
+<span class="nc bnc" id="L926" title="All 2 branches missed.">        if (filaPregunta != null) {</span>
+<span class="nc" id="L927">            undoService.registrar(&quot;eliminar_pregunta&quot;, &quot;Eliminar pregunta &quot; + id,</span>
+<span class="nc" id="L928">                Collections.singletonList(UndoService.accionInsertarFila(&quot;preguntas&quot;, filaPregunta)));</span>
+        }
+<span class="nc" id="L930">    }</span>
+
+    public List&lt;PreguntaDTO&gt; filtrarPreguntasCompleto(String nivel, String factor, String estado, 
+                                                     String tematica, String subtema, String pregunta, String respuesta, String autoria, String texto) {
+<span class="nc" id="L934">        Specification&lt;Pregunta&gt; spec = buildFiltrarSpecification(</span>
+<span class="nc" id="L935">            parseNivel(nivel), parseFactor(factor), estado,</span>
+            tematica, subtema, pregunta, respuesta, autoria, texto);
+
+<span class="nc" id="L938">        List&lt;Pregunta&gt; preguntas = preguntaRepository.findAll(spec, Sort.by(Sort.Direction.DESC, &quot;id&quot;));</span>
+<span class="nc" id="L939">        return preguntas.stream().map(this::mapPreguntaToDTO).collect(Collectors.toList());</span>
+    }
+
+    public Page&lt;PreguntaDTO&gt; filtrarPreguntasCompletoPaginado(String nivel, String factor, String estado, 
+                                                             String tematica, String subtema, String pregunta, String respuesta, 
+                                                             String autoria, String texto, Pageable pageable) {
+<span class="nc" id="L945">        log.info(&quot;[FILTRAR] Filtros recibidos - estado: {}, tematica: {}, subtema: {}, autoria: {}, nivel: {}, texto: {}&quot;,</span>
+            estado, tematica, subtema, autoria, nivel, texto);
+
+<span class="nc" id="L948">        Specification&lt;Pregunta&gt; spec = buildFiltrarSpecification(</span>
+<span class="nc" id="L949">            parseNivel(nivel), parseFactor(factor), estado,</span>
+            tematica, subtema, pregunta, respuesta, autoria, texto);
+
+<span class="nc" id="L952">        Page&lt;Pregunta&gt; page = preguntaRepository.findAll(spec, pageable);</span>
+<span class="nc" id="L953">        log.info(&quot;[FILTRAR] Resultado tras filtrar - total: {}, pagina: {}, tamPagina: {}&quot;,</span>
+<span class="nc" id="L954">            page.getTotalElements(), pageable.getPageNumber(), pageable.getPageSize());</span>
+
+<span class="nc" id="L956">        return page.map(this::mapPreguntaToDTO);</span>
+    }
+
+    private Pregunta.NivelPregunta parseNivel(String nivel) {
+<span class="nc bnc" id="L960" title="All 4 branches missed.">        if (nivel == null || nivel.isBlank()) {</span>
+<span class="nc" id="L961">            return null;</span>
+        }
+        try {
+<span class="nc bnc" id="L964" title="All 2 branches missed.">            return Pregunta.NivelPregunta.valueOf(nivel.startsWith(&quot;_&quot;) ? nivel : (&quot;_&quot; + nivel));</span>
+<span class="nc" id="L965">        } catch (Exception e) {</span>
+<span class="nc" id="L966">            log.warn(&quot;[FILTRAR] Nivel no reconocido: '{}'&quot;, nivel);</span>
+<span class="nc" id="L967">            return null;</span>
+        }
+    }
+
+    private Pregunta.FactorPregunta parseFactor(String factor) {
+<span class="nc bnc" id="L972" title="All 4 branches missed.">        if (factor == null || factor.isBlank()) {</span>
+<span class="nc" id="L973">            return null;</span>
+        }
+        try {
+<span class="nc" id="L976">            return Pregunta.FactorPregunta.valueOf(factor);</span>
+<span class="nc" id="L977">        } catch (Exception e) {</span>
+<span class="nc" id="L978">            log.warn(&quot;[FILTRAR] Factor no reconocido: '{}'&quot;, factor);</span>
+<span class="nc" id="L979">            return null;</span>
+        }
+    }
+
+    private Specification&lt;Pregunta&gt; buildFiltrarSpecification(
+            Pregunta.NivelPregunta nivel,
+            Pregunta.FactorPregunta factor,
+            String estadoRaw,
+            String tematica,
+            String subtema,
+            String pregunta,
+            String respuesta,
+            String autoria,
+            String texto) {
+
+<span class="nc" id="L994">        Specification&lt;Pregunta&gt; spec = Specification.where(null);</span>
+
+<span class="nc bnc" id="L996" title="All 2 branches missed.">        if (nivel != null) {</span>
+<span class="nc" id="L997">            spec = spec.and((root, cq, cb) -&gt; cb.equal(root.get(&quot;nivel&quot;), nivel));</span>
+        }
+<span class="nc bnc" id="L999" title="All 2 branches missed.">        if (factor != null) {</span>
+<span class="nc" id="L1000">            spec = spec.and((root, cq, cb) -&gt; cb.equal(root.get(&quot;factor&quot;), factor));</span>
+        }
+
+<span class="nc bnc" id="L1003" title="All 4 branches missed.">        if (estadoRaw != null &amp;&amp; !estadoRaw.isBlank()) {</span>
+<span class="nc bnc" id="L1004" title="All 2 branches missed.">            if (estadoRaw.contains(&quot;,&quot;)) {</span>
+<span class="nc" id="L1005">                List&lt;Pregunta.EstadoPregunta&gt; estados = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L1006" title="All 2 branches missed.">                for (String s : estadoRaw.split(&quot;,&quot;)) {</span>
+<span class="nc" id="L1007">                    String v = s.trim();</span>
+<span class="nc bnc" id="L1008" title="All 2 branches missed.">                    if (!v.isEmpty()) {</span>
+                        try {
+<span class="nc" id="L1010">                            estados.add(parseEstadoPregunta(v));</span>
+<span class="nc" id="L1011">                        } catch (Exception e) {</span>
+<span class="nc" id="L1012">                            log.warn(&quot;[FILTRAR] Estado CSV no reconocido: '{}'&quot;, v);</span>
+<span class="nc" id="L1013">                        }</span>
+                    }
+                }
+<span class="nc bnc" id="L1016" title="All 2 branches missed.">                if (!estados.isEmpty()) {</span>
+<span class="nc" id="L1017">                    spec = spec.and((root, cq, cb) -&gt; root.get(&quot;estado&quot;).in(estados));</span>
+                }
+<span class="nc" id="L1019">            } else {</span>
+                try {
+<span class="nc" id="L1021">                    Pregunta.EstadoPregunta estado = parseEstadoPregunta(estadoRaw);</span>
+<span class="nc" id="L1022">                    spec = spec.and((root, cq, cb) -&gt; cb.equal(root.get(&quot;estado&quot;), estado));</span>
+<span class="nc" id="L1023">                } catch (Exception e) {</span>
+<span class="nc" id="L1024">                    log.warn(&quot;[FILTRAR] Estado no reconocido: '{}'&quot;, estadoRaw);</span>
+<span class="nc" id="L1025">                }</span>
+            }
+        }
+
+<span class="nc bnc" id="L1029" title="All 4 branches missed.">        if (tematica != null &amp;&amp; !tematica.isBlank()) {</span>
+<span class="nc" id="L1030">            final String like = &quot;%&quot; + tematica.toLowerCase() + &quot;%&quot;;</span>
+<span class="nc" id="L1031">            spec = spec.and((root, cq, cb) -&gt; cb.like(cb.lower(root.get(&quot;tematica&quot;)), like));</span>
+        }
+<span class="nc bnc" id="L1033" title="All 4 branches missed.">        if (subtema != null &amp;&amp; !subtema.isBlank()) {</span>
+<span class="nc" id="L1034">            final String like = &quot;%&quot; + subtema.toLowerCase() + &quot;%&quot;;</span>
+<span class="nc" id="L1035">            spec = spec.and((root, cq, cb) -&gt; cb.like(cb.lower(root.get(&quot;subtema&quot;)), like));</span>
+        }
+<span class="nc bnc" id="L1037" title="All 4 branches missed.">        if (pregunta != null &amp;&amp; !pregunta.isBlank()) {</span>
+<span class="nc" id="L1038">            final String like = &quot;%&quot; + pregunta.toLowerCase() + &quot;%&quot;;</span>
+<span class="nc" id="L1039">            spec = spec.and((root, cq, cb) -&gt; cb.like(cb.lower(root.get(&quot;pregunta&quot;)), like));</span>
+        }
+<span class="nc bnc" id="L1041" title="All 4 branches missed.">        if (respuesta != null &amp;&amp; !respuesta.isBlank()) {</span>
+<span class="nc" id="L1042">            final String like = &quot;%&quot; + respuesta.toLowerCase() + &quot;%&quot;;</span>
+<span class="nc" id="L1043">            spec = spec.and((root, cq, cb) -&gt; cb.like(cb.lower(root.get(&quot;respuesta&quot;)), like));</span>
+        }
+<span class="nc bnc" id="L1045" title="All 4 branches missed.">        if (autoria != null &amp;&amp; !autoria.isBlank()) {</span>
+<span class="nc" id="L1046">            final String like = &quot;%&quot; + autoria.toLowerCase() + &quot;%&quot;;</span>
+<span class="nc" id="L1047">            spec = spec.and((root, cq, cb) -&gt; {</span>
+<span class="nc" id="L1048">                Join&lt;Pregunta, Usuario&gt; creacionUsuario = root.join(&quot;creacionUsuario&quot;, JoinType.LEFT);</span>
+<span class="nc" id="L1049">                return cb.like(</span>
+<span class="nc" id="L1050">                    cb.lower(cb.coalesce(root.get(&quot;autor&quot;), cb.coalesce(creacionUsuario.get(&quot;nombre&quot;), cb.literal(&quot;&quot;)))),</span>
+                    like
+                );
+            });
+        }
+<span class="nc bnc" id="L1055" title="All 4 branches missed.">        if (texto != null &amp;&amp; !texto.isBlank()) {</span>
+<span class="nc" id="L1056">            final String like = &quot;%&quot; + texto.toLowerCase() + &quot;%&quot;;</span>
+<span class="nc" id="L1057">            spec = spec.and((root, cq, cb) -&gt; cb.or(</span>
+<span class="nc" id="L1058">                cb.like(cb.lower(root.get(&quot;pregunta&quot;)), like),</span>
+<span class="nc" id="L1059">                cb.like(cb.lower(root.get(&quot;respuesta&quot;)), like)</span>
+            ));
+        }
+
+<span class="nc" id="L1063">        return spec;</span>
+    }
+
+    private Pregunta.EstadoPregunta parseEstadoPregunta(String raw) {
+<span class="nc" id="L1067">        String normalized = raw.trim().toLowerCase().replace(' ', '_');</span>
+<span class="nc" id="L1068">        return Pregunta.EstadoPregunta.valueOf(normalized);</span>
+    }
+
+    // --- MÉTODO DE MAPEADO DTO ---
+    public PreguntaDTO mapPreguntaToDTO(Pregunta p) {
+<span class="nc" id="L1073">        PreguntaDTO dto = new PreguntaDTO();</span>
+<span class="nc" id="L1074">        dto.setId(p.getId());</span>
+<span class="nc" id="L1075">        dto.setTematica(p.getTematica());</span>
+<span class="nc" id="L1076">        dto.setPregunta(p.getPregunta());</span>
+<span class="nc" id="L1077">        dto.setRespuesta(p.getRespuesta());</span>
+<span class="nc" id="L1078">        dto.setDatosExtra(p.getDatosExtra());</span>
+<span class="nc" id="L1079">        dto.setFuentes(p.getFuentes());</span>
+<span class="nc" id="L1080">        dto.setNivel(p.getNivel());</span>
+<span class="nc bnc" id="L1081" title="All 2 branches missed.">        dto.setCreacionUsuarioId(p.getCreacionUsuario() != null ? p.getCreacionUsuario().getId() : null);</span>
+<span class="nc bnc" id="L1082" title="All 2 branches missed.">        dto.setCreacionUsuarioNombre(p.getCreacionUsuario() != null ? p.getCreacionUsuario().getNombre() : null);</span>
+<span class="nc" id="L1083">        dto.setSubtema(p.getSubtema());</span>
+<span class="nc" id="L1084">        dto.setAutor(p.getAutor());</span>
+<span class="nc" id="L1085">        dto.setNotas(p.getNotas());</span>
+<span class="nc" id="L1086">        dto.setFactor(p.getFactor());</span>
+<span class="nc" id="L1087">        dto.setNotasVerificacion(p.getNotasVerificacion());</span>
+<span class="nc" id="L1088">        dto.setNotasDireccion(p.getNotasDireccion());</span>
+<span class="nc" id="L1089">        dto.setVerificacion(p.getVerificacion());</span>
+<span class="nc bnc" id="L1090" title="All 2 branches missed.">        dto.setFechaCreacion(p.getFechaCreacion() != null ? p.getFechaCreacion().toString() : null);</span>
+<span class="nc bnc" id="L1091" title="All 2 branches missed.">        dto.setFechaVerificacion(p.getFechaVerificacion() != null ? p.getFechaVerificacion().toString() : null);</span>
+<span class="nc bnc" id="L1092" title="All 2 branches missed.">        dto.setEstado(p.getEstado() != null ? p.getEstado().name() : null);</span>
+<span class="nc" id="L1093">        dto.setVersion(p.getVersion());</span>
+        
+<span class="nc" id="L1095">        return dto;</span>
+    }
+
+    // Modificar obtenerTodas para devolver DTOs
+    public List&lt;PreguntaDTO&gt; obtenerTodasDTO() {
+<span class="nc" id="L1100">        return obtenerTodas().stream().map(this::mapPreguntaToDTO).collect(java.util.stream.Collectors.toList());</span>
+    }
+
+    // Método para obtener preguntas paginadas como DTOs
+    public Page&lt;PreguntaDTO&gt; obtenerPaginadasDTO(Pageable pageable) {
+        try {
+<span class="nc" id="L1106">            log.info(&quot;[PAGINADAS] Iniciando consulta paginada - Page: {}, Size: {}&quot;, </span>
+<span class="nc" id="L1107">                pageable.getPageNumber(), pageable.getPageSize());</span>
+            
+<span class="nc" id="L1109">            Page&lt;Pregunta&gt; preguntasPage = preguntaRepository.findAll(pageable);</span>
+            
+<span class="nc" id="L1111">            log.info(&quot;[PAGINADAS] Consulta exitosa - Total elementos: {}, Total páginas: {}&quot;, </span>
+<span class="nc" id="L1112">                preguntasPage.getTotalElements(), preguntasPage.getTotalPages());</span>
+            
+<span class="nc" id="L1114">            return preguntasPage.map(this::mapPreguntaToDTO);</span>
+<span class="nc" id="L1115">        } catch (Exception e) {</span>
+<span class="nc" id="L1116">            log.error(&quot;[PAGINADAS] Error al obtener preguntas paginadas: {}&quot;, e.getMessage(), e);</span>
+<span class="nc" id="L1117">            throw e;</span>
+        }
+    }
+
+    // Modificar obtenerPorId para devolver DTO
+    public Optional&lt;PreguntaDTO&gt; obtenerPorIdDTO(Long id) {
+<span class="nc" id="L1123">        return obtenerPorId(id).map(this::mapPreguntaToDTO);</span>
+    }
+    
+    /**
+     * Busca apariciones de un texto en preguntas y respuestas
+     * @param texto Texto a buscar
+     * @return Lista de preguntas que contienen el texto en pregunta o respuesta
+     */
+    public List&lt;PreguntaDTO&gt; buscarApariciones(String texto) {
+<span class="nc bnc" id="L1132" title="All 4 branches missed.">        if (texto == null || texto.trim().isEmpty()) {</span>
+<span class="nc" id="L1133">            return Collections.emptyList();</span>
+        }
+        
+<span class="nc" id="L1136">        String textoLimpio = texto.trim().toLowerCase();</span>
+<span class="nc" id="L1137">        log.debug(&quot;🔍 Buscando apariciones para: &quot; + textoLimpio);</span>
+        
+        // Buscar en todas las preguntas (no usar filtro de estado para ser exhaustivo)
+<span class="nc" id="L1140">        List&lt;Pregunta&gt; todasLasPreguntas = preguntaRepository.findAll();</span>
+        
+<span class="nc" id="L1142">        List&lt;Pregunta&gt; preguntasCoincidentes = todasLasPreguntas.stream()</span>
+<span class="nc" id="L1143">            .filter(p -&gt; {</span>
+<span class="nc bnc" id="L1144" title="All 2 branches missed.">                boolean coincidePregunta = p.getPregunta() != null &amp;&amp; </span>
+<span class="nc bnc" id="L1145" title="All 2 branches missed.">                                         p.getPregunta().toLowerCase().contains(textoLimpio);</span>
+<span class="nc bnc" id="L1146" title="All 2 branches missed.">                boolean coincideRespuesta = p.getRespuesta() != null &amp;&amp; </span>
+<span class="nc bnc" id="L1147" title="All 2 branches missed.">                                          p.getRespuesta().toLowerCase().contains(textoLimpio);</span>
+<span class="nc bnc" id="L1148" title="All 4 branches missed.">                return coincidePregunta || coincideRespuesta;</span>
+            })
+<span class="nc" id="L1150">            .collect(Collectors.toList());</span>
+        
+<span class="nc" id="L1152">        log.debug(&quot;✅ Encontradas &quot; + preguntasCoincidentes.size() + &quot; coincidencias&quot;);</span>
+        
+        // Convertir a DTOs para la respuesta
+<span class="nc" id="L1155">        return preguntasCoincidentes.stream()</span>
+<span class="nc" id="L1156">            .map(this::mapPreguntaToDTO)</span>
+<span class="nc" id="L1157">            .collect(Collectors.toList());</span>
+    }
+
+    /**
+     * Obtiene estadísticas de niveles de preguntas para debug
+     * @return Mapa con estadísticas por nivel
+     */
+    public Map&lt;String, Object&gt; obtenerEstadisticasNiveles() {
+<span class="nc" id="L1165">        Map&lt;String, Object&gt; estadisticas = new HashMap&lt;&gt;();</span>
+        
+<span class="nc" id="L1167">        List&lt;Pregunta&gt; todasLasPreguntas = preguntaRepository.findAll();</span>
+        
+        // Agrupar por nivel
+<span class="nc" id="L1170">        Map&lt;Pregunta.NivelPregunta, Long&gt; porNivel = todasLasPreguntas.stream()</span>
+<span class="nc" id="L1171">            .collect(Collectors.groupingBy(Pregunta::getNivel, Collectors.counting()));</span>
+        
+        // Agrupar por estado
+<span class="nc" id="L1174">        Map&lt;Pregunta.EstadoPregunta, Long&gt; porEstado = todasLasPreguntas.stream()</span>
+<span class="nc" id="L1175">            .collect(Collectors.groupingBy(Pregunta::getEstado, Collectors.counting()));</span>
+        
+        // Agrupar por estado de disponibilidad
+<span class="nc" id="L1178">        Map&lt;Pregunta.EstadoDisponibilidad, Long&gt; porDisponibilidad = todasLasPreguntas.stream()</span>
+<span class="nc" id="L1179">            .collect(Collectors.groupingBy(Pregunta::getEstadoDisponibilidad, Collectors.counting()));</span>
+        
+<span class="nc" id="L1181">        estadisticas.put(&quot;totalPreguntas&quot;, todasLasPreguntas.size());</span>
+<span class="nc" id="L1182">        estadisticas.put(&quot;porNivel&quot;, porNivel);</span>
+<span class="nc" id="L1183">        estadisticas.put(&quot;porEstado&quot;, porEstado);</span>
+<span class="nc" id="L1184">        estadisticas.put(&quot;porDisponibilidad&quot;, porDisponibilidad);</span>
+        
+<span class="nc" id="L1186">        log.info(&quot;[DEBUG] Estadísticas de niveles: {}&quot;, estadisticas);</span>
+        
+<span class="nc" id="L1188">        return estadisticas;</span>
+    }
+} 
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

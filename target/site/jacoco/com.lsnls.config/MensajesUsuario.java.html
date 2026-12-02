@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MensajesUsuario.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">LSNLS - Sistema de Gestión de Preguntas y Concursantes</a> &gt; <a href="index.source.html" class="el_package">com.lsnls.config</a> &gt; <span class="el_source">MensajesUsuario.java</span></div><h1>MensajesUsuario.java</h1><pre class="source lang-java linenums">package com.lsnls.config;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * Convierte excepciones y textos de error en mensajes comprensibles
+ * para alguien que no programa. Nunca debe devolver SQL, clases Java,
+ * trazas ni ingles de infraestructura.
+ */
+public final class MensajesUsuario {
+
+    public static final String GENERICO = &quot;No se ha podido completar la operación. Inténtalo de nuevo.&quot;;
+    public static final String RED = &quot;No hay conexión con el servidor. Comprueba tu red e inténtalo de nuevo.&quot;;
+    public static final String SESION = &quot;Tu sesión ha caducado. Vuelve a iniciar sesión.&quot;;
+    public static final String PERMISOS = &quot;No tienes permisos para realizar esta acción.&quot;;
+    public static final String SOLO_VER = &quot;Solo tienes permiso para ver, no puedes cambiar nada&quot;;
+    public static final String CONCURRENCIA = &quot;Otro usuario ha modificado estos datos. Recarga la página e inténtalo de nuevo.&quot;;
+    public static final String VALIDACION = &quot;Los datos no son válidos. Revisa los campos e inténtalo de nuevo.&quot;;
+    public static final String NO_ENCONTRADO = &quot;No se ha encontrado lo que buscas.&quot;;
+    public static final String ARCHIVO_GRANDE = &quot;El archivo es demasiado grande. El tamaño máximo permitido es 10 MB.&quot;;
+    public static final String RELACIONADOS = &quot;No se puede completar porque hay datos relacionados o duplicados.&quot;;
+    public static final String OBLIGATORIO = &quot;Falta un dato obligatorio. Revisa los campos e inténtalo de nuevo.&quot;;
+
+<span class="fc" id="L28">    private static final Pattern EMOJIS = Pattern.compile(</span>
+            &quot;[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{FE0F}\\x{200D}]&quot;);
+
+<span class="fc" id="L31">    private static final Pattern TECNICO = Pattern.compile(</span>
+            &quot;(?i)(failed to fetch|networkerror|load failed|net::err|&quot;
+                    + &quot;typeerror|referenceerror|syntaxerror|unexpected token|&quot;
+                    + &quot;json\\.parse|is not (a function|defined|iterable)|&quot;
+                    + &quot;cannot read propert|sql(state|exception|syntax)|hibernate|jdbc|&quot;
+                    + &quot;org\\.springframework|org\\.hibernate|java\\.(lang|sql|io|util)|&quot;
+                    + &quot;nested exception|could not (execute|extract|open|obtain|serialize)|&quot;
+                    + &quot;no enum constant|optimistic.?lock|objectoptimisticlocking|&quot;
+                    + &quot;data integrity|constraint(violation)?|duplicate entry|whitelabel|&quot;
+                    + &quot;http/1\\.[01]|content-type:|stack trace|unauthorized:\\s*token|&quot;
+                    + &quot;nullpointer|classcastexception|transaction.*rolled back|deadlock|&quot;
+                    + &quot;lock wait timeout|unknown column|doesn't exist|data truncated|&quot;
+                    + &quot;caused by:|exception in thread|\\bat\\s+[a-z0-9_.$]+\\(|&quot;
+                    + &quot;row was updated or deleted|was concurrently updated|&quot;
+                    + &quot;\\bundefined\\b|\\[object object\\]|revisa la consola|&quot;
+                    + &quot;el body debe ser un json)&quot;);
+
+    private MensajesUsuario() {
+    }
+
+    public static String sanitizar(String texto) {
+<span class="fc" id="L52">        return sanitizar(texto, GENERICO);</span>
+    }
+
+    public static String sanitizar(String texto, String fallback) {
+<span class="pc bpc" id="L56" title="2 of 4 branches missed.">        String reserva = (fallback == null || fallback.isBlank()) ? GENERICO : fallback;</span>
+<span class="pc bpc" id="L57" title="1 of 2 branches missed.">        if (texto == null) {</span>
+<span class="nc" id="L58">            return reserva;</span>
+        }
+<span class="fc" id="L60">        String t = quitarEmojis(texto).trim();</span>
+<span class="pc bpc" id="L61" title="1 of 2 branches missed.">        if (t.isEmpty()) {</span>
+<span class="nc" id="L62">            return reserva;</span>
+        }
+<span class="fc" id="L64">        String lower = t.toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L65" title="1 of 2 branches missed.">        if (esRed(lower)) {</span>
+<span class="nc" id="L66">            return RED;</span>
+        }
+<span class="pc bpc" id="L68" title="1 of 2 branches missed.">        if (esSesion(lower)) {</span>
+<span class="nc" id="L69">            return SESION;</span>
+        }
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">        if (esConcurrencia(lower)) {</span>
+<span class="nc" id="L72">            return CONCURRENCIA;</span>
+        }
+<span class="pc bpc" id="L74" title="1 of 2 branches missed.">        if (esDatoObligatorio(lower)) {</span>
+<span class="nc" id="L75">            return OBLIGATORIO;</span>
+        }
+<span class="pc bpc" id="L77" title="1 of 2 branches missed.">        if (esRelacionados(lower)) {</span>
+<span class="nc" id="L78">            return RELACIONADOS;</span>
+        }
+<span class="pc bpc" id="L80" title="2 of 4 branches missed.">        if (esTecnico(t) || esGenericoIngles(lower)) {</span>
+<span class="nc" id="L81">            return reserva;</span>
+        }
+<span class="fc" id="L83">        return t;</span>
+    }
+
+    public static String de(Throwable error, String accion) {
+<span class="nc bnc" id="L87" title="All 4 branches missed.">        String fallback = accion == null || accion.isBlank()</span>
+<span class="nc" id="L88">                ? GENERICO</span>
+<span class="nc" id="L89">                : &quot;No se ha podido &quot; + accion + &quot;. Inténtalo de nuevo.&quot;;</span>
+<span class="nc bnc" id="L90" title="All 2 branches missed.">        if (error == null) {</span>
+<span class="nc" id="L91">            return fallback;</span>
+        }
+<span class="nc" id="L93">        return sanitizar(error.getMessage(), fallback);</span>
+    }
+
+    public static String permisoDenegado() {
+<span class="nc" id="L97">        Authentication auth = SecurityContextHolder.getContext().getAuthentication();</span>
+<span class="nc bnc" id="L98" title="All 4 branches missed.">        if (auth != null &amp;&amp; auth.getAuthorities() != null) {</span>
+<span class="nc" id="L99">            boolean consulta = auth.getAuthorities().stream()</span>
+<span class="nc bnc" id="L100" title="All 4 branches missed.">                    .anyMatch(autoridad -&gt; autoridad != null &amp;&amp; &quot;ROLE_CONSULTA&quot;.equals(autoridad.getAuthority()));</span>
+<span class="nc bnc" id="L101" title="All 2 branches missed.">            if (consulta) {</span>
+<span class="nc" id="L102">                return SOLO_VER;</span>
+            }
+        }
+<span class="nc" id="L105">        return PERMISOS;</span>
+    }
+
+    public static String porHttp(int status) {
+<span class="nc bnc" id="L109" title="All 2 branches missed.">        if (status == 401) {</span>
+<span class="nc" id="L110">            return SESION;</span>
+        }
+<span class="nc bnc" id="L112" title="All 2 branches missed.">        if (status == 403) {</span>
+<span class="nc" id="L113">            return PERMISOS;</span>
+        }
+<span class="nc bnc" id="L115" title="All 2 branches missed.">        if (status == 404) {</span>
+<span class="nc" id="L116">            return NO_ENCONTRADO;</span>
+        }
+<span class="nc bnc" id="L118" title="All 2 branches missed.">        if (status == 409) {</span>
+<span class="nc" id="L119">            return CONCURRENCIA;</span>
+        }
+<span class="nc bnc" id="L121" title="All 2 branches missed.">        if (status == 413) {</span>
+<span class="nc" id="L122">            return ARCHIVO_GRANDE;</span>
+        }
+<span class="nc bnc" id="L124" title="All 4 branches missed.">        if (status == 400 || status == 422) {</span>
+<span class="nc" id="L125">            return VALIDACION;</span>
+        }
+<span class="nc" id="L127">        return GENERICO;</span>
+    }
+
+    public static boolean esTecnico(String texto) {
+<span class="pc bpc" id="L131" title="2 of 4 branches missed.">        if (texto == null || texto.isBlank()) {</span>
+<span class="nc" id="L132">            return true;</span>
+        }
+<span class="pc bpc" id="L134" title="2 of 4 branches missed.">        return TECNICO.matcher(texto).find() || texto.contains(&quot;\n\tat &quot;);</span>
+    }
+
+    static String quitarEmojis(String texto) {
+<span class="pc bpc" id="L138" title="1 of 2 branches missed.">        if (texto == null) {</span>
+<span class="nc" id="L139">            return &quot;&quot;;</span>
+        }
+<span class="fc" id="L141">        return EMOJIS.matcher(texto).replaceAll(&quot;&quot;).replaceAll(&quot;\\s{2,}&quot;, &quot; &quot;).trim();</span>
+    }
+
+    private static boolean esRed(String lower) {
+<span class="pc bpc" id="L145" title="1 of 2 branches missed.">        return lower.contains(&quot;failed to fetch&quot;)</span>
+<span class="pc bpc" id="L146" title="1 of 2 branches missed.">                || lower.contains(&quot;networkerror&quot;)</span>
+<span class="pc bpc" id="L147" title="1 of 2 branches missed.">                || lower.contains(&quot;load failed&quot;)</span>
+<span class="pc bpc" id="L148" title="1 of 2 branches missed.">                || lower.contains(&quot;net::err&quot;);</span>
+    }
+
+    private static boolean esSesion(String lower) {
+<span class="pc bpc" id="L152" title="1 of 2 branches missed.">        return lower.contains(&quot;unauthorized&quot;)</span>
+<span class="pc bpc" id="L153" title="1 of 2 branches missed.">                || lower.contains(&quot;token expirado&quot;)</span>
+<span class="pc bpc" id="L154" title="1 of 2 branches missed.">                || lower.contains(&quot;token inválido&quot;)</span>
+<span class="pc bpc" id="L155" title="1 of 2 branches missed.">                || lower.contains(&quot;token invalido&quot;)</span>
+<span class="pc bpc" id="L156" title="1 of 2 branches missed.">                || lower.contains(&quot;jwt&quot;);</span>
+    }
+
+    private static boolean esConcurrencia(String lower) {
+<span class="pc bpc" id="L160" title="1 of 2 branches missed.">        return lower.contains(&quot;optimistic&quot;)</span>
+<span class="pc bpc" id="L161" title="1 of 2 branches missed.">                || lower.contains(&quot;concurrencia&quot;)</span>
+<span class="pc bpc" id="L162" title="1 of 2 branches missed.">                || lower.contains(&quot;row was updated&quot;)</span>
+<span class="pc bpc" id="L163" title="1 of 2 branches missed.">                || lower.contains(&quot;was concurrently updated&quot;);</span>
+    }
+
+    private static boolean esDatoObligatorio(String lower) {
+<span class="pc bpc" id="L167" title="1 of 2 branches missed.">        return lower.contains(&quot;cannot be null&quot;)</span>
+<span class="pc bpc" id="L168" title="1 of 2 branches missed.">                || lower.contains(&quot;can't be null&quot;)</span>
+<span class="pc bpc" id="L169" title="1 of 2 branches missed.">                || lower.contains(&quot;does not have a default value&quot;)</span>
+<span class="pc bpc" id="L170" title="1 of 2 branches missed.">                || lower.contains(&quot;doesn't have a default value&quot;)</span>
+<span class="pc bpc" id="L171" title="1 of 2 branches missed.">                || lower.contains(&quot;not-null property&quot;);</span>
+    }
+
+    private static boolean esRelacionados(String lower) {
+<span class="pc bpc" id="L175" title="1 of 2 branches missed.">        return lower.contains(&quot;constraint&quot;)</span>
+<span class="pc bpc" id="L176" title="1 of 2 branches missed.">                || lower.contains(&quot;duplicate entry&quot;)</span>
+<span class="pc bpc" id="L177" title="1 of 2 branches missed.">                || lower.contains(&quot;foreign key&quot;)</span>
+<span class="pc bpc" id="L178" title="1 of 2 branches missed.">                || lower.contains(&quot;integridad&quot;);</span>
+    }
+
+    private static boolean esGenericoIngles(String lower) {
+<span class="pc bpc" id="L182" title="1 of 2 branches missed.">        return lower.equals(&quot;forbidden&quot;)</span>
+<span class="pc bpc" id="L183" title="1 of 2 branches missed.">                || lower.equals(&quot;access denied&quot;)</span>
+<span class="pc bpc" id="L184" title="1 of 2 branches missed.">                || lower.equals(&quot;unauthorized&quot;)</span>
+<span class="pc bpc" id="L185" title="1 of 2 branches missed.">                || lower.equals(&quot;bad request&quot;)</span>
+<span class="pc bpc" id="L186" title="1 of 2 branches missed.">                || lower.equals(&quot;not found&quot;)</span>
+<span class="pc bpc" id="L187" title="1 of 2 branches missed.">                || lower.equals(&quot;internal server error&quot;)</span>
+<span class="pc bpc" id="L188" title="1 of 2 branches missed.">                || lower.equals(&quot;conflict&quot;)</span>
+<span class="pc bpc" id="L189" title="1 of 2 branches missed.">                || lower.equals(&quot;error&quot;)</span>
+<span class="pc bpc" id="L190" title="1 of 2 branches missed.">                || lower.matches(&quot;^(error|http error)\\s*\\d{0,3}$&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

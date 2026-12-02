@@ -38,9 +38,13 @@ function unirListadoConjunto(normales, repetidos) {
     return listaNormales.concat(listaRepetidos);
 }
 
+function programaEmitidoCerrado(programa) {
+    return (programa?.estado || '').toLowerCase() === 'emitido' && rolUsuarioActual !== 'ROLE_ADMIN';
+}
+
 function campoProgramaEditable(programa, campo) {
     if (!programa || !puedeEditarCamposPrograma()) return false;
-    if ((programa.estado || '').toLowerCase() === 'emitido') return false;
+    if (programaEmitidoCerrado(programa)) return false;
     if (campo === 'duracionObjetivo' && programa.repetido) return false;
     return true;
 }
@@ -128,10 +132,10 @@ async function editarCampoPrograma(programaId, campo, repetido, elemento) {
     if (!elemento || elemento.dataset.editando === '1') return;
     const programa = buscarProgramaListado(programaId, repetido);
     if (!programa || !campoProgramaEditable(programa, campo)) {
-        if (programa && (programa.estado || '').toLowerCase() === 'emitido') {
+        if (programa && programaEmitidoCerrado(programa)) {
             mostrarError('Un programa emitido no se puede editar.');
         } else if (!puedeEditarCamposPrograma()) {
-            mostrarError('No tienes permisos para editar programas.');
+            mostrarError(Utils.avisoPermiso('No tienes permisos para editar programas.'));
         }
         return;
     }
@@ -139,7 +143,7 @@ async function editarCampoPrograma(programaId, campo, repetido, elemento) {
     try {
         await EditLockManager.tryAcquire(tipoCandado, programaId);
     } catch (error) {
-        mostrarError(error.message || 'No se puede editar este programa ahora');
+        mostrarError(Utils.textoVisible('', error.message || 'No se puede editar este programa ahora'));
         return;
     }
     elemento.dataset.editando = '1';
@@ -340,7 +344,7 @@ function mapRevertCampoPrograma(key, raw) {
     return raw ?? null;
 }
 
-async function cargarProgramasPaginados(pagina, ordenPor = 'id', direccionOrden = 'desc') {
+async function cargarProgramasPaginados(pagina, ordenPor = 'fechaEmision', direccionOrden = 'desc') {
     if (cargandoProgramas) {
         return;
     }
@@ -353,7 +357,10 @@ async function cargarProgramasPaginados(pagina, ordenPor = 'id', direccionOrden 
             `/api/programas/pagina?page=${pagina}&size=${tamañoPagina}&sortBy=${ordenPor}&sortDir=${direccionOrden}`
         );
         
-        programas = response.programas;
+        programas = Array.isArray(response.programas) ? response.programas.slice() : [];
+        if (ordenPor === 'fechaEmision') {
+            programas.sort((a, b) => compararListadoPorFechaEmision(a, b, direccionOrden));
+        }
         paginaActual = response.currentPage;
         totalItems = response.totalItems;
         totalPaginas = response.totalPages;
@@ -473,12 +480,14 @@ function mostrarProgramas() {
         
         const estadoColor = estadoColores[programa.estado] || '#6c757d';
         const esEmitido = (programa.estado || '').toLowerCase() === 'emitido';
+        const esAdmin = rolUsuarioActual === 'ROLE_ADMIN';
+        const emitidoBloqueado = esEmitido && !programa.repetido && !esAdmin;
         const repetidoJs = programa.repetido ? 'true' : 'false';
-        const editConcCampos = editConc && !esEmitido;
-        const gestionConcCampos = gestionConc && (!esEmitido || programa.repetido);
+        const editConcCampos = editConc && !emitidoBloqueado;
+        const gestionConcCampos = gestionConc && !emitidoBloqueado;
         
         // Render por slots fijos 1..3 para mantener huecos al borrar
-        const puedeQuitarConc = gestionConc && editConc && (!esEmitido || programa.repetido);
+        const puedeQuitarConc = gestionConc && editConc && !emitidoBloqueado;
         const concursantePorSlot = { 1: null, 2: null, 3: null };
         const sinSlot = [];
         (concursantes || []).forEach(c => {
@@ -500,17 +509,17 @@ function mostrarProgramas() {
             <div class="programa-container" data-programa-id="${programa.id}" data-repetido="${programa.repetido ? 'true' : 'false'}">
                 <div class="programa-header">
                     <div class="programa-info">
+                        <div class="programa-info-item" style="min-width: 80px;">
+                            <div class="programa-info-label">Nº programa</div>
+                            <div class="programa-info-value">
+                                <span ${attrsDobleClicPrograma(programa, 'codigo', 'programa-info-readonly')}>${programa.codigo || programa.id}</span>
+                                ${programa.repetido ? `<span class="badge bg-secondary ms-1">${programa.tipo || 'REPE'}${programa.programaOriginalCodigo ? ' · PGM ' + programa.programaOriginalCodigo : ''}</span>` : ''}
+                            </div>
+                        </div>
                         <div class="programa-info-item">
                             <div class="programa-info-label">Temporada</div>
                             <div class="programa-info-value">
                                 <span ${attrsDobleClicPrograma(programa, 'temporada', 'programa-info-readonly')}>${programa.temporada || '—'}</span>
-                            </div>
-                        </div>
-                        <div class="programa-info-item" style="min-width: 80px;">
-                            <div class="programa-info-label">Código programa</div>
-                            <div class="programa-info-value">
-                                <span ${attrsDobleClicPrograma(programa, 'codigo', 'programa-info-readonly')}>${programa.codigo || programa.id}</span>
-                                ${programa.repetido ? `<span class="badge bg-secondary ms-1">${programa.tipo || 'REPE'}${programa.programaOriginalCodigo ? ' · PGM ' + programa.programaOriginalCodigo : ''}</span>` : ''}
                             </div>
                         </div>
                         <div class="programa-info-item">
@@ -571,7 +580,7 @@ function mostrarProgramas() {
                         <div class="concursantes-table-header">
                             <table id="tabla-programa-${programa.id}-concursantes-header"
                                    class="table table-excel table-striped tabla-header"
-                                   data-resizer-key="programa-concursantes">
+                                   data-resizer-key="programa-concursantes-v4">
                                 <colgroup>
                                     <col class="col-numero">
                                     <col class="col-lugar">
@@ -612,7 +621,7 @@ function mostrarProgramas() {
                     <div class="concursantes-table-body-wrapper">
                         <table id="tabla-programa-${programa.id}-concursantes"
                                class="table table-excel table-striped"
-                               data-resizer-key="programa-concursantes">
+                               data-resizer-key="programa-concursantes-v4">
                             <colgroup>
                                 <col class="col-numero">
                                 <col class="col-lugar">
@@ -635,7 +644,7 @@ function mostrarProgramas() {
                                     if (!concursante) {
                                         return `
                                             <tr class="fila-vacia" ${puedeQuitarConc ? `onclick="mostrarConcursantesDisponibles(${programa.id}, ${slot}, ${repetidoJs})" style="cursor:pointer;" title="Añadir concursante en hueco ${slot}"` : ''}>
-                                                <td class="col-numero">${slot}</td>
+                                                <td class="col-numero"></td>
                                                 <td class="col-lugar"></td>
                                                 <td class="col-nombre"><em style="color: #999;">Hueco disponible</em></td>
                                                 <td class="col-edad"></td>
@@ -656,7 +665,7 @@ function mostrarProgramas() {
                                     }
                                     return `
                                         <tr class="concursante-row" data-concursante-id="${concursante.id}" onclick="irAConcursante(${concursante.id})">
-                                            <td class="col-numero">${slot}</td>
+                                            <td class="col-numero">${concursante.numeroConcursante ?? ''}</td>
                                             <td class="col-lugar">${concursante.lugar || ''}</td>
                                             <td class="col-nombre"><strong>${concursante.nombre || ''}</strong></td>
                                             <td class="col-edad">${concursante.edad || ''}</td>
@@ -733,9 +742,15 @@ function mostrarProgramas() {
                                             </td>
                                             <td class="col-acciones">
                                                 ${puedeQuitarConc
-                                                    ? `<button class="btn btn-sm btn-danger" onclick="quitarConcursanteDePrograma(${concursante.id}, ${programa.id}, event, ${repetidoJs})" title="Quitar del programa">
-                                                           <i class="fas fa-times"></i>
-                                                       </button>`
+                                                    ? `<div class="acciones-concursante">
+                                                           <div class="acciones-orden">
+                                                               <button type="button" class="btn btn-sm btn-outline-secondary" ${slot === 1 ? 'disabled' : ''} title="Subir posición" onclick="moverConcursanteEnPrograma(${concursante.id}, ${programa.id}, 'up', event, ${repetidoJs})"><i class="fas fa-arrow-up"></i></button>
+                                                               <button type="button" class="btn btn-sm btn-outline-secondary" ${slot === 3 ? 'disabled' : ''} title="Bajar posición" onclick="moverConcursanteEnPrograma(${concursante.id}, ${programa.id}, 'down', event, ${repetidoJs})"><i class="fas fa-arrow-down"></i></button>
+                                                           </div>
+                                                           <button type="button" class="btn btn-sm btn-danger" onclick="quitarConcursanteDePrograma(${concursante.id}, ${programa.id}, event, ${repetidoJs})" title="Quitar del programa">
+                                                               <i class="fas fa-times"></i>
+                                                           </button>
+                                                       </div>`
                                                     : ''}
                                             </td>
                                         </tr>
@@ -764,14 +779,14 @@ function mostrarProgramas() {
                 entityType: 'PROGRAMA',
                 entityId: p.id,
                 version: p.version || 0,
-                label: `Programa T${p.temporada} #${p.codigo || p.id}`
+                label: `Programa #${p.codigo || p.id} T${p.temporada}`
             })));
     }
 }
 
 function rechazarSiProgramaEmitido(programaId, repetido) {
     const programa = buscarProgramaListado(programaId, repetido);
-    if (programa && (programa.estado || '').toLowerCase() === 'emitido') {
+    if (programa && programaEmitidoCerrado(programa)) {
         mostrarError('Un programa emitido no se puede editar.');
         return true;
     }
@@ -1658,18 +1673,33 @@ function fechaIsoListado(fecha) {
     return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : '';
 }
 
-// En Repetidos la fecha manda: un id bajo de octubre o noviembre no puede quedar detrás de agosto.
-function compararListadoPorFechaEmisionDesc(a, b) {
+// Listado / filtros / conjunto / repetidos: sin fecha (null/undefined) primero.
+function compararListadoPorFechaEmision(a, b, direccion = 'desc') {
     const fechaA = fechaIsoListado(a && a.fechaEmision);
     const fechaB = fechaIsoListado(b && b.fechaEmision);
     if (fechaA !== fechaB) {
-        if (!fechaA) return 1;
-        if (!fechaB) return -1;
-        return fechaA < fechaB ? 1 : -1;
+        if (!fechaA) return -1;
+        if (!fechaB) return 1;
+        const asc = fechaA < fechaB ? -1 : 1;
+        return String(direccion).toLowerCase() === 'asc' ? asc : -asc;
     }
     const idA = Number(a && a.id);
     const idB = Number(b && b.id);
     return (Number.isFinite(idB) ? idB : 0) - (Number.isFinite(idA) ? idA : 0);
+}
+
+function compararListadoPorFechaEmisionDesc(a, b) {
+    return compararListadoPorFechaEmision(a, b, 'desc');
+}
+
+// Orden natural por código (1, 2, 10…463), no por id.
+function compararListadoPorCodigoNumerico(a, b) {
+    const numA = numeroOrdenPrograma(a);
+    const numB = numeroOrdenPrograma(b);
+    if (numA !== numB) return numA - numB;
+    const idA = Number(a && a.id);
+    const idB = Number(b && b.id);
+    return (Number.isFinite(idA) ? idA : 0) - (Number.isFinite(idB) ? idB : 0);
 }
 
 async function cargarProgramasFiltrados() {
@@ -1694,9 +1724,8 @@ async function cargarProgramasFiltrados() {
         }
 
         mostrarEstadoCargaProgramas('Aplicando filtros...', 30);
-        const porFecha = listado === 'conjunto' || vistaRepetidos;
         programasFiltrados = aplicarFiltros(todosLosProgramas)
-            .sort(porFecha ? compararListadoPorFechaEmisionDesc : (a, b) => b.id - a.id);
+            .sort(compararListadoPorFechaEmisionDesc);
         const paginas = Math.ceil(programasFiltrados.length / tamañoPagina) || 0;
         if (paginaActual >= paginas) {
             paginaActual = Math.max(0, paginas - 1);
@@ -1884,8 +1913,6 @@ function limpiarFiltrosProgramas() {
 
 function abrirModalPrograma(opciones) {
     const el = document.getElementById('modal-programa');
-    const previo = bootstrap.Modal.getInstance(el);
-    if (previo) previo.dispose();
     bootstrap.Modal.getOrCreateInstance(el, opciones || {}).show();
 }
 
@@ -1947,6 +1974,26 @@ async function sugerirCodigoPrograma() {
     }
 }
 
+function insertarProgramaGuardado(programa) {
+    if (!programa || programa.id == null) return;
+    const fila = { ...programa, repetido: !!programa.repetido };
+    if (typeof aplicarFiltros === 'function' && aplicarFiltros([fila]).length === 0) return;
+    const lista = aplicandoFiltros ? programasFiltrados : programas;
+    if (!Array.isArray(lista)) return;
+    const idx = lista.findIndex(p => String(p.id) === String(fila.id) && !!p.repetido === !!fila.repetido);
+    if (idx !== -1) {
+        lista[idx] = { ...lista[idx], ...fila };
+    } else {
+        lista.unshift(fila);
+        if (!aplicandoFiltros && lista.length > tamañoPagina) lista.pop();
+        totalItems = (totalItems || 0) + 1;
+        totalPaginas = Math.max(1, Math.ceil(totalItems / tamañoPagina));
+    }
+    const clave = claveConcursantesPrograma(fila);
+    if (!concursantesPorPrograma[clave]) concursantesPorPrograma[clave] = [];
+    pintarVistaProgramasLocal();
+}
+
 async function guardarPrograma() {
     const programaId = document.getElementById('programa-id').value;
     const repetido = document.getElementById('programa-repetido')?.value === 'true';
@@ -1964,18 +2011,20 @@ async function guardarPrograma() {
     }
     
     try {
+        let creado = null;
+        let idCreado = null;
         if (!programaId) {
             const programaData = {
                 temporada: parseInt(temporada),
                 fechaEmision,
                 codigo: codigo || null
             };
-            const creado = await apiManager.postUndoable('/api/programas', programaData, {
+            creado = await apiManager.postUndoable('/api/programas', programaData, {
                 label: 'Crear programa',
                 idExtractor: (r) => r?.id || r?.datos?.id,
                 deleteEndpointBuilder: (id) => `/api/programas/${id}`
             });
-            const idCreado = creado && (creado.id || creado.datos?.id);
+            idCreado = creado && (creado.id || creado.datos?.id);
             if (idCreado) {
                 if (creditos.trim()) {
                     await apiManager.patch(`/api/programas/${idCreado}/campo`, { creditosEspeciales: creditos });
@@ -2005,7 +2054,14 @@ async function guardarPrograma() {
         }
         
         bootstrap.Modal.getInstance(document.getElementById('modal-programa')).hide();
-        if (!programaId) await refrescarVistaProgramas();
+        if (!programaId && idCreado) {
+            try {
+                const fresco = await apiManager.get(`/api/programas/${idCreado}`);
+                insertarProgramaGuardado(fresco || creado);
+            } catch (e) {
+                insertarProgramaGuardado(creado);
+            }
+        }
         
     } catch (error) {
         mostrarError(obtenerMensajeErrorProgramas(error, 'guardado del programa'));
@@ -2475,10 +2531,10 @@ async function onCambioEstadoConcursantesDisponibles() {
 async function mostrarConcursantesDisponibles(programaId, posicionPreferida = null, repetido = null) {
     if (repetido != null) destinoRepetido = esFlagRepetido(repetido);
     if (!puedeGestionarConcursantesPrograma()) {
-        mostrarError('No tienes permisos para añadir concursantes a programas.');
+        mostrarError(Utils.avisoPermiso('No tienes permisos para añadir concursantes a programas.'));
         return;
     }
-    if (esProgramaEmitido(programaId, repetido) && !operacionSobreRepetido()) {
+    if (esProgramaEmitido(programaId, repetido) && !operacionSobreRepetido() && rolUsuarioActual !== 'ROLE_ADMIN') {
         mostrarError('No se pueden añadir concursantes a un programa emitido.');
         return;
     }
@@ -2660,13 +2716,13 @@ async function filtrarConcursantesDisponibles() {
 
 async function asignarConcursanteAPrograma(concursanteId) {
     if (!puedeGestionarConcursantesPrograma()) {
-        mostrarError('No tienes permisos para añadir concursantes a programas.');
+        mostrarError(Utils.avisoPermiso('No tienes permisos para añadir concursantes a programas.'));
         return;
     }
     try {
         const programaId = document.getElementById('programa-seleccionado-id').value;
         const sobreRepetido = operacionSobreRepetido();
-        if (esProgramaEmitido(programaId, sobreRepetido) && !sobreRepetido) {
+        if (esProgramaEmitido(programaId, sobreRepetido) && !sobreRepetido && rolUsuarioActual !== 'ROLE_ADMIN') {
             mostrarError('No se pueden añadir concursantes a un programa emitido.');
             return;
         }
@@ -2677,7 +2733,7 @@ async function asignarConcursanteAPrograma(concursanteId) {
             : `/api/concursantes/${concursanteId}/asignar-programa/${programaId}${queryPos}`;
         const endpointQuitar = sobreRepetido
             ? `/api/programas/repetidos/${programaId}/concursantes/${concursanteId}`
-            : `/api/concursantes/${concursanteId}/desasignar-programa`;
+            : `/api/concursantes/${concursanteId}/desasignar-programa?programaId=${encodeURIComponent(programaId)}`;
         await conAnclaUndo([selectorProgramaVisible(programaId)], () => apiManager.postUndoable(endpointAsignar, {}, {
             label: sobreRepetido
                 ? `Asignar concursante ${concursanteId} al repetido ${programaId}`
@@ -2701,15 +2757,53 @@ async function asignarConcursanteAPrograma(concursanteId) {
     }
 }
 
-async function quitarConcursanteDePrograma(concursanteId, programaId, event, repetido = null) {
-    event.stopPropagation();
+async function moverConcursanteEnPrograma(concursanteId, programaId, direccion, event, repetido = null) {
+    if (event) event.stopPropagation();
     if (repetido != null) destinoRepetido = esFlagRepetido(repetido);
     const sobreRepetido = operacionSobreRepetido();
     if (!(puedeGestionarConcursantesPrograma() && puedeEditarCamposConcursante())) {
-        mostrarError('No tienes permisos para quitar concursantes de programas.');
+        mostrarError(Utils.avisoPermiso('Solo Admin o Dirección pueden reordenar concursantes.'));
         return;
     }
-    if (esProgramaEmitido(programaId, repetido) && !sobreRepetido) {
+    if (esProgramaEmitido(programaId, repetido) && !sobreRepetido && rolUsuarioActual !== 'ROLE_ADMIN') {
+        mostrarError('No se pueden reordenar concursantes de un programa emitido.');
+        return;
+    }
+    try {
+        const endpoint = sobreRepetido
+            ? `/api/programas/repetidos/${programaId}/concursantes/${concursanteId}/posicion`
+            : `/api/concursantes/${concursanteId}/programa/${programaId}/posicion`;
+        const undoDir = direccion === 'up' ? 'down' : 'up';
+        const doMove = async () => {
+            await apiManager.put(endpoint, { direccion });
+            await refrescarVistaProgramas();
+        };
+        const undoMove = async () => {
+            await apiManager.put(endpoint, { direccion: undoDir });
+            await refrescarVistaProgramas();
+        };
+        await doMove();
+        if (window.UndoManager) {
+            window.UndoManager.record({
+                do: doMove,
+                undo: undoMove,
+                label: `Mover concursante ${concursanteId} en programa ${programaId}`
+            });
+        }
+    } catch (error) {
+        mostrarError(obtenerMensajeErrorProgramas(error, 'reordenado de concursante'));
+    }
+}
+
+async function quitarConcursanteDePrograma(concursanteId, programaId, event, repetido = null) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    if (repetido != null) destinoRepetido = esFlagRepetido(repetido);
+    const sobreRepetido = operacionSobreRepetido();
+    if (!(puedeGestionarConcursantesPrograma() && puedeEditarCamposConcursante())) {
+        mostrarError(Utils.avisoPermiso('No tienes permisos para quitar concursantes de programas.'));
+        return;
+    }
+    if (esProgramaEmitido(programaId, repetido) && !sobreRepetido && rolUsuarioActual !== 'ROLE_ADMIN') {
         mostrarError('No se pueden quitar concursantes de un programa emitido.');
         return;
     }
@@ -2733,35 +2827,48 @@ async function quitarConcursanteDePrograma(concursanteId, programaId, event, rep
                 });
             }
             await refrescarVistaProgramas();
+            const sigueRepetido = (concursantesPorPrograma[claveConcursantesPrograma({ id: programaId, repetido: true })] || [])
+                .some(c => String(c.id) === String(concursanteId));
+            if (sigueRepetido) {
+                mostrarError('El concursante sigue en el repetido tras desasignar. Recarga e inténtalo de nuevo.');
+                return;
+            }
             mostrarMensaje('Concursante quitado del repetido correctamente', 'success');
             return;
         }
 
-        // Capturar programa y posición actuales para poder deshacer reasignando
-        let programaPrevio = null;
-        let posicionPrevia = null;
+        const clavePrograma = claveConcursantesPrograma({ id: programaId, repetido: false });
+        const ordenLocal = (concursantesPorPrograma[clavePrograma] || [])
+            .find(c => String(c.id) === String(concursanteId))?.ordenEscaleta;
+        let posicionPrevia = ordenLocal ?? null;
         try {
             const snap = await apiManager.get(`/api/concursantes/${concursanteId}`);
-            programaPrevio = snap?.numeroPrograma ?? null;
-            posicionPrevia = snap?.ordenEscaleta ?? null;
+            if (posicionPrevia == null) posicionPrevia = snap?.ordenEscaleta ?? null;
         } catch (e) {
-            console.warn('No se pudo capturar el programa previo del concursante:', e);
+            console.warn('No se pudo capturar la posición previa del concursante:', e);
         }
 
-        await apiManager.delete(`/api/concursantes/${concursanteId}/desasignar-programa`);
+        const endpointQuitar = `/api/concursantes/${concursanteId}/desasignar-programa?programaId=${encodeURIComponent(programaId)}`;
+        await apiManager.delete(endpointQuitar);
 
-        if (window.UndoManager && programaPrevio != null) {
+        if (window.UndoManager) {
             const queryPos = (posicionPrevia != null) ? `?posicion=${encodeURIComponent(posicionPrevia)}` : '';
             window.UndoManager.record({
-                do: async () => { await apiManager.delete(`/api/concursantes/${concursanteId}/desasignar-programa`); },
-                undo: async () => { await apiManager.post(`/api/concursantes/${concursanteId}/asignar-programa/${programaPrevio}${queryPos}`, {}); },
-                label: `Quitar concursante ${concursanteId} del programa ${programaPrevio}`,
-                scrollSelectors: [selectorProgramaVisible(programaPrevio)]
+                do: async () => { await apiManager.delete(endpointQuitar); },
+                undo: async () => { await apiManager.post(`/api/concursantes/${concursanteId}/asignar-programa/${programaId}${queryPos}`, {}); },
+                label: `Quitar concursante ${concursanteId} del programa ${programaId}`,
+                scrollSelectors: [selectorProgramaVisible(programaId)]
             });
         }
         
-        // Recargar programas
         await refrescarVistaProgramas();
+
+        const sigueAsignado = (concursantesPorPrograma[clavePrograma] || [])
+            .some(c => String(c.id) === String(concursanteId));
+        if (sigueAsignado) {
+            mostrarError('El concursante sigue asignado tras desasignar. Recarga e inténtalo de nuevo.');
+            return;
+        }
         
         mostrarMensaje('Concursante quitado del programa correctamente', 'success');
     } catch (error) {
@@ -3842,7 +3949,7 @@ function pintarSeleccionConcursantesRepetido() {
 async function guardarRepetido() {
     if (guardandoRepetido) return;
     if (!puedeCrearPrograma()) {
-        mostrarError('No tienes permisos para crear un programa repetido.');
+        mostrarError(Utils.avisoPermiso('No tienes permisos para crear un programa repetido.'));
         return;
     }
     const temporada = parseInt(document.getElementById('repe-temporada')?.value, 10);

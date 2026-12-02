@@ -102,6 +102,67 @@ const PreguntasManager = {
         return !!(f.estado || f.autoria || f.nivel || f.tematica || f.subtema || f.texto);
     },
 
+    preguntaVisibleConFiltros(pregunta) {
+        const f = this.leerFiltrosDesdeDom();
+        if (!this.tieneFiltrosActivos(f)) return true;
+        const estado = pregunta?.estado == null ? '' : String(pregunta.estado);
+        if (f.estado && !f.estado.split(',').includes(estado)) return false;
+        if (f.nivel && String(pregunta?.nivel || '') !== f.nivel) return false;
+        if (f.tematica && !(pregunta?.tematica || '').toLowerCase().includes(f.tematica.toLowerCase())) return false;
+        if (f.subtema && !(pregunta?.subtema || '').toLowerCase().includes(f.subtema.toLowerCase())) return false;
+        if (f.autoria) {
+            const autor = (pregunta?.autor || pregunta?.creacionUsuarioNombre || '').toLowerCase();
+            if (!autor.includes(f.autoria.toLowerCase())) return false;
+        }
+        if (f.texto) {
+            const texto = f.texto.toLowerCase();
+            const enPregunta = (pregunta?.pregunta || '').toLowerCase().includes(texto);
+            const enRespuesta = (pregunta?.respuesta || '').toLowerCase().includes(texto);
+            if (!enPregunta && !enRespuesta) return false;
+        }
+        return true;
+    },
+
+    pintarPreguntaGuardada(pregunta, esNueva) {
+        if (!pregunta || pregunta.id == null) return;
+        const id = Number(pregunta.id);
+        const fila = { ...pregunta, id };
+        const idx = this.preguntas.findIndex(p => Number(p.id) === id);
+        if (!this.preguntaVisibleConFiltros(fila)) {
+            if (idx !== -1) {
+                this.preguntas.splice(idx, 1);
+                if (this.totalPreguntas > 0) this.totalPreguntas--;
+                this.totalPaginas = Math.max(1, Math.ceil(this.totalPreguntas / this.tamanioPagina));
+            }
+            this.mostrarPreguntas();
+            this.actualizarPaginacion();
+            return;
+        }
+        if (idx !== -1) {
+            this.preguntas[idx] = { ...this.preguntas[idx], ...fila };
+        } else if (esNueva) {
+            this.preguntas.unshift(fila);
+            if (this.preguntas.length > this.tamanioPagina) this.preguntas.pop();
+            this.totalPreguntas = (this.totalPreguntas || 0) + 1;
+            this.totalPaginas = Math.max(1, Math.ceil(this.totalPreguntas / this.tamanioPagina));
+        } else {
+            return;
+        }
+        this.mostrarPreguntas();
+        this.actualizarPaginacion();
+    },
+
+    quitarPreguntaDeListado(id) {
+        const antes = this.preguntas.length;
+        this.preguntas = this.preguntas.filter(p => Number(p.id) !== Number(id));
+        if (this.preguntas.length < antes && this.totalPreguntas > 0) {
+            this.totalPreguntas--;
+            this.totalPaginas = Math.max(1, Math.ceil(this.totalPreguntas / this.tamanioPagina));
+        }
+        this.mostrarPreguntas();
+        this.actualizarPaginacion();
+    },
+
     construirParamsFiltrar(filtros, page = this.paginaActual) {
         const params = new URLSearchParams({
             page: String(page),
@@ -441,20 +502,20 @@ const PreguntasManager = {
             tr.setAttribute('data-id', pregunta.id);
             tr.setAttribute('oncontextmenu', `showContextMenu(event, ${pregunta.id}, 'pregunta')`);
             tr.innerHTML = `
-                <td>${pregunta.id ?? ''}</td>
-                <td style="background-color: #f8f9fa; font-style: italic;">${pregunta.autor ?? pregunta.creacionUsuarioNombre ?? ''}</td>
-                <td ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'nivel', this)"><span class="${this.getNivelColor(pregunta.nivel)}">${Utils.formatearNivel(pregunta.nivel)}</span></td>
-                <td ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'tematica', this)">${pregunta.tematica ?? ''}</td>
-                <td ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'subtema', this)">${(pregunta.subtema ?? '').split(',').map(s => s.trim()).filter(Boolean).join(', ')}</td>
-                <td ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'pregunta', this)" style="white-space:pre-line; word-break:break-word; max-width:300px;">${Utils.resaltarCoincidencias(pregunta.pregunta ?? '', terminoBusqueda)}</td>
-                <td ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'respuesta', this)">${Utils.resaltarCoincidencias(pregunta.respuesta ?? '', terminoBusqueda)}</td>
-                <td ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'datosExtra', this)">${pregunta.datosExtra ?? ''}</td>
-                <td ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'fuentes', this)">${this.linkify(pregunta.fuentes ?? '')}</td>
-                <td>${pregunta.verificacion ?? ''}</td>
-                <td ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'notasVerificacion', this)">${pregunta.notasVerificacion ?? ''}</td>
-                <td ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'notasDireccion', this)">${pregunta.notasDireccion ?? ''}</td>
-                <td ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'estado', this)"><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado ?? ''}</span></td>
-                <td>
+                <td data-column="id">${pregunta.id ?? ''}</td>
+                <td data-column="creacionUsuario" style="background-color: #f8f9fa; font-style: italic;">${pregunta.autor ?? pregunta.creacionUsuarioNombre ?? ''}</td>
+                <td data-column="nivel" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'nivel', this)"><span class="${this.getNivelColor(pregunta.nivel)}">${Utils.formatearNivel(pregunta.nivel)}</span></td>
+                <td data-column="tematica" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'tematica', this)">${pregunta.tematica ?? ''}</td>
+                <td data-column="subtema" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'subtema', this)">${(pregunta.subtema ?? '').split(',').map(s => s.trim()).filter(Boolean).join(', ')}</td>
+                <td data-column="pregunta" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'pregunta', this)" style="white-space:pre-line; word-break:break-word; max-width:300px;">${Utils.resaltarCoincidencias(pregunta.pregunta ?? '', terminoBusqueda)}</td>
+                <td data-column="respuesta" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'respuesta', this)">${Utils.resaltarCoincidencias(pregunta.respuesta ?? '', terminoBusqueda)}</td>
+                <td data-column="datosExtra" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'datosExtra', this)">${pregunta.datosExtra ?? ''}</td>
+                <td data-column="fuentes" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'fuentes', this)">${this.linkify(pregunta.fuentes ?? '')}</td>
+                <td data-column="verificacionUsuario">${pregunta.verificacion ?? ''}</td>
+                <td data-column="notasVerificacion" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'notasVerificacion', this)">${pregunta.notasVerificacion ?? ''}</td>
+                <td data-column="notasDireccion" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'notasDireccion', this)">${pregunta.notasDireccion ?? ''}</td>
+                <td data-column="estado" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'estado', this)"><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado ?? ''}</span></td>
+                <td data-column="acciones">
                     <button class="btn btn-sm btn-primary me-1" onclick="PreguntasManager.editarPregunta(${pregunta.id})" title="Editar pregunta">
                         <i class="fas fa-edit"></i>
                     </button>
@@ -473,6 +534,8 @@ const PreguntasManager = {
         setTimeout(() => {
             window.scrollTo({ top: this.lastScrollY || scrollPosition || 0, behavior: 'auto' });
         }, 0);
+
+        aplicarColumnasPreguntas();
 
         if (typeof SyncMonitor !== 'undefined') {
             SyncMonitor.resetFromVisible(this.preguntas.map(p => ({
@@ -584,7 +647,8 @@ const PreguntasManager = {
         const texto = document.getElementById('filtro-texto')?.value.toLowerCase() || '';
         
         const preguntasFiltradas = this.preguntas.filter(p => {
-            const coincideEstado = !estado || p.estado === estado;
+            const estados = estado ? estado.split(',') : [];
+            const coincideEstado = !estado || estados.includes(p.estado);
             const coincideNivel = !nivel || p.nivel === nivel;
             const coincideTematica = !tematica || (p.tematica && p.tematica.toLowerCase().includes(tematica));
             const coincideSubtema = !subtema || (p.subtema && p.subtema.toLowerCase().includes(subtema));
@@ -792,17 +856,14 @@ const PreguntasManager = {
             }
             
             let response;
+            let guardada = null;
             if (esEdicion) {
                 console.log('📤 [GUARDAR] Enviando PUT a /api/preguntas/' + editId);
-                const preguntaActualizada = await apiManager.putUndoable(
+                guardada = await apiManager.putUndoable(
                     `/api/preguntas/${editId}`,
                     preguntaData,
                     { label: `Editar pregunta ${editId}` }
                 );
-                const preguntaIndex = this.preguntas.findIndex(p => p.id === parseInt(editId));
-                if (preguntaIndex !== -1 && preguntaActualizada) {
-                    this.preguntas[preguntaIndex] = preguntaActualizada;
-                }
                 response = { ok: true, status: 200, statusText: 'OK' };
             } else {
                 // Crear nueva pregunta
@@ -825,6 +886,7 @@ const PreguntasManager = {
                 // Registrar undo/redo para creación
                 try {
                     const creada = await response.json();
+                    guardada = creada;
                     const createdId = creada?.id;
                     if (window.UndoManager && createdId) {
                         // Id mutable: al rehacer se crea una pregunta con id nuevo
@@ -836,7 +898,7 @@ const PreguntasManager = {
                                 headers: authManager.getAuthHeaders()
                             });
                             if (!del.ok) throw new Error('No se pudo deshacer la creación');
-                            await this.recargarConFiltros();
+                            this.quitarPreguntaDeListado(estadoUndo.id);
                         };
                         const redoAction = async () => {
                             const r = await fetch('/api/preguntas', {
@@ -848,13 +910,16 @@ const PreguntasManager = {
                                 body: JSON.stringify(preguntaData)
                             });
                             if (!r.ok) throw new Error('No se pudo rehacer la creación');
-                            try {
-                                const recreada = await r.json();
-                                if (recreada?.id) estadoUndo.id = recreada.id;
-                            } catch {}
-                            await this.recargarConFiltros();
+                            const recreada = await r.json();
+                            if (recreada?.id) estadoUndo.id = recreada.id;
+                            this.pintarPreguntaGuardada(recreada, true);
                         };
-                        window.UndoManager.record({ do: redoAction, undo: undoAction, label: `Crear pregunta ${createdId}` });
+                        window.UndoManager.record({
+                            do: redoAction,
+                            undo: undoAction,
+                            label: `Crear pregunta ${createdId}`,
+                            skipPageRefresh: true
+                        });
                     }
                 } catch (e) {
                     console.warn('⚠️ [UNDO] No se pudo registrar undo para creación:', e);
@@ -862,9 +927,8 @@ const PreguntasManager = {
             }
             
             console.log('📥 [GUARDAR] Respuesta del servidor:', response.status, response.statusText);
-            
-            // Recargar las preguntas manteniendo filtros activos
-            await this.recargarConFiltros();
+
+            this.pintarPreguntaGuardada(guardada, !esEdicion);
             PreguntasManager.ocultarModalPregunta();
             
             Utils.mostrarToastExito(esEdicion ? 'Pregunta editada exitosamente' : 'Pregunta creada exitosamente');
@@ -960,7 +1024,7 @@ const PreguntasManager = {
                 break;
                 
             case 'para_verificar':
-                estados.push('verificada', 'revisar');
+                estados.push('verificada', 'revisar', 'para_aprobar');
                 break;
                 
             case 'revisar':
@@ -968,7 +1032,7 @@ const PreguntasManager = {
                 break;
                 
             case 'verificada':
-                estados.push('corregir', 'rechazada', 'aprobada');
+                estados.push('para_verificar', 'corregir', 'rechazada', 'aprobada');
                 break;
                 
             case 'corregir':
@@ -1004,21 +1068,18 @@ const PreguntasManager = {
             const puedeTransicionar = (from, to, rol) => {
                 switch (rol) {
                     case 'ROLE_GUION':
-                        switch (from) {
-                            case 'borrador': return to === 'para_verificar';
-                            case 'para_verificar': return to === 'verificada' || to === 'revisar';
-                            case 'revisar': return to === 'para_verificar' || to === 'para_aprobar' || to === 'rechazada';
-                            case 'corregir': return to === 'para_aprobar' || to === 'para_verificar';
-                            default: return false;
-                        }
                     case 'ROLE_VERIFICACION':
                         switch (from) {
-                            case 'para_verificar': return to === 'verificada' || to === 'revisar';
+                            case 'borrador': return to === 'para_verificar';
+                            case 'para_verificar': return to === 'verificada' || to === 'revisar' || to === 'para_aprobar';
+                            case 'revisar': return to === 'para_verificar' || to === 'para_aprobar' || to === 'rechazada';
+                            case 'corregir': return to === 'para_aprobar' || to === 'para_verificar';
+                            case 'verificada': return to === 'para_verificar';
                             default: return false;
                         }
                     case 'ROLE_DIRECCION':
                         switch (from) {
-                            case 'para_verificar': return to === 'verificada';
+                            case 'para_verificar': return to === 'verificada' || to === 'para_aprobar';
                             case 'verificada': return to === 'corregir' || to === 'rechazada' || to === 'aprobada';
                             case 'para_aprobar': return to === 'aprobada' || to === 'corregir' || to === 'rechazada' || to === 'para_verificar';
                             case 'aprobada': return to === 'usada';
@@ -1266,30 +1327,20 @@ const PreguntasManager = {
                     if (preguntaIndex !== -1) {
                         this.preguntas[preguntaIndex].estado = estadoActual;
                     }
-                    
-                    // Registrar acción de deshacer/rehacer
                     if (window.UndoManager) {
                         const hacer = async () => {
                             const r = await fetch(`/api/preguntas/${id}/estado?nuevoEstado=${nuevoValor}`, { method: 'PUT', headers: authManager.getAuthHeaders() });
-                            if (r.ok) {
-                                await this.recargarConFiltros();
-                            } else {
-                                throw new Error('No se pudo rehacer el cambio de estado');
-                            }
+                            if (!r.ok) throw new Error('No se pudo rehacer el cambio de estado');
+                            this.pintarPreguntaGuardada(await r.json(), false);
                         };
                         const deshacer = async () => {
                             const r = await fetch(`/api/preguntas/${id}/estado?nuevoEstado=${estadoAnterior}`, { method: 'PUT', headers: authManager.getAuthHeaders() });
-                            if (r.ok) {
-                                await this.recargarConFiltros();
-                            } else {
-                                throw new Error(await Utils.mensajeDesdeResponse(r, 'deshacer el cambio de estado'));
-                            }
+                            if (!r.ok) throw new Error(await Utils.mensajeDesdeResponse(r, 'deshacer el cambio de estado'));
+                            this.pintarPreguntaGuardada(await r.json(), false);
                         };
-                        window.UndoManager.record({ do: hacer, undo: deshacer, label: `Estado ${estadoAnterior}→${nuevoValor}` });
+                        window.UndoManager.record({ do: hacer, undo: deshacer, label: `Estado ${estadoAnterior}→${nuevoValor}`, skipPageRefresh: true });
                     }
-                    
-                    // Recargar la tabla manteniendo filtros activos
-                    await this.recargarConFiltros();
+                    this.pintarPreguntaGuardada(preguntaActualizada, false);
                     return;
                 }
             } else {
@@ -1313,7 +1364,7 @@ const PreguntasManager = {
                         body: JSON.stringify({ [campo]: nuevoValor })
                     });
                     if (!r.ok) throw new Error('No se pudo rehacer el cambio');
-                    await this.recargarConFiltros();
+                    this.pintarPreguntaGuardada(await r.json(), false);
                 };
                 const undoAction = async () => {
                     const r = await fetch(`/api/preguntas/${id}`, {
@@ -1322,14 +1373,13 @@ const PreguntasManager = {
                         body: JSON.stringify({ [campo]: valorOriginal })
                     });
                     if (!r.ok) throw new Error('No se pudo deshacer el cambio');
-                    await this.recargarConFiltros();
+                    this.pintarPreguntaGuardada(await r.json(), false);
                 };
-                window.UndoManager.record({ do: doAction, undo: undoAction, label: `Actualizar pregunta ${id} - ${campo}` });
+                window.UndoManager.record({ do: doAction, undo: undoAction, label: `Actualizar pregunta ${id} - ${campo}`, skipPageRefresh: true });
             }
-            
-            console.log('✅ [FRONTEND] Campo actualizado, recargando tabla...');
-            // CAMBIO: Usar recargarConFiltros() en lugar de cargarPreguntas() para mantener filtros
-            await this.recargarConFiltros();
+
+            const actualizada = await response.json();
+            this.pintarPreguntaGuardada(actualizada && actualizada.id != null ? actualizada : { ...update, id }, false);
             
         } catch (e) {
             console.error('❌ [FRONTEND] Error:', e.message);
@@ -1468,7 +1518,7 @@ const PreguntasManager = {
         } catch (error) {
             console.error('❌ [EDITAR] Error:', error);
             Toastify({
-                text: 'Error al cargar pregunta: ' + error.message,
+                text: Utils.textoVisible('Error al cargar pregunta: ', error.message),
                 duration: 3000,
                 close: true,
                 gravity: 'top',
@@ -1484,8 +1534,7 @@ const PreguntasManager = {
             // El backend registra la operación deshacible y restaura la pregunta
             // con su mismo id al deshacer
             await apiManager.deleteUndoable(`/api/preguntas/${id}`, { label: `Eliminar pregunta ${id}` });
-
-            await this.recargarConFiltros();
+            this.quitarPreguntaDeListado(id);
             Utils.mostrarToastExito('Pregunta eliminada');
         } catch (error) {
             Toastify({
@@ -1560,6 +1609,9 @@ const PreguntasManager = {
             
             resultado.apariciones.forEach(pregunta => {
                 const tr = document.createElement('tr');
+                tr.setAttribute('data-id', pregunta.id);
+                tr.style.cursor = 'pointer';
+                tr.title = `Abrir pregunta #${pregunta.id} en pestaña nueva`;
                 tr.innerHTML = `
                     <td>${pregunta.id}</td>
                     <td><span class="${this.getNivelColor(pregunta.nivel)}">${Utils.formatearNivel(pregunta.nivel)}</span></td>
@@ -1567,6 +1619,9 @@ const PreguntasManager = {
                     <td>${this.resaltarTexto(pregunta.respuesta, textoRespuesta)}</td>
                     <td><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado || ''}</span></td>
                 `;
+                tr.addEventListener('click', () => {
+                    Utils.abrirEnNuevaPestana(`preguntas.html?id=${pregunta.id}`);
+                });
                 tbody.appendChild(tr);
             });
             
@@ -1670,6 +1725,9 @@ const PreguntasManager = {
             
             resultado.apariciones.forEach(pregunta => {
                 const tr = document.createElement('tr');
+                tr.setAttribute('data-id', pregunta.id);
+                tr.style.cursor = 'pointer';
+                tr.title = `Abrir pregunta #${pregunta.id} en pestaña nueva`;
                 tr.innerHTML = `
                     <td>${pregunta.id}</td>
                     <td><span class="${this.getNivelColor(pregunta.nivel)}">${Utils.formatearNivel(pregunta.nivel)}</span></td>
@@ -1677,6 +1735,9 @@ const PreguntasManager = {
                     <td>${this.resaltarTexto(pregunta.respuesta, textoRespuesta)}</td>
                     <td><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado || ''}</span></td>
                 `;
+                tr.addEventListener('click', () => {
+                    Utils.abrirEnNuevaPestana(`preguntas.html?id=${pregunta.id}`);
+                });
                 tbody.appendChild(tr);
             });
             
@@ -1691,7 +1752,113 @@ const PreguntasManager = {
 };
 
 // Inicialización cuando el documento está listo
+const COLUMNAS_PREGUNTAS = [
+    { id: 'id', etiqueta: 'ID' },
+    { id: 'creacionUsuario', etiqueta: 'Autoría' },
+    { id: 'nivel', etiqueta: 'Nivel' },
+    { id: 'tematica', etiqueta: 'Temática' },
+    { id: 'subtema', etiqueta: 'Subtemas' },
+    { id: 'pregunta', etiqueta: 'Pregunta' },
+    { id: 'respuesta', etiqueta: 'Respuesta' },
+    { id: 'datosExtra', etiqueta: 'Datos extra' },
+    { id: 'fuentes', etiqueta: 'Fuentes' },
+    { id: 'verificacionUsuario', etiqueta: 'Verificación' },
+    { id: 'notasVerificacion', etiqueta: 'Notas de verificación' },
+    { id: 'notasDireccion', etiqueta: 'Notas de dirección' },
+    { id: 'estado', etiqueta: 'Estado' }
+];
+
+let columnasPreguntasVisibles = null;
+
+function claveColumnasPreguntas() {
+    try {
+        const actual = (typeof authManager !== 'undefined' && authManager && authManager.currentUser)
+            ? authManager.currentUser
+            : JSON.parse(localStorage.getItem('usuario') || 'null');
+        const quien = actual && (actual.id || actual.nombre);
+        return `configuracionColumnasPreguntas_${quien || 'anon'}`;
+    } catch (e) {
+        return 'configuracionColumnasPreguntas_anon';
+    }
+}
+
+function cargarColumnasPreguntas() {
+    columnasPreguntasVisibles = {};
+    COLUMNAS_PREGUNTAS.forEach(columna => {
+        columnasPreguntasVisibles[columna.id] = true;
+    });
+    try {
+        const guardado = JSON.parse(localStorage.getItem(claveColumnasPreguntas()) || 'null');
+        if (!guardado) return;
+        COLUMNAS_PREGUNTAS.forEach(columna => {
+            if (typeof guardado[columna.id] === 'boolean') {
+                columnasPreguntasVisibles[columna.id] = guardado[columna.id];
+            }
+        });
+    } catch (e) {
+        // Si el guardado está roto, se quedan todas visibles.
+    }
+}
+
+function columnaPreguntaVisible(id) {
+    if (id === 'acciones') return true;
+    if (!columnasPreguntasVisibles) cargarColumnasPreguntas();
+    return columnasPreguntasVisibles[id] !== false;
+}
+
+function aplicarColumnasPreguntas() {
+    if (!columnasPreguntasVisibles) cargarColumnasPreguntas();
+    document.querySelectorAll('#tabla-preguntas-header [data-column], #tabla-preguntas-header-floating [data-column], #tabla-preguntas [data-column]').forEach(el => {
+        const id = el.getAttribute('data-column');
+        el.style.display = columnaPreguntaVisible(id) ? '' : 'none';
+    });
+}
+
+function pintarListaColumnasPreguntas() {
+    const lista = document.getElementById('lista-columnas-preguntas');
+    if (!lista) return;
+    if (!columnasPreguntasVisibles) cargarColumnasPreguntas();
+    lista.innerHTML = COLUMNAS_PREGUNTAS.map(columna => `
+        <div class="col-md-6">
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="col-pregunta-${columna.id}" ${columnasPreguntasVisibles[columna.id] ? 'checked' : ''}>
+                <label class="form-check-label" for="col-pregunta-${columna.id}">${columna.etiqueta}</label>
+            </div>
+        </div>
+    `).join('');
+}
+
+window.mostrarColumnasPreguntas = function() {
+    pintarListaColumnasPreguntas();
+    const modal = bootstrap.Modal.getInstance(document.getElementById('modal-columnas-preguntas'))
+        || new bootstrap.Modal(document.getElementById('modal-columnas-preguntas'));
+    modal.show();
+};
+
+window.marcarTodasColumnasPreguntas = function(visibles) {
+    document.querySelectorAll('#lista-columnas-preguntas input[type="checkbox"]').forEach(input => {
+        input.checked = !!visibles;
+    });
+};
+
+window.aplicarColumnasPreguntasDesdeModal = function() {
+    if (!columnasPreguntasVisibles) cargarColumnasPreguntas();
+    COLUMNAS_PREGUNTAS.forEach(columna => {
+        const input = document.getElementById(`col-pregunta-${columna.id}`);
+        if (input) columnasPreguntasVisibles[columna.id] = input.checked;
+    });
+    localStorage.setItem(claveColumnasPreguntas(), JSON.stringify(columnasPreguntasVisibles));
+    aplicarColumnasPreguntas();
+    const modal = bootstrap.Modal.getInstance(document.getElementById('modal-columnas-preguntas'));
+    if (modal) modal.hide();
+    if (typeof Utils !== 'undefined') {
+        Utils.mostrarToastExito('Columnas guardadas');
+    }
+};
+
 document.addEventListener('DOMContentLoaded', async () => {
+    cargarColumnasPreguntas();
+    aplicarColumnasPreguntas();
     const paramsUrl = new URLSearchParams(window.location.search);
     const idDestacadoUrl = paramsUrl.get('id');
 
@@ -1833,12 +2000,15 @@ window.filtrarPreguntas = function() {
 
 // ─── Selector de subtemas con búsqueda y multi-selección ───────────────────
 const SubtemasPicker = {
+    TAMANO_PAGINA: 10,
     _subtemas: [],
     _seleccionados: [],
+    _visibles: 10,
 
     init(subtemas) {
         this._subtemas = subtemas || [];
         this._seleccionados = [];
+        this._visibles = this.TAMANO_PAGINA;
         this._bindEvents();
         this._renderTags();
         this._renderOpciones('');
@@ -1878,6 +2048,13 @@ const SubtemasPicker = {
         input.onfocus = () => this._abrir();
 
         opciones.onmousedown = (e) => {
+            const cargarMas = e.target.closest('[data-cargar-mas-subtemas]');
+            if (cargarMas) {
+                e.preventDefault();
+                e.stopPropagation();
+                this._cargarMas();
+                return;
+            }
             const opcion = e.target.closest('[data-subtema]');
             if (!opcion) return;
             e.preventDefault();
@@ -1915,18 +2092,19 @@ const SubtemasPicker = {
         }
     },
 
-    _renderOpciones(filtro) {
+    _renderOpciones(filtro, resetVisibles = true) {
         const cont = document.getElementById('subtemas-opciones');
         if (!cont) return;
+        if (resetVisibles) this._visibles = this.TAMANO_PAGINA;
         const texto = (filtro || '').trim().toLowerCase();
-        const filtrados = this._subtemas
-            .filter(s => s.toLowerCase().includes(texto))
-            .slice(0, 10);
+        const todos = this._subtemas.filter(s => s.toLowerCase().includes(texto));
+        const filtrados = todos.slice(0, this._visibles);
 
-        if (filtrados.length === 0) {
+        if (todos.length === 0) {
             cont.innerHTML = '<div class="px-3 py-2 text-muted small">Sin resultados</div>';
             return;
         }
+        const scrollAntes = cont.parentElement ? cont.parentElement.scrollTop : 0;
         cont.innerHTML = filtrados.map(s => {
             const sel = this._seleccionados.includes(s);
             return `<div class="subtemas-picker-opcion px-3 py-1 d-flex align-items-center gap-2${sel ? ' selected' : ''}"
@@ -1935,6 +2113,22 @@ const SubtemasPicker = {
                         <span>${s}</span>
                     </div>`;
         }).join('');
+        if (todos.length > this._visibles) {
+            const resto = todos.length - this._visibles;
+            cont.innerHTML += `<button type="button" class="btn btn-link btn-sm w-100 text-decoration-none"
+                data-cargar-mas-subtemas style="border-top:1px solid #eee;">
+                Cargar más (${resto} restantes)
+            </button>`;
+        }
+        if (!resetVisibles && cont.parentElement) {
+            cont.parentElement.scrollTop = scrollAntes;
+        }
+    },
+
+    _cargarMas() {
+        this._visibles += this.TAMANO_PAGINA;
+        const input = document.getElementById('subtemas-busqueda');
+        this._renderOpciones(input ? input.value : '', false);
     },
 
     _renderTags() {
@@ -1978,12 +2172,15 @@ const SubtemasPicker = {
 
 // ─── Selector de temática con búsqueda (selección única) ───────────────────
 const TematicaPicker = {
+    TAMANO_PAGINA: 10,
     _tematicas: [],
     _seleccionada: null,
+    _visibles: 10,
 
     init(tematicas, valorInicial = null) {
         this._tematicas = tematicas || [];
         this._seleccionada = valorInicial || null;
+        this._visibles = this.TAMANO_PAGINA;
         this._bindEvents();
         this._renderTag();
         this._renderOpciones('');
@@ -1997,6 +2194,7 @@ const TematicaPicker = {
     _bindEvents() {
         const input = document.getElementById('tematica-busqueda');
         const dropdown = document.getElementById('tematica-dropdown');
+        const opciones = document.getElementById('tematica-opciones');
         if (!input || !dropdown) return;
 
         input.oninput = () => {
@@ -2008,6 +2206,16 @@ const TematicaPicker = {
             dropdown.style.display = 'block';
         };
 
+        if (opciones) {
+            opciones.onmousedown = (e) => {
+                const cargarMas = e.target.closest('[data-cargar-mas-tematica]');
+                if (!cargarMas) return;
+                e.preventDefault();
+                e.stopPropagation();
+                this._cargarMas();
+            };
+        }
+
         document._tematicaPickerOutsideHandler && document.removeEventListener('mousedown', document._tematicaPickerOutsideHandler);
         document._tematicaPickerOutsideHandler = (e) => {
             if (!input.contains(e.target) && !dropdown.contains(e.target)) {
@@ -2017,18 +2225,19 @@ const TematicaPicker = {
         document.addEventListener('mousedown', document._tematicaPickerOutsideHandler);
     },
 
-    _renderOpciones(filtro) {
+    _renderOpciones(filtro, resetVisibles = true) {
         const cont = document.getElementById('tematica-opciones');
         if (!cont) return;
+        if (resetVisibles) this._visibles = this.TAMANO_PAGINA;
         const texto = (filtro || '').trim().toLowerCase();
-        const filtrados = this._tematicas
-            .filter(t => t.toLowerCase().includes(texto))
-            .slice(0, 10);
+        const todos = this._tematicas.filter(t => t.toLowerCase().includes(texto));
+        const filtrados = todos.slice(0, this._visibles);
 
-        if (filtrados.length === 0) {
+        if (todos.length === 0) {
             cont.innerHTML = '<div class="px-3 py-2 text-muted small">Sin resultados</div>';
             return;
         }
+        const scrollAntes = cont.parentElement ? cont.parentElement.scrollTop : 0;
         cont.innerHTML = filtrados.map(t => {
             const sel = this._seleccionada === t;
             const tEsc = t.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -2038,6 +2247,22 @@ const TematicaPicker = {
                         <span>${t}</span>
                     </div>`;
         }).join('');
+        if (todos.length > this._visibles) {
+            const resto = todos.length - this._visibles;
+            cont.innerHTML += `<button type="button" class="btn btn-link btn-sm w-100 text-decoration-none"
+                data-cargar-mas-tematica style="border-top:1px solid #eee;">
+                Cargar más (${resto} restantes)
+            </button>`;
+        }
+        if (!resetVisibles && cont.parentElement) {
+            cont.parentElement.scrollTop = scrollAntes;
+        }
+    },
+
+    _cargarMas() {
+        this._visibles += this.TAMANO_PAGINA;
+        const input = document.getElementById('tematica-busqueda');
+        this._renderOpciones(input ? input.value : '', false);
     },
 
     _renderTag() {
@@ -2157,33 +2382,16 @@ const TemasManager = {
             tbody.appendChild(tr);
         });
 
-        // Rellenar dropdown de filtros de temática con estética Bootstrap
-        const cont = document.getElementById('filtro-tematica-options');
-        const search = document.getElementById('filtro-tematica-search');
-        const hidden = document.getElementById('filtro-tematica');
-        const toggle = document.getElementById('filtro-tematica-toggle');
-        if (cont && search && hidden && toggle) {
-            const render = (filtro = '') => {
-                cont.innerHTML = '';
-                const items = ['(Todos)', ...this.temas].filter(t => t.toLowerCase().includes(filtro.toLowerCase()));
-                items.forEach(t => {
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'dropdown-item';
-                    btn.textContent = t;
-                    btn.onclick = () => {
-                        const valor = t === '(Todos)' ? '' : t;
-                        hidden.value = valor;
-                        toggle.textContent = valor || 'Todos';
-                        // Cerrar dropdown
-                        document.body.click();
-                        if (typeof filtrarPreguntas === 'function') filtrarPreguntas();
-                    };
-                    cont.appendChild(btn);
-                });
-            };
-            render('');
-            search.oninput = () => render(search.value || '');
+        if (typeof FiltroBuscable !== 'undefined') {
+            FiltroBuscable.init({
+                hiddenId: 'filtro-tematica',
+                toggleId: 'filtro-tematica-toggle',
+                searchId: 'filtro-tematica-search',
+                optionsId: 'filtro-tematica-options',
+                items: this.temas,
+                emptyLabel: 'Todos',
+                onChange: () => { if (typeof filtrarPreguntas === 'function') filtrarPreguntas(); }
+            });
         }
     },
 
@@ -2206,33 +2414,16 @@ const TemasManager = {
             tbody.appendChild(tr);
         });
 
-        // Rellenar dropdown de filtros de subtema con estética Bootstrap
-        const cont = document.getElementById('filtro-subtema-options');
-        const search = document.getElementById('filtro-subtema-search');
-        const hidden = document.getElementById('filtro-subtema');
-        const toggle = document.getElementById('filtro-subtema-toggle');
-        if (cont && search && hidden && toggle) {
-            const render = (filtro = '') => {
-                cont.innerHTML = '';
-                const items = ['(Todos)', ...this.subtemas].filter(s => s.toLowerCase().includes(filtro.toLowerCase()));
-                items.forEach(s => {
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'dropdown-item';
-                    btn.textContent = s;
-                    btn.onclick = () => {
-                        const valor = s === '(Todos)' ? '' : s;
-                        hidden.value = valor;
-                        toggle.textContent = valor || 'Todos';
-                        // Cerrar dropdown
-                        document.body.click();
-                        if (typeof filtrarPreguntas === 'function') filtrarPreguntas();
-                    };
-                    cont.appendChild(btn);
-                });
-            };
-            render('');
-            search.oninput = () => render(search.value || '');
+        if (typeof FiltroBuscable !== 'undefined') {
+            FiltroBuscable.init({
+                hiddenId: 'filtro-subtema',
+                toggleId: 'filtro-subtema-toggle',
+                searchId: 'filtro-subtema-search',
+                optionsId: 'filtro-subtema-options',
+                items: this.subtemas,
+                emptyLabel: 'Todos',
+                onChange: () => { if (typeof filtrarPreguntas === 'function') filtrarPreguntas(); }
+            });
         }
     },
 

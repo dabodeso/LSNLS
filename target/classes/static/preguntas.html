@@ -241,6 +241,9 @@
                 <button class="btn btn-primary" onclick="mostrarFormularioPregunta()">
                     <i class="fas fa-plus"></i> Nueva Pregunta
                 </button>
+                <button class="btn btn-outline-secondary" type="button" onclick="mostrarColumnasPreguntas()">
+                    <i class="fas fa-cog"></i> Editar elementos tabla
+                </button>
             </div>
             <div class="d-flex align-items-center gap-1">
                 <button type="button"
@@ -280,6 +283,7 @@
                             <label class="form-label">Estado:</label>
                             <select id="filtro-estado" class="form-select form-select-sm">
                                 <option value="">Todos</option>
+                                <option value="verificada,para_aprobar,aprobada">PV + PA + aprobada</option>
                                 <option value="borrador">Borrador</option>
                                 <option value="para_verificar">Para verificar</option>
                                 <option value="verificada">Verificada</option>
@@ -324,7 +328,7 @@
                                     Todos
                                 </button>
                                 <div class="dropdown-menu p-2 w-100" style="max-height: 260px; overflow-y:auto;">
-                                    <input type="text" id="filtro-tematica-search" class="form-control form-control-sm mb-2" placeholder="Buscar tema...">
+                                    <input type="text" id="filtro-tematica-search" class="form-control form-control-sm mb-2" placeholder="Escribir para buscar...">
                                     <div id="filtro-tematica-options"></div>
                                 </div>
                             </div>
@@ -336,8 +340,8 @@
                                 <button class="form-select form-select-sm text-start" id="filtro-subtema-toggle" data-bs-toggle="dropdown" aria-expanded="false">
                                     Todos
                                 </button>
-                                <div class="dropdown-menu p-2 w-100" style="max-height: 260px; overflow-y:auto;">
-                                    <input type="text" id="filtro-subtema-search" class="form-control form-control-sm mb-2" placeholder="Buscar subtema...">
+                                <div class="dropdown-menu p-2 w-100" style="max-height: 280px; overflow-y:auto;">
+                                    <input type="text" id="filtro-subtema-search" class="form-control form-control-sm mb-2" placeholder="Escribir para buscar...">
                                     <div id="filtro-subtema-options"></div>
                                 </div>
                             </div>
@@ -378,7 +382,7 @@
                             <th class="sortable-header" data-column="notasVerificacion">Notas Verificación<span class="sort-indicator inactive"></span></th>
                             <th class="sortable-header" data-column="notasDireccion">Notas Dirección<span class="sort-indicator inactive"></span></th>
                             <th class="sortable-header" data-column="estado">Estado<span class="sort-indicator inactive"></span></th>
-                            <th>Acciones</th>
+                            <th data-column="acciones">Acciones</th>
                         </tr>
                     </thead>
                     <tbody id="tabla-preguntas">
@@ -405,6 +409,26 @@
                     <!-- Los botones de paginación se generarán dinámicamente -->
                 </ul>
             </nav>
+        </div>
+
+        <div class="modal fade" id="modal-columnas-preguntas" tabindex="-1">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Configurar columnas de la tabla</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-muted mb-3">Elige qué columnas quieres ver. Se recuerdan en este navegador para tu usuario.</p>
+                        <div class="row" id="lista-columnas-preguntas"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" onclick="marcarTodasColumnasPreguntas(true)">Todas</button>
+                        <button type="button" class="btn btn-outline-secondary" onclick="marcarTodasColumnasPreguntas(false)">Ninguna</button>
+                        <button type="button" class="btn btn-primary" onclick="aplicarColumnasPreguntasDesdeModal()">Aplicar</button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- Modal para crear/editar pregunta -->
@@ -517,9 +541,6 @@
                             <div class="mb-3">
                                 <label class="form-label">Repetir nueva contraseña</label>
                                 <input type="password" class="form-control" id="password-nueva2" required>
-                            </div>
-                            <div id="password-help" class="form-text mb-2">
-                                Mínimo 8 caracteres, 1 mayúscula y 1 carácter especial.
                             </div>
                             <button type="submit" class="btn btn-primary w-100">Cambiar contraseña</button>
                         </form>
@@ -715,13 +736,13 @@
     <!-- Toastify JS -->
     <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
     <!-- Custom JS -->
-    <script src="js/utils.js?v=20261030-resalte"></script>
+    <script src="js/utils.js?v=20261124-filtro-buscable"></script>
     <script src="js/api.js?v=20260821-3"></script>
-    <script src="js/auth.js?v=20260915-verif-consulta"></script>
+    <script src="js/auth.js?v=20261123-guion-verif"></script>
     <script src="js/undo-manager.js?v=20261105-scroll-lugar"></script>
-    <script src="js/editLockManager.js"></script>
+    <script src="js/editLockManager.js?v=20261123-guardar-fuera"></script>
     <script src="js/syncMonitor.js?v=20261113-aviso-389"></script>
-    <script src="js/preguntas.js?v=20261030-resalte"></script>
+    <script src="js/preguntas.js?v=20261124-filtro-buscable"></script>
     <script src="js/table-resizer.js?v=20260914-resize"></script>
     <script>
     // Variables globales para ordenamiento de preguntas
@@ -760,13 +781,8 @@
             const actual = document.getElementById('password-actual').value;
             const nueva = document.getElementById('password-nueva').value;
             const nueva2 = document.getElementById('password-nueva2').value;
-            const regex = /^(?=.*[A-Z])(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]).{8,}$/;
             if (nueva !== nueva2) {
                 mostrarError('Las contraseñas nuevas no coinciden.');
-                return;
-            }
-            if (!regex.test(nueva)) {
-                mostrarError('La nueva contraseña no cumple los requisitos.');
                 return;
             }
             try {
@@ -875,6 +891,7 @@
         cloneTable.appendChild(cloneHead);
         floating.innerHTML = '';
         floating.appendChild(cloneTable);
+        if (typeof aplicarColumnasPreguntas === 'function') aplicarColumnasPreguntas();
 
         function getTopOffset() {
             const navbar = document.querySelector('.navbar');

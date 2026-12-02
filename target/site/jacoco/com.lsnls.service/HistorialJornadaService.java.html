@@ -1,0 +1,518 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HistorialJornadaService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">LSNLS - Sistema de Gestión de Preguntas y Concursantes</a> &gt; <a href="index.source.html" class="el_package">com.lsnls.service</a> &gt; <span class="el_source">HistorialJornadaService.java</span></div><h1>HistorialJornadaService.java</h1><pre class="source lang-java linenums">package com.lsnls.service;
+
+import com.lsnls.entity.HistorialJornada;
+import com.lsnls.entity.HistorialJornada.EstadoAsignacion;
+import com.lsnls.entity.HistorialJornada.TipoAsignacion;
+import com.lsnls.entity.Cuestionario;
+import com.lsnls.entity.Combo;
+import com.lsnls.entity.Jornada;
+import com.lsnls.entity.Pregunta;
+import com.lsnls.repository.HistorialJornadaRepository;
+import com.lsnls.repository.CuestionarioRepository;
+import com.lsnls.repository.ComboRepository;
+import com.lsnls.repository.JornadaRepository;
+import com.lsnls.repository.PreguntaRepository;
+import com.lsnls.dto.HistorialJornadaDTO;
+import com.lsnls.dto.MarcarNoUsadoDTO;
+import com.lsnls.dto.ReaprovecharComboDTO;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceContext;
+import java.time.LocalDateTime;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+@Service
+@Transactional
+<span class="nc" id="L39">public class HistorialJornadaService {</span>
+    
+    @Autowired
+    private HistorialJornadaRepository historialRepository;
+    
+    @Autowired
+    private CuestionarioRepository cuestionarioRepository;
+    
+    @Autowired
+    private ComboRepository comboRepository;
+    
+    @Autowired
+    private JornadaRepository jornadaRepository;
+    
+    @Autowired
+    private PreguntaRepository preguntaRepository;
+
+    @Autowired
+    private UndoService undoService;
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    /**
+     * Registrar asignación de cuestionario a jornada
+     */
+    public HistorialJornada registrarAsignacionCuestionario(Long jornadaId, Long cuestionarioId) {
+<span class="nc" id="L66">        Optional&lt;Jornada&gt; jornadaOpt = jornadaRepository.findById(jornadaId);</span>
+<span class="nc" id="L67">        Optional&lt;Cuestionario&gt; cuestionarioOpt = cuestionarioRepository.findById(cuestionarioId);</span>
+        
+<span class="nc bnc" id="L69" title="All 4 branches missed.">        if (jornadaOpt.isEmpty() || cuestionarioOpt.isEmpty()) {</span>
+<span class="nc" id="L70">            throw new IllegalArgumentException(&quot;Jornada o cuestionario no encontrado&quot;);</span>
+        }
+        
+<span class="nc" id="L73">        HistorialJornada historial = new HistorialJornada();</span>
+<span class="nc" id="L74">        historial.setJornada(jornadaOpt.get());</span>
+<span class="nc" id="L75">        historial.setCuestionario(cuestionarioOpt.get());</span>
+<span class="nc" id="L76">        historial.setTipoAsignacion(TipoAsignacion.CUESTIONARIO);</span>
+<span class="nc" id="L77">        historial.setEstadoAsignacion(EstadoAsignacion.asignado);</span>
+        
+<span class="nc" id="L79">        return historialRepository.save(historial);</span>
+    }
+
+    /**
+     * Registrar asignación de combo a jornada
+     */
+    public HistorialJornada registrarAsignacionCombo(Long jornadaId, Long comboId) {
+<span class="nc" id="L86">        Optional&lt;Jornada&gt; jornadaOpt = jornadaRepository.findById(jornadaId);</span>
+<span class="nc" id="L87">        Optional&lt;Combo&gt; comboOpt = comboRepository.findById(comboId);</span>
+        
+<span class="nc bnc" id="L89" title="All 4 branches missed.">        if (jornadaOpt.isEmpty() || comboOpt.isEmpty()) {</span>
+<span class="nc" id="L90">            throw new IllegalArgumentException(&quot;Jornada o combo no encontrado&quot;);</span>
+        }
+        
+<span class="nc" id="L93">        HistorialJornada historial = new HistorialJornada();</span>
+<span class="nc" id="L94">        historial.setJornada(jornadaOpt.get());</span>
+<span class="nc" id="L95">        historial.setCombo(comboOpt.get());</span>
+<span class="nc" id="L96">        historial.setTipoAsignacion(TipoAsignacion.COMBO);</span>
+<span class="nc" id="L97">        historial.setEstadoAsignacion(EstadoAsignacion.asignado);</span>
+        
+<span class="nc" id="L99">        return historialRepository.save(historial);</span>
+    }
+
+    /**
+     * Marcar elementos como no usados en una jornada
+     */
+    public void marcarNoUsados(MarcarNoUsadoDTO dto) {
+        // Marcar cuestionarios como no usados
+<span class="nc bnc" id="L107" title="All 2 branches missed.">        if (dto.getCuestionarioIds() != null) {</span>
+<span class="nc bnc" id="L108" title="All 2 branches missed.">            for (Long cuestionarioId : dto.getCuestionarioIds()) {</span>
+<span class="nc" id="L109">                List&lt;HistorialJornada&gt; historiales = historialRepository.findByCuestionarioId(cuestionarioId);</span>
+<span class="nc bnc" id="L110" title="All 2 branches missed.">                for (HistorialJornada historial : historiales) {</span>
+<span class="nc bnc" id="L111" title="All 2 branches missed.">                    if (historial.getJornada().getId().equals(dto.getJornadaId())) {</span>
+<span class="nc" id="L112">                        historial.setEstadoAsignacion(EstadoAsignacion.no_usado);</span>
+<span class="nc" id="L113">                        historial.setNotas(dto.getMotivo());</span>
+<span class="nc" id="L114">                        historialRepository.save(historial);</span>
+                        
+                        // Cambiar estado del cuestionario a aprobado
+<span class="nc" id="L117">                        Cuestionario cuestionario = historial.getCuestionario();</span>
+<span class="nc" id="L118">                        cuestionario.setEstado(Cuestionario.EstadoCuestionario.aprobado);</span>
+<span class="nc" id="L119">                        cuestionarioRepository.save(cuestionario);</span>
+                    }
+<span class="nc" id="L121">                }</span>
+<span class="nc" id="L122">            }</span>
+        }
+        
+        // Marcar combos como no usados
+<span class="nc bnc" id="L126" title="All 2 branches missed.">        if (dto.getComboIds() != null) {</span>
+<span class="nc bnc" id="L127" title="All 2 branches missed.">            for (Long comboId : dto.getComboIds()) {</span>
+<span class="nc" id="L128">                List&lt;HistorialJornada&gt; historiales = historialRepository.findByComboId(comboId);</span>
+<span class="nc bnc" id="L129" title="All 2 branches missed.">                for (HistorialJornada historial : historiales) {</span>
+<span class="nc bnc" id="L130" title="All 2 branches missed.">                    if (historial.getJornada().getId().equals(dto.getJornadaId())) {</span>
+<span class="nc" id="L131">                        historial.setEstadoAsignacion(EstadoAsignacion.no_usado);</span>
+<span class="nc" id="L132">                        historial.setNotas(dto.getMotivo());</span>
+<span class="nc" id="L133">                        historialRepository.save(historial);</span>
+                        
+                        // Cambiar estado del combo a aprobado
+<span class="nc" id="L136">                        Combo combo = historial.getCombo();</span>
+<span class="nc" id="L137">                        combo.setEstado(Combo.EstadoCombo.aprobado);</span>
+<span class="nc" id="L138">                        comboRepository.save(combo);</span>
+                    }
+<span class="nc" id="L140">                }</span>
+<span class="nc" id="L141">            }</span>
+        }
+<span class="nc" id="L143">    }</span>
+
+    /**
+     * Reaprovechar un combo
+     */
+    public Combo reaprovecharCombo(ReaprovecharComboDTO dto) {
+<span class="nc" id="L149">        Optional&lt;Combo&gt; comboOriginalOpt = comboRepository.findById(dto.getComboOriginalId());</span>
+<span class="nc bnc" id="L150" title="All 2 branches missed.">        if (comboOriginalOpt.isEmpty()) {</span>
+<span class="nc" id="L151">            throw new IllegalArgumentException(&quot;Combo original no encontrado&quot;);</span>
+        }
+        
+<span class="nc" id="L154">        Combo comboOriginal = comboOriginalOpt.get();</span>
+<span class="nc" id="L155">        List&lt;java.util.Map&lt;String, Object&gt;&gt; accionesUndo = new java.util.ArrayList&lt;&gt;();</span>
+
+<span class="nc" id="L157">        java.util.Map&lt;String, Object&gt; camposCombo = new java.util.LinkedHashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L158" title="All 2 branches missed.">        camposCombo.put(&quot;estado&quot;, comboOriginal.getEstado() != null ? comboOriginal.getEstado().name() : null);</span>
+<span class="nc" id="L159">        accionesUndo.add(UndoService.accionActualizarCampos(&quot;combos&quot;, comboOriginal.getId(), camposCombo));</span>
+        
+        // Marcar combo original como reaprovechado
+<span class="nc" id="L162">        comboOriginal.setEstado(Combo.EstadoCombo.reaprovechado);</span>
+<span class="nc" id="L163">        comboRepository.save(comboOriginal);</span>
+        
+        // Crear nuevo combo
+<span class="nc" id="L166">        Combo nuevoCombo = new Combo();</span>
+<span class="nc" id="L167">        nuevoCombo.setCreacionUsuario(comboOriginal.getCreacionUsuario());</span>
+<span class="nc" id="L168">        nuevoCombo.setNivel(comboOriginal.getNivel());</span>
+<span class="nc" id="L169">        nuevoCombo.setTipo(comboOriginal.getTipo());</span>
+<span class="nc" id="L170">        nuevoCombo.setEstado(Combo.EstadoCombo.borrador);</span>
+        
+<span class="nc" id="L172">        Combo comboGuardado = comboRepository.save(nuevoCombo);</span>
+<span class="nc bnc" id="L173" title="All 2 branches missed.">        if (comboGuardado.getId() != null) {</span>
+<span class="nc" id="L174">            accionesUndo.add(UndoService.accionEliminarFilas(&quot;combos_preguntas&quot;, &quot;combo_id&quot;, comboGuardado.getId()));</span>
+<span class="nc" id="L175">            accionesUndo.add(UndoService.accionEliminarFila(&quot;combos&quot;, comboGuardado.getId()));</span>
+        }
+        
+        // Registrar pregunta usada en el historial
+<span class="nc" id="L179">        List&lt;HistorialJornada&gt; historiales = historialRepository.findByComboId(dto.getComboOriginalId());</span>
+<span class="nc bnc" id="L180" title="All 2 branches missed.">        for (HistorialJornada historial : historiales) {</span>
+<span class="nc bnc" id="L181" title="All 2 branches missed.">            if (historial.getEstadoAsignacion() == EstadoAsignacion.asignado) {</span>
+<span class="nc bnc" id="L182" title="All 2 branches missed.">                if (historial.getId() != null) {</span>
+<span class="nc" id="L183">                    java.util.Map&lt;String, Object&gt; camposHistorial = new java.util.LinkedHashMap&lt;&gt;();</span>
+<span class="nc" id="L184">                    camposHistorial.put(&quot;estado_asignacion&quot;, historial.getEstadoAsignacion().name());</span>
+<span class="nc" id="L185">                    camposHistorial.put(&quot;pregunta_usada_id&quot;, historial.getPreguntaUsadaId());</span>
+<span class="nc bnc" id="L186" title="All 2 branches missed.">                    camposHistorial.put(&quot;fecha_uso&quot;, historial.getFechaUso() != null ? historial.getFechaUso().toString() : null);</span>
+<span class="nc" id="L187">                    camposHistorial.put(&quot;notas&quot;, historial.getNotas());</span>
+<span class="nc" id="L188">                    accionesUndo.add(UndoService.accionActualizarCampos(&quot;historial_jornadas&quot;, historial.getId(), camposHistorial));</span>
+                }
+<span class="nc" id="L190">                historial.setEstadoAsignacion(EstadoAsignacion.usado);</span>
+<span class="nc" id="L191">                historial.setPreguntaUsadaId(dto.getPreguntaUsadaId());</span>
+<span class="nc" id="L192">                historial.setFechaUso(LocalDateTime.now());</span>
+<span class="nc" id="L193">                historial.setNotas(&quot;Combo reaprovechado - Pregunta usada: &quot; + dto.getPreguntaUsadaId());</span>
+<span class="nc" id="L194">                historialRepository.save(historial);</span>
+<span class="nc" id="L195">                break;</span>
+            }
+<span class="nc" id="L197">        }</span>
+        
+        // Liberar preguntas no usadas
+<span class="nc bnc" id="L200" title="All 2 branches missed.">        if (dto.getPreguntasNoUsadasIds() != null) {</span>
+<span class="nc bnc" id="L201" title="All 2 branches missed.">            for (Long preguntaId : dto.getPreguntasNoUsadasIds()) {</span>
+<span class="nc" id="L202">                Optional&lt;Pregunta&gt; preguntaOpt = preguntaRepository.findById(preguntaId);</span>
+<span class="nc bnc" id="L203" title="All 2 branches missed.">                if (preguntaOpt.isPresent()) {</span>
+<span class="nc" id="L204">                    Pregunta pregunta = preguntaOpt.get();</span>
+<span class="nc" id="L205">                    java.util.Map&lt;String, Object&gt; camposPregunta = new java.util.LinkedHashMap&lt;&gt;();</span>
+<span class="nc" id="L206">                    camposPregunta.put(&quot;estado_disponibilidad&quot;,</span>
+<span class="nc bnc" id="L207" title="All 2 branches missed.">                            pregunta.getEstadoDisponibilidad() != null ? pregunta.getEstadoDisponibilidad().name() : null);</span>
+<span class="nc" id="L208">                    accionesUndo.add(UndoService.accionActualizarCampos(&quot;preguntas&quot;, preguntaId, camposPregunta));</span>
+<span class="nc" id="L209">                    pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.disponible);</span>
+<span class="nc" id="L210">                    preguntaRepository.save(pregunta);</span>
+                }
+<span class="nc" id="L212">            }</span>
+        }
+
+<span class="nc" id="L215">        undoService.registrar(&quot;reaprovechar_combo&quot;,</span>
+<span class="nc" id="L216">                &quot;Reaprovechar combo &quot; + dto.getComboOriginalId(), accionesUndo);</span>
+        
+<span class="nc" id="L218">        return comboGuardado;</span>
+    }
+
+    /**
+     * Historial de un cuestionario: reciclajes + jornadas donde sigue asignado.
+     */
+    public List&lt;HistorialJornadaDTO&gt; obtenerHistorialCuestionario(Long cuestionarioId) {
+<span class="nc" id="L225">        List&lt;HistorialJornadaDTO&gt; resultado = historialRepository.findByCuestionarioId(cuestionarioId).stream()</span>
+<span class="nc" id="L226">            .map(this::convertirADTO)</span>
+<span class="nc" id="L227">            .collect(Collectors.toCollection(ArrayList::new));</span>
+
+<span class="nc" id="L229">        Set&lt;Long&gt; jornadasYa = resultado.stream()</span>
+<span class="nc" id="L230">            .map(HistorialJornadaDTO::getJornadaId)</span>
+<span class="nc" id="L231">            .filter(Objects::nonNull)</span>
+<span class="nc" id="L232">            .collect(Collectors.toCollection(HashSet::new));</span>
+
+        @SuppressWarnings(&quot;unchecked&quot;)
+<span class="nc" id="L235">        List&lt;Object[]&gt; asignaciones = entityManager.createQuery(</span>
+                &quot;SELECT a.jornada.id, a.jornada.nombre FROM JornadaCuestionarioAsignacion a &quot;
+                    + &quot;WHERE a.cuestionario.id = :cid ORDER BY a.jornada.id&quot;)
+<span class="nc" id="L238">            .setParameter(&quot;cid&quot;, cuestionarioId)</span>
+<span class="nc" id="L239">            .getResultList();</span>
+<span class="nc bnc" id="L240" title="All 2 branches missed.">        for (Object[] fila : asignaciones) {</span>
+<span class="nc bnc" id="L241" title="All 6 branches missed.">            if (fila == null || fila.length &lt; 2 || !(fila[0] instanceof Number)) {</span>
+<span class="nc" id="L242">                continue;</span>
+            }
+<span class="nc" id="L244">            Long jornadaId = ((Number) fila[0]).longValue();</span>
+<span class="nc bnc" id="L245" title="All 2 branches missed.">            if (!jornadasYa.add(jornadaId)) {</span>
+<span class="nc" id="L246">                continue;</span>
+            }
+<span class="nc" id="L248">            HistorialJornadaDTO dto = new HistorialJornadaDTO();</span>
+<span class="nc" id="L249">            dto.setJornadaId(jornadaId);</span>
+<span class="nc bnc" id="L250" title="All 2 branches missed.">            dto.setJornadaNombre(fila[1] != null ? String.valueOf(fila[1]) : (&quot;JORNADA &quot; + jornadaId));</span>
+<span class="nc" id="L251">            dto.setCuestionarioId(cuestionarioId);</span>
+<span class="nc" id="L252">            dto.setTipoAsignacion(TipoAsignacion.CUESTIONARIO.name());</span>
+<span class="nc" id="L253">            dto.setEstadoAsignacion(EstadoAsignacion.asignado.name());</span>
+<span class="nc" id="L254">            resultado.add(dto);</span>
+<span class="nc" id="L255">        }</span>
+
+<span class="nc" id="L257">        resultado.sort(Comparator</span>
+<span class="nc" id="L258">            .comparing(HistorialJornadaDTO::getJornadaId, Comparator.nullsLast(Long::compareTo))</span>
+<span class="nc" id="L259">            .thenComparing(HistorialJornadaDTO::getFechaAsignacion, Comparator.nullsLast(Comparator.naturalOrder())));</span>
+<span class="nc" id="L260">        return resultado;</span>
+    }
+
+    /**
+     * Obtener historial de un combo
+     */
+    public List&lt;HistorialJornadaDTO&gt; obtenerHistorialCombo(Long comboId) {
+<span class="nc" id="L267">        List&lt;Long&gt; cadena = construirCadenaReciclaje(comboId);</span>
+<span class="nc" id="L268">        List&lt;HistorialJornada&gt; historiales = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L269" title="All 2 branches missed.">        for (Long id : cadena) {</span>
+<span class="nc" id="L270">            historiales.addAll(listaSegura(historialRepository.findByComboId(id)));</span>
+<span class="nc" id="L271">        }</span>
+<span class="nc" id="L272">        historiales.sort(Comparator.comparing(HistorialJornada::getFechaAsignacion,</span>
+<span class="nc" id="L273">            Comparator.nullsLast(Comparator.naturalOrder())));</span>
+<span class="nc" id="L274">        return consolidarReciclajesCombo(historiales, cadena);</span>
+    }
+
+    List&lt;Long&gt; construirCadenaReciclaje(Long comboId) {
+<span class="nc bnc" id="L278" title="All 2 branches missed.">        if (comboId == null) {</span>
+<span class="nc" id="L279">            return Collections.emptyList();</span>
+        }
+<span class="nc" id="L281">        Long raiz = comboId;</span>
+<span class="nc" id="L282">        Set&lt;Long&gt; antiLoop = new HashSet&lt;&gt;();</span>
+<span class="nc bnc" id="L283" title="All 4 branches missed.">        while (raiz != null &amp;&amp; antiLoop.add(raiz)) {</span>
+<span class="nc" id="L284">            Long padre = buscarPadreReciclaje(raiz);</span>
+<span class="nc bnc" id="L285" title="All 2 branches missed.">            if (padre == null) {</span>
+<span class="nc" id="L286">                break;</span>
+            }
+<span class="nc" id="L288">            raiz = padre;</span>
+<span class="nc" id="L289">        }</span>
+<span class="nc" id="L290">        List&lt;Long&gt; cadena = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L291">        Deque&lt;Long&gt; cola = new ArrayDeque&lt;&gt;();</span>
+<span class="nc" id="L292">        Set&lt;Long&gt; vistos = new HashSet&lt;&gt;();</span>
+<span class="nc" id="L293">        cola.add(raiz);</span>
+<span class="nc bnc" id="L294" title="All 2 branches missed.">        while (!cola.isEmpty()) {</span>
+<span class="nc" id="L295">            Long actual = cola.removeFirst();</span>
+<span class="nc bnc" id="L296" title="All 4 branches missed.">            if (actual == null || !vistos.add(actual)) {</span>
+<span class="nc" id="L297">                continue;</span>
+            }
+<span class="nc" id="L299">            cadena.add(actual);</span>
+<span class="nc bnc" id="L300" title="All 2 branches missed.">            for (HistorialJornada hijo : hijosDeComboPadre(actual)) {</span>
+<span class="nc bnc" id="L301" title="All 4 branches missed.">                if (hijo.getCombo() != null &amp;&amp; hijo.getCombo().getId() != null) {</span>
+<span class="nc" id="L302">                    cola.add(hijo.getCombo().getId());</span>
+                }
+<span class="nc" id="L304">            }</span>
+<span class="nc" id="L305">        }</span>
+<span class="nc bnc" id="L306" title="All 2 branches missed.">        if (!cadena.contains(comboId)) {</span>
+<span class="nc" id="L307">            cadena.add(comboId);</span>
+        }
+<span class="nc" id="L309">        return cadena;</span>
+    }
+
+    private Long buscarPadreReciclaje(Long comboId) {
+<span class="nc bnc" id="L313" title="All 2 branches missed.">        for (HistorialJornada historial : historialRepository.findByComboId(comboId)) {</span>
+<span class="nc" id="L314">            Long padre = extraerComboPadreDesdeNotas(historial.getNotas());</span>
+<span class="nc bnc" id="L315" title="All 2 branches missed.">            if (padre != null) {</span>
+<span class="nc" id="L316">                return padre;</span>
+            }
+<span class="nc" id="L318">        }</span>
+<span class="nc" id="L319">        return null;</span>
+    }
+
+    private List&lt;HistorialJornadaDTO&gt; consolidarReciclajesCombo(List&lt;HistorialJornada&gt; historiales, List&lt;Long&gt; cadena) {
+<span class="nc" id="L323">        List&lt;HistorialJornada&gt; padres = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L324">        List&lt;HistorialJornada&gt; hijos = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L325">        List&lt;HistorialJornada&gt; otros = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L326" title="All 2 branches missed.">        for (HistorialJornada historial : historiales) {</span>
+<span class="nc bnc" id="L327" title="All 2 branches missed.">            String notas = historial.getNotas() == null ? &quot;&quot; : historial.getNotas();</span>
+<span class="nc bnc" id="L328" title="All 2 branches missed.">            if (notas.contains(&quot;RECICLAJE_PARCIAL_COMBO_HIJO&quot;)) {</span>
+<span class="nc" id="L329">                hijos.add(historial);</span>
+<span class="nc bnc" id="L330" title="All 2 branches missed.">            } else if (notas.contains(&quot;RECICLAJE_PARCIAL_COMBO_PADRE&quot;)</span>
+<span class="nc bnc" id="L331" title="All 2 branches missed.">                    || historial.getEstadoAsignacion() == EstadoAsignacion.reaprovechado) {</span>
+<span class="nc" id="L332">                padres.add(historial);</span>
+            } else {
+<span class="nc" id="L334">                otros.add(historial);</span>
+            }
+<span class="nc" id="L336">        }</span>
+<span class="nc" id="L337">        Set&lt;HistorialJornada&gt; hijosUsados = new HashSet&lt;&gt;();</span>
+<span class="nc" id="L338">        List&lt;HistorialJornadaDTO&gt; resultado = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L339" title="All 2 branches missed.">        for (HistorialJornada padre : padres) {</span>
+<span class="nc" id="L340">            Long padreId = comboIdDe(padre);</span>
+<span class="nc bnc" id="L341" title="All 2 branches missed.">            if (padreId == null) {</span>
+<span class="nc" id="L342">                padreId = extraerComboIdDesdeNotasPadre(padre.getNotas());</span>
+            }
+<span class="nc" id="L344">            HistorialJornada hijo = emparejarHijoReciclaje(hijos, padre, padreId, hijosUsados);</span>
+<span class="nc bnc" id="L345" title="All 2 branches missed.">            if (hijo != null) {</span>
+<span class="nc" id="L346">                hijosUsados.add(hijo);</span>
+            }
+<span class="nc" id="L348">            resultado.add(dtoReciclajeUnico(padre, hijo, padreId, cadena));</span>
+<span class="nc" id="L349">        }</span>
+<span class="nc bnc" id="L350" title="All 2 branches missed.">        for (HistorialJornada hijo : hijos) {</span>
+<span class="nc bnc" id="L351" title="All 2 branches missed.">            if (hijosUsados.contains(hijo)) {</span>
+<span class="nc" id="L352">                continue;</span>
+            }
+<span class="nc" id="L354">            resultado.add(dtoReciclajeUnico(null, hijo, extraerComboPadreDesdeNotas(hijo.getNotas()), cadena));</span>
+<span class="nc" id="L355">        }</span>
+<span class="nc bnc" id="L356" title="All 2 branches missed.">        for (HistorialJornada otro : otros) {</span>
+<span class="nc" id="L357">            HistorialJornadaDTO dto = convertirADTO(otro);</span>
+<span class="nc bnc" id="L358" title="All 4 branches missed.">            if (cadena != null &amp;&amp; !cadena.isEmpty()) {</span>
+<span class="nc" id="L359">                dto.setCadenaReciclajeIds(new ArrayList&lt;&gt;(cadena));</span>
+            }
+<span class="nc" id="L361">            resultado.add(dto);</span>
+<span class="nc" id="L362">        }</span>
+<span class="nc" id="L363">        resultado.sort(Comparator.comparing(HistorialJornadaDTO::getFechaAsignacion,</span>
+<span class="nc" id="L364">            Comparator.nullsLast(Comparator.naturalOrder())));</span>
+<span class="nc" id="L365">        return resultado;</span>
+    }
+
+    private HistorialJornada emparejarHijoReciclaje(List&lt;HistorialJornada&gt; hijos, HistorialJornada padre,
+            Long padreId, Set&lt;HistorialJornada&gt; usados) {
+<span class="nc" id="L370">        HistorialJornada candidato = null;</span>
+<span class="nc bnc" id="L371" title="All 2 branches missed.">        for (HistorialJornada hijo : hijos) {</span>
+<span class="nc bnc" id="L372" title="All 2 branches missed.">            if (usados.contains(hijo)) {</span>
+<span class="nc" id="L373">                continue;</span>
+            }
+<span class="nc" id="L375">            Long padreDelHijo = extraerComboPadreDesdeNotas(hijo.getNotas());</span>
+<span class="nc bnc" id="L376" title="All 4 branches missed.">            if (padreId == null || !padreId.equals(padreDelHijo)) {</span>
+<span class="nc" id="L377">                continue;</span>
+            }
+<span class="nc bnc" id="L379" title="All 2 branches missed.">            if (mismaJornadaHistorial(padre, hijo)) {</span>
+<span class="nc" id="L380">                return hijo;</span>
+            }
+<span class="nc bnc" id="L382" title="All 2 branches missed.">            if (candidato == null) {</span>
+<span class="nc" id="L383">                candidato = hijo;</span>
+            }
+<span class="nc" id="L385">        }</span>
+<span class="nc" id="L386">        return candidato;</span>
+    }
+
+    private HistorialJornadaDTO dtoReciclajeUnico(HistorialJornada padre, HistorialJornada hijo,
+            Long padreId, List&lt;Long&gt; cadena) {
+<span class="nc bnc" id="L391" title="All 2 branches missed.">        HistorialJornada base = padre != null ? padre : hijo;</span>
+<span class="nc" id="L392">        HistorialJornadaDTO dto = convertirADTO(base);</span>
+<span class="nc" id="L393">        dto.setComboPadreId(padreId);</span>
+<span class="nc bnc" id="L394" title="All 4 branches missed.">        if (padre != null &amp;&amp; padre.getCombo() != null) {</span>
+<span class="nc" id="L395">            dto.setComboId(padre.getCombo().getId());</span>
+        }
+<span class="nc bnc" id="L397" title="All 4 branches missed.">        if (padre != null &amp;&amp; padre.getPreguntaUsadaId() != null) {</span>
+<span class="nc" id="L398">            dto.setPreguntaUsadaId(padre.getPreguntaUsadaId());</span>
+        }
+<span class="nc" id="L400">        Long hijoId = comboIdDe(hijo);</span>
+<span class="nc bnc" id="L401" title="All 2 branches missed.">        if (hijoId != null) {</span>
+<span class="nc" id="L402">            dto.setComboHijosIds(Collections.singletonList(hijoId));</span>
+        }
+<span class="nc" id="L404">        dto.setEstadoAsignacion(EstadoAsignacion.reaprovechado.name());</span>
+<span class="nc bnc" id="L405" title="All 4 branches missed.">        if (cadena != null &amp;&amp; !cadena.isEmpty()) {</span>
+<span class="nc" id="L406">            dto.setCadenaReciclajeIds(new ArrayList&lt;&gt;(cadena));</span>
+        }
+<span class="nc" id="L408">        return dto;</span>
+    }
+
+    private static boolean mismaJornadaHistorial(HistorialJornada a, HistorialJornada b) {
+<span class="nc bnc" id="L412" title="All 8 branches missed.">        if (a == null || b == null || a.getJornada() == null || b.getJornada() == null) {</span>
+<span class="nc" id="L413">            return false;</span>
+        }
+<span class="nc" id="L415">        return Objects.equals(a.getJornada().getId(), b.getJornada().getId());</span>
+    }
+
+    private static Long comboIdDe(HistorialJornada historial) {
+<span class="nc bnc" id="L419" title="All 4 branches missed.">        return historial != null &amp;&amp; historial.getCombo() != null ? historial.getCombo().getId() : null;</span>
+    }
+
+    private List&lt;HistorialJornada&gt; hijosDeComboPadre(Long comboId) {
+<span class="nc" id="L423">        return listaSegura(historialRepository.findHijosDeComboPadre(comboId));</span>
+    }
+
+    private static List&lt;HistorialJornada&gt; listaSegura(List&lt;HistorialJornada&gt; lista) {
+<span class="nc bnc" id="L427" title="All 2 branches missed.">        return lista == null ? Collections.emptyList() : lista;</span>
+    }
+
+    static Long extraerComboPadreDesdeNotas(String notas) {
+<span class="nc bnc" id="L431" title="All 2 branches missed.">        if (notas == null) {</span>
+<span class="nc" id="L432">            return null;</span>
+        }
+<span class="nc" id="L434">        int idx = notas.indexOf(&quot;COMBO_HIJO;PADRE:&quot;);</span>
+<span class="nc bnc" id="L435" title="All 2 branches missed.">        if (idx &lt; 0) {</span>
+<span class="nc" id="L436">            return null;</span>
+        }
+<span class="nc" id="L438">        String resto = notas.substring(idx + &quot;COMBO_HIJO;PADRE:&quot;.length());</span>
+<span class="nc" id="L439">        StringBuilder numero = new StringBuilder();</span>
+<span class="nc bnc" id="L440" title="All 2 branches missed.">        for (int i = 0; i &lt; resto.length(); i++) {</span>
+<span class="nc" id="L441">            char c = resto.charAt(i);</span>
+<span class="nc bnc" id="L442" title="All 2 branches missed.">            if (Character.isDigit(c)) {</span>
+<span class="nc" id="L443">                numero.append(c);</span>
+            } else {
+                break;
+            }
+        }
+<span class="nc" id="L448">        return parsearIdFinal(numero);</span>
+    }
+
+    static Long extraerComboIdDesdeNotasPadre(String notas) {
+<span class="nc bnc" id="L452" title="All 2 branches missed.">        if (notas == null) {</span>
+<span class="nc" id="L453">            return null;</span>
+        }
+<span class="nc" id="L455">        int idx = notas.indexOf(&quot;RECICLAJE_PARCIAL_COMBO_PADRE:&quot;);</span>
+<span class="nc bnc" id="L456" title="All 2 branches missed.">        if (idx &lt; 0) {</span>
+<span class="nc" id="L457">            return null;</span>
+        }
+<span class="nc" id="L459">        String resto = notas.substring(idx + &quot;RECICLAJE_PARCIAL_COMBO_PADRE:&quot;.length());</span>
+<span class="nc" id="L460">        StringBuilder numero = new StringBuilder();</span>
+<span class="nc bnc" id="L461" title="All 2 branches missed.">        for (int i = 0; i &lt; resto.length(); i++) {</span>
+<span class="nc" id="L462">            char c = resto.charAt(i);</span>
+<span class="nc bnc" id="L463" title="All 2 branches missed.">            if (Character.isDigit(c)) {</span>
+<span class="nc" id="L464">                numero.append(c);</span>
+            } else {
+                break;
+            }
+        }
+<span class="nc" id="L469">        return parsearIdFinal(numero);</span>
+    }
+
+    private static Long parsearIdFinal(StringBuilder numero) {
+<span class="nc bnc" id="L473" title="All 2 branches missed.">        if (numero.length() == 0) {</span>
+<span class="nc" id="L474">            return null;</span>
+        }
+        try {
+<span class="nc" id="L477">            return Long.parseLong(numero.toString());</span>
+<span class="nc" id="L478">        } catch (NumberFormatException e) {</span>
+<span class="nc" id="L479">            return null;</span>
+        }
+    }
+
+    /**
+     * Obtener asignaciones no usadas de una jornada
+     */
+    public List&lt;HistorialJornadaDTO&gt; obtenerNoUsados(Long jornadaId) {
+<span class="nc" id="L487">        List&lt;HistorialJornada&gt; historiales = historialRepository.findByJornadaIdAndEstado(jornadaId, EstadoAsignacion.no_usado);</span>
+<span class="nc" id="L488">        return historiales.stream()</span>
+<span class="nc" id="L489">            .map(this::convertirADTO)</span>
+<span class="nc" id="L490">            .collect(Collectors.toList());</span>
+    }
+
+    /**
+     * Convertir entidad a DTO
+     */
+    private HistorialJornadaDTO convertirADTO(HistorialJornada historial) {
+<span class="nc" id="L497">        HistorialJornadaDTO dto = new HistorialJornadaDTO();</span>
+<span class="nc" id="L498">        dto.setId(historial.getId());</span>
+<span class="nc" id="L499">        dto.setJornadaId(historial.getJornada().getId());</span>
+<span class="nc" id="L500">        dto.setJornadaNombre(historial.getJornada().getNombre());</span>
+<span class="nc" id="L501">        dto.setTipoAsignacion(historial.getTipoAsignacion().name());</span>
+<span class="nc" id="L502">        dto.setEstadoAsignacion(historial.getEstadoAsignacion().name());</span>
+<span class="nc" id="L503">        dto.setFechaAsignacion(historial.getFechaAsignacion());</span>
+<span class="nc" id="L504">        dto.setFechaUso(historial.getFechaUso());</span>
+<span class="nc" id="L505">        dto.setPreguntaUsadaId(historial.getPreguntaUsadaId());</span>
+<span class="nc" id="L506">        dto.setNotas(historial.getNotas());</span>
+        
+<span class="nc bnc" id="L508" title="All 2 branches missed.">        if (historial.getCuestionario() != null) {</span>
+<span class="nc" id="L509">            dto.setCuestionarioId(historial.getCuestionario().getId());</span>
+        }
+<span class="nc bnc" id="L511" title="All 2 branches missed.">        if (historial.getCombo() != null) {</span>
+<span class="nc" id="L512">            dto.setComboId(historial.getCombo().getId());</span>
+        }
+        
+<span class="nc" id="L515">        return dto;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

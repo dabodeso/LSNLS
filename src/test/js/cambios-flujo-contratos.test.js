@@ -337,6 +337,29 @@ assert.ok(
 assert.ok(/let tamañoPagina = 5;/.test(programasJs), 'la página de programas muestra 5');
 assert.ok(programasJs.includes('cargarProgramasPaginados(0)'), 'al abrir se pide la página 1');
 
+assert.ok(
+  concursantesJs.includes('async function refrescarVistaConcursantes'),
+  'hay refresco de concursantes que respeta la vista directa'
+);
+assert.ok(
+  /if \(modoConcursanteDestacado\)[\s\S]*cargarConcursanteDestacado/.test(concursantesJs),
+  'cargarConcursantes en modo destacado no pide el listado completo'
+);
+assert.ok(
+  programasJs.includes('concursantes.html?id=') && programasJs.includes('irAConcursante'),
+  'desde programa se abre el concursante por id en pestaña'
+);
+
+const utilsJs = fs.readFileSync(path.join(jsDir, 'utils.js'), 'utf8');
+assert.ok(
+  utilsJs.includes('refrescarVistaConcursantes'),
+  'undo/refresh usa refrescarVistaConcursantes en la página de concursantes'
+);
+assert.ok(
+  utilsJs.includes('modoDestacado') && utilsJs.includes('cargarDestacado'),
+  'undo/refresh respeta vista directa en cuestionarios/combos'
+);
+
 const cargarDatos = jornadasJs.slice(
   jornadasJs.indexOf('async cargarDatos'),
   jornadasJs.indexOf('async cargarCuestionariosDisponibles')

@@ -12,7 +12,7 @@
     <!-- Toastify CSS -->
     <link href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css" rel="stylesheet">
     <!-- Custom CSS -->
-    <link href="css/styles.css?v=20261030-resalte" rel="stylesheet">
+    <link href="css/styles.css?v=20261123-selector-cols" rel="stylesheet">
     <link href="css/pagination.css" rel="stylesheet">
 </head>
 <body>
@@ -253,7 +253,7 @@
 
         <!-- Modal para seleccionar pregunta -->
         <div class="modal fade" id="modal-selector-pregunta" tabindex="-1">
-            <div class="modal-dialog modal-xl">
+            <div class="modal-dialog modal-selector-ancho">
                 <div class="modal-content">
                     <div class="modal-header">
                         <h5 class="modal-title">Seleccionar Pregunta</h5>
@@ -263,17 +263,41 @@
                         <div class="row mb-2">
                             <div class="col-md-2"><input id="buscador-id" class="form-control form-control-sm" placeholder="ID"></div>
                             <div class="col-md-3"><input id="buscador-texto" class="form-control form-control-sm" placeholder="Buscar en pregunta o respuesta..."></div>
+                            <div class="col-md-2">
+                                <input type="hidden" id="buscador-tematica-select" value="">
+                                <div class="dropdown w-100">
+                                    <button type="button" class="form-select form-select-sm text-start" id="buscador-tematica-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                                        Todas las temáticas
+                                    </button>
+                                    <div class="dropdown-menu p-2 w-100" style="max-height: 280px; overflow-y: auto;">
+                                        <input type="text" id="buscador-tematica-search" class="form-control form-control-sm mb-2" placeholder="Escribir para buscar...">
+                                        <div id="buscador-tematica-options"></div>
+                                    </div>
+                                </div>
+                            </div>
                             <div class="col-md-3">
-                                <select id="buscador-tematica-select" class="form-select form-select-sm">
-                                    <option value="">Todas las temáticas</option>
-                                </select>
+                                <input type="hidden" id="buscador-subtema-select" value="">
+                                <div class="dropdown w-100">
+                                    <button type="button" class="form-select form-select-sm text-start" id="buscador-subtema-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                                        Todos los subtemas
+                                    </button>
+                                    <div class="dropdown-menu p-2 w-100" style="max-height: 280px; overflow-y: auto;">
+                                        <input type="text" id="buscador-subtema-search" class="form-control form-control-sm mb-2" placeholder="Escribir para buscar...">
+                                        <div id="buscador-subtema-options"></div>
+                                    </div>
+                                </div>
                             </div>
                             <div class="col-md-2"><button class="btn btn-primary btn-sm w-100" onclick="buscarPreguntasModal(0)">Buscar</button></div>
                         </div>
                         <div class="row mb-2">
                             <div class="col-md-3">
                                 <select id="buscador-nivel-combo" class="form-select form-select-sm">
-                                    <option value="_5LS" selected>5LS</option>
+                                    <option value="" selected>Nivel (todos)</option>
+                                    <option value="_1LS">1LS</option>
+                                    <option value="_2NLS">2NLS</option>
+                                    <option value="_3LS">3LS</option>
+                                    <option value="_4NLS">4NLS</option>
+                                    <option value="_5LS">5LS</option>
                                     <option value="_5NLS">5NLS</option>
                                 </select>
                             </div>
@@ -284,13 +308,20 @@
                                     <option value="verificada">Verificada</option>
                                 </select>
                             </div>
+                            <div class="col-md-3">
+                                <select id="buscador-autoria" class="form-select form-select-sm">
+                                    <option value="">Autoría (todos)</option>
+                                </select>
+                            </div>
                         </div>
                         <div class="table-responsive">
-                            <table class="table table-bordered table-hover align-middle">
+                            <table class="table table-bordered table-hover align-top selector-preguntas">
                                 <thead>
                                     <tr>
-                                        <th style="width:80px;">ID</th>
-                                        <th colspan="4">Pregunta</th>
+                                        <th style="width:72px;">ID</th>
+                                        <th>Pregunta</th>
+                                        <th style="width:24%;">Respuesta</th>
+                                        <th style="width:34%;">Notas de verificación</th>
                                     </tr>
                                 </thead>
                                 <tbody id="tbody-selector-pregunta">
@@ -382,9 +413,6 @@
                                 <label class="form-label">Repetir nueva contraseña</label>
                                 <input type="password" class="form-control" id="password-nueva2" required>
                             </div>
-                            <div id="password-help" class="form-text mb-2">
-                                Mínimo 8 caracteres, 1 mayúscula y 1 carácter especial.
-                            </div>
                             <button type="submit" class="btn btn-primary w-100">Cambiar contraseña</button>
                         </form>
                     </div>
@@ -399,13 +427,13 @@
     <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
     <!-- Custom JS -->
     <script src="js/auth.js?v=20260915-verif-consulta"></script>
-    <script src="js/utils.js?v=20261030-resalte"></script>
+    <script src="js/utils.js?v=20261124-filtro-buscable"></script>
     <script src="js/api.js?v=20260821-3"></script>
     <script src="js/undo-manager.js?v=20261105-scroll-lugar"></script>
-    <script src="js/editLockManager.js"></script>
+    <script src="js/editLockManager.js?v=20261123-guardar-fuera"></script>
     <script src="js/syncMonitor.js?v=20261113-aviso-389"></script>
     <script src="js/table-resizer.js?v=20260914-resize"></script>
-    <script src="js/combos.js?v=20261030-resalte"></script>
+    <script src="js/combos.js?v=20261124-filtro-buscable"></script>
     <style>
         /* Ocultar columna "Preguntas" (5ª) solo en la tabla principal */
         #tabla-combos-tabla > thead > tr > th:nth-child(5),
@@ -468,7 +496,7 @@
         }
         #tabla-combos-tabla tr.cuestionario-subtabla table.table-preguntas-combo thead th:nth-child(6),
         #tabla-combos-tabla tr.cuestionario-subtabla table.table-preguntas-combo tbody td:nth-child(6) {
-            width: 90px;
+            width: 150px;
             white-space: nowrap;
         }
         /* Separador entre combos */
@@ -529,13 +557,8 @@
                 const actual = document.getElementById('password-actual').value;
                 const nueva = document.getElementById('password-nueva').value;
                 const nueva2 = document.getElementById('password-nueva2').value;
-                const regex = /^(?=.*[A-Z])(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]).{8,}$/;
                 if (nueva !== nueva2) {
                     mostrarError('Las contraseñas nuevas no coinciden.');
-                    return;
-                }
-                if (!regex.test(nueva)) {
-                    mostrarError('La nueva contraseña no cumple los requisitos.');
                     return;
                 }
                 try {

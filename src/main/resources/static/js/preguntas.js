@@ -181,10 +181,13 @@ const PreguntasManager = {
 
     async cargarPreguntas(resetear = true) {
         try {
-            if (this.modoDestacado && resetear) {
-                this.modoDestacado = false;
-                this.ocultarAvisoDestacado();
-                this.limpiarIdUrl();
+            // Vista directa (?id=): no sustituir por el listado paginado completo
+            if (this.modoDestacado) {
+                const idDestacado = this.obtenerIdDesdeUrl?.() || (this.preguntas[0] && this.preguntas[0].id);
+                if (idDestacado != null) {
+                    await this.irAPreguntaPorId(idDestacado);
+                    return;
+                }
             }
             this.lastScrollY = window.scrollY || window.pageYOffset || 0;
             console.log('🔄 [CARGAR] Iniciando carga de preguntas, resetear:', resetear);
@@ -666,6 +669,13 @@ const PreguntasManager = {
     // Función para recargar manteniendo los filtros activos
     async recargarConFiltros() {
         try {
+            if (this.modoDestacado) {
+                const idDestacado = this.obtenerIdDesdeUrl?.() || (this.preguntas[0] && this.preguntas[0].id);
+                if (idDestacado != null) {
+                    await this.irAPreguntaPorId(idDestacado);
+                    return;
+                }
+            }
             this.filtros = this.leerFiltrosDesdeDom();
             console.log('🔄 [RECARGAR] Filtros activos:', this.filtros);
 

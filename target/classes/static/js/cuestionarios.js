@@ -556,7 +556,8 @@ const CuestionariosManager = {
             // Determinar si debe mostrar "Asignado a jornada X" o el selector de estado
             // Solo mostrar "Asignado/Grabado" si está en estado adjudicado o grabado
             const estadoActual = typeof c.estado === 'string' ? c.estado : c.estado?.name || 'borrador';
-            const estaReservado = c.jornadaAsignada && (estadoActual === 'adjudicado' || estadoActual === 'grabado');
+            const esAdminCuestLista = !!(authManager && authManager.hasRole && authManager.hasRole('ROLE_ADMIN'));
+            const estaReservado = c.jornadaAsignada && (estadoActual === 'adjudicado' || estadoActual === 'grabado') && !esAdminCuestLista;
             
             tr.innerHTML = `
                 <td class="celda-numero-cuestionario">${c.id ?? ''}</td>
@@ -569,10 +570,17 @@ const CuestionariosManager = {
                     ${estaReservado ? `<div class="text-muted">${(estadoActual === 'grabado') ? `Grabado en jornada ${c.jornadaAsignada}` : `Asignado a jornada ${c.jornadaAsignada}`}</div>` :
                     `<select class="form-select form-select-sm" onchange="cambiarEstadoCuestionario(${c.id}, this.value)">
                         ${getOpcionesEstadoCuestionario(estadoActual)}
-                    </select>${iconoReutilizado}`}
+                    </select>${iconoReutilizado}${esAdminCuestLista && c.jornadaAsignada ? `<div class="text-muted small">Jornada ${c.jornadaAsignada}</div>` : ''}`}
                 </td>
                 <td>${this.contarPreguntasAsignadas(c)}</td>
-                <td>${c.fechaCreacion ? Utils.formatearFecha(String(c.fechaCreacion)) : ''}</td>
+                <td>
+                    <div class="d-flex align-items-center gap-2">
+                        <span>${c.fechaCreacion ? Utils.formatearFecha(String(c.fechaCreacion)) : ''}</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="event.stopPropagation(); CuestionariosManager.mostrarHistorialCuestionario(${c.id})" title="Ver historial de jornadas">
+                            <i class="fas fa-history"></i>
+                        </button>
+                    </div>
+                </td>
                 <td>
                     <button class="btn btn-sm btn-primary me-1" onclick="editarCuestionario(${c.id})" title="Editar cuestionario">
                         <i class="fas fa-edit"></i>
@@ -720,7 +728,7 @@ const CuestionariosManager = {
         tbody.innerHTML = '';
         if (!Array.isArray(cuestionarios) || cuestionarios.length === 0) {
             const tr = document.createElement('tr');
-            tr.innerHTML = '<td colspan="5" class="text-center">No hay cuestionarios</td>';
+            tr.innerHTML = '<td colspan="6" class="text-center">No hay cuestionarios</td>';
             tbody.appendChild(tr);
             return;
         }
@@ -755,6 +763,78 @@ const CuestionariosManager = {
         if (['2NLS', '4NLS', '5NLS'].includes(n)) return 'text-danger fw-bold';
         if (['1LS', '3LS', '5LS'].includes(n)) return 'text-success fw-bold';
         return '';
+    },
+
+    getBadgeColorHistorial(estado) {
+        const colores = {
+            asignado: 'primary',
+            usado: 'success',
+            no_usado: 'warning',
+            reaprovechado: 'info'
+        };
+        return colores[estado] || 'secondary';
+    },
+
+    getEstadoClassHistorial(estado) {
+        const clases = {
+            asignado: 'asignado',
+            usado: 'usado',
+            no_usado: 'no-usado',
+            reaprovechado: 'reaprovechado'
+        };
+        return clases[estado] || '';
+    },
+
+    async mostrarHistorialCuestionario(cuestionarioId) {
+        try {
+            const response = await apiManager.get(`/api/historial-jornadas/cuestionario/${cuestionarioId}`);
+            const historial = response.datos || [];
+            const titulo = document.getElementById('modalHistorialCuestionarioTitulo');
+            if (titulo) {
+                titulo.innerHTML = `<i class="fas fa-history"></i> Historial del cuestionario #${cuestionarioId}`;
+            }
+            this.pintarHistorialCuestionario(historial);
+            const modalEl = document.getElementById('modalHistorialCuestionario');
+            if (!modalEl) throw new Error('No se encontró el modal de historial');
+            new bootstrap.Modal(modalEl).show();
+        } catch (error) {
+            console.error('Error al cargar historial del cuestionario:', error);
+            Toastify({
+                text: 'Error al cargar el historial de jornadas',
+                duration: 3000,
+                close: true,
+                gravity: 'top',
+                position: 'right',
+                style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' }
+            }).showToast();
+        }
+    },
+
+    pintarHistorialCuestionario(historial) {
+        const container = document.getElementById('historialCuestionarioContainer');
+        if (!container) return;
+        if (!historial.length) {
+            container.innerHTML = '<div class="text-center py-3"><p class="text-muted mb-0">No hay historial de jornadas para este cuestionario</p></div>';
+            return;
+        }
+        container.innerHTML = historial.map(item => {
+            const estadoClass = this.getEstadoClassHistorial(item.estadoAsignacion);
+            const fechaAsignacion = item.fechaAsignacion ? new Date(item.fechaAsignacion).toLocaleString() : '';
+            const fechaUso = item.fechaUso ? new Date(item.fechaUso).toLocaleString() : '';
+            const notas = item.notas ? String(item.notas) : '';
+            const etiquetaEstado = item.estadoAsignacion === 'reaprovechado'
+                ? 'Reciclado'
+                : (item.estadoAsignacion || '');
+            return `
+                <div class="historial-item ${estadoClass}">
+                    <h6 class="mb-2">${item.jornadaNombre || 'Jornada'} ${item.jornadaId ? `#${item.jornadaId}` : ''}</h6>
+                    <p class="mb-1"><strong>Estado:</strong> <span class="badge bg-${this.getBadgeColorHistorial(item.estadoAsignacion)}">${etiquetaEstado}</span></p>
+                    ${fechaAsignacion ? `<p class="mb-1"><strong>Asignado:</strong> ${fechaAsignacion}</p>` : ''}
+                    ${fechaUso ? `<p class="mb-1"><strong>Usado:</strong> ${fechaUso}</p>` : ''}
+                    ${notas ? `<p class="mb-1"><strong>Notas:</strong> ${notas}</p>` : ''}
+                </div>
+            `;
+        }).join('');
     },
 };
 
@@ -832,43 +912,85 @@ async function mostrarFormularioCuestionario() {
 
 // Añadir eventos reactivos a los inputs del modal de búsqueda de preguntas
 function inicializarBuscadorPreguntasModal() {
+    const alCambiarFiltro = () => buscarPreguntasModal(0);
+    const nombresDe = (lista) => (Array.isArray(lista) ? lista : [])
+        .map(x => typeof x === 'string' ? x : x?.nombre)
+        .filter(Boolean);
+
     const cargarTematicas = async () => {
         try {
-            const sel = document.getElementById('buscador-tematica-select');
-            if (!sel) return;
-            // cargar temáticas de preguntas (distintas)
             const resp = await fetch('/api/preguntas/tematicas', { headers: authManager.getAuthHeaders() });
             if (!resp.ok) return;
-            const tematicas = await resp.json();
-            sel.innerHTML = '<option value="">Todas las temáticas</option>';
-            (Array.isArray(tematicas) ? tematicas : []).forEach(t => {
-                const nombre = typeof t === 'string' ? t : t?.nombre;
-                if (!nombre) return;
-                const opt = document.createElement('option');
-                opt.value = nombre;
-                opt.textContent = nombre;
-                sel.appendChild(opt);
+            if (typeof FiltroBuscable === 'undefined') return;
+            FiltroBuscable.init({
+                hiddenId: 'buscador-tematica-select',
+                toggleId: 'buscador-tematica-toggle',
+                searchId: 'buscador-tematica-search',
+                optionsId: 'buscador-tematica-options',
+                items: nombresDe(await resp.json()),
+                emptyLabel: 'Todas las temáticas',
+                onChange: alCambiarFiltro
             });
         } catch {}
     };
+    const cargarSubtemas = async () => {
+        try {
+            const resp = await fetch('/api/temas/subtemas', { headers: authManager.getAuthHeaders() });
+            if (!resp.ok) return;
+            if (typeof FiltroBuscable === 'undefined') return;
+            FiltroBuscable.init({
+                hiddenId: 'buscador-subtema-select',
+                toggleId: 'buscador-subtema-toggle',
+                searchId: 'buscador-subtema-search',
+                optionsId: 'buscador-subtema-options',
+                items: nombresDe(await resp.json()),
+                emptyLabel: 'Todos los subtemas',
+                onChange: alCambiarFiltro
+            });
+        } catch {}
+    };
+    const cargarUsuariosAutoria = async () => {
+        try {
+            const selectAutoria = document.getElementById('buscador-autoria');
+            if (!selectAutoria) return;
+            const valorActual = selectAutoria.value || '';
+            const resp = await fetch('/api/usuarios', { headers: authManager.getAuthHeaders() });
+            if (!resp.ok) return;
+            const usuarios = await resp.json();
+            selectAutoria.innerHTML = '<option value="">Autoría (todos)</option>';
+            (Array.isArray(usuarios) ? usuarios : []).forEach(usuario => {
+                const nombre = usuario?.nombre;
+                if (!nombre) return;
+                const option = document.createElement('option');
+                option.value = nombre;
+                option.textContent = nombre;
+                selectAutoria.appendChild(option);
+            });
+            if (valorActual && Array.from(selectAutoria.options).some(o => o.value === valorActual)) {
+                selectAutoria.value = valorActual;
+            }
+        } catch {}
+    };
     cargarTematicas();
+    cargarSubtemas();
+    cargarUsuariosAutoria();
 
-    ['buscador-id', 'buscador-texto', 'buscador-tematica-select', 'buscador-nivel-cuestionario', 'buscador-estado'].forEach(id => {
+    ['buscador-id', 'buscador-texto', 'buscador-nivel-cuestionario', 'buscador-estado', 'buscador-autoria'].forEach(id => {
         const input = document.getElementById(id);
-        if (input) {
-            input.removeEventListener('keyup', input._buscadorHandler || (()=>{}));
-            const handler = () => buscarPreguntasModal(0);
+        if (!input) return;
+        const handler = () => buscarPreguntasModal(0);
+        if (input.tagName === 'SELECT') {
+            input.removeEventListener('change', input._buscadorHandler || (()=>{}));
             input._buscadorHandler = handler;
-            if (input.tagName === 'SELECT') {
-                input.removeEventListener('change', input._buscadorHandler || (()=>{}));
+            input.addEventListener('change', handler);
+        } else {
+            input.removeEventListener('keyup', input._buscadorHandler || (()=>{}));
+            input._buscadorHandler = handler;
+            input.addEventListener('keyup', handler);
+            if (id === 'buscador-id') {
+                input.removeEventListener('change', input._buscadorHandlerChange || (()=>{}));
+                input._buscadorHandlerChange = handler;
                 input.addEventListener('change', handler);
-            } else {
-                input.addEventListener('keyup', handler);
-                if (id === 'buscador-id') {
-                    input.removeEventListener('change', input._buscadorHandlerChange || (()=>{}));
-                    input._buscadorHandlerChange = handler;
-                    input.addEventListener('change', handler);
-                }
             }
         }
     });
@@ -883,8 +1005,15 @@ function abrirSelectorPregunta(nivel, factor = null) {
     if (idInput) idInput.value = '';
     const textoInput = document.getElementById('buscador-texto');
     if (textoInput) textoInput.value = '';
-    const temaSelect = document.getElementById('buscador-tematica-select');
-    if (temaSelect) temaSelect.value = '';
+    if (typeof FiltroBuscable !== 'undefined') {
+        FiltroBuscable.setEmpty('buscador-tematica-select', 'buscador-tematica-toggle', 'Todas las temáticas');
+        FiltroBuscable.setEmpty('buscador-subtema-select', 'buscador-subtema-toggle', 'Todos los subtemas');
+    } else {
+        const temaSelect = document.getElementById('buscador-tematica-select');
+        if (temaSelect) temaSelect.value = '';
+        const subtemaSelect = document.getElementById('buscador-subtema-select');
+        if (subtemaSelect) subtemaSelect.value = '';
+    }
     const nivelSelect = document.getElementById('buscador-nivel-cuestionario');
     // Por defecto filtrar por el nivel del slot al que se va a asignar (1LS, 2NLS, ...)
     if (nivelSelect) {
@@ -897,6 +1026,8 @@ function abrirSelectorPregunta(nivel, factor = null) {
     }
     const estadoSelect = document.getElementById('buscador-estado');
     if (estadoSelect) estadoSelect.value = 'aprobada';
+    const autoriaSelect = document.getElementById('buscador-autoria');
+    if (autoriaSelect) autoriaSelect.value = '';
     inicializarBuscadorPreguntasModal();
     buscarPreguntasModal(0);
     const modal = new bootstrap.Modal(document.getElementById('modal-selector-pregunta'));
@@ -908,8 +1039,10 @@ async function buscarPreguntasModal(page = 0) {
     const id = (document.getElementById('buscador-id')?.value || '').trim();
     const texto = (document.getElementById('buscador-texto')?.value || '').trim();
     const tematica = document.getElementById('buscador-tematica-select')?.value || '';
+    const subtema = document.getElementById('buscador-subtema-select')?.value || '';
     const estadoSel = (document.getElementById('buscador-estado')?.value || 'todos').trim().toLowerCase();
     const filtroNivel = document.getElementById('buscador-nivel-cuestionario')?.value || '';
+    const autoria = (document.getElementById('buscador-autoria')?.value || '').trim();
 
     try {
         const params = new URLSearchParams();
@@ -921,12 +1054,15 @@ async function buscarPreguntasModal(page = 0) {
             // Búsqueda exacta por ID
             params.set('id', id);
             if (tematica) params.set('tematica', tematica);
+            if (subtema) params.set('subtema', subtema);
             if (filtroNivel) params.set('nivel', filtroNivel);
             url = `/api/preguntas/buscar?${params.toString()}`;
         } else {
             if (texto) params.set('texto', texto); // OR pregunta/respuesta
             if (tematica) params.set('tematica', tematica);
+            if (subtema) params.set('subtema', subtema);
             if (filtroNivel) params.set('nivel', filtroNivel);
+            if (autoria) params.set('autoria', autoria);
             // Estado: por defecto 'todos' (aprobada + verificada). Si se elige uno, aplicarlo.
             if (estadoSel === 'aprobada' || estadoSel === 'verificada') {
                 params.set('estado', estadoSel);
@@ -948,16 +1084,35 @@ async function buscarPreguntasModal(page = 0) {
         } else if (estadoSel === 'aprobada' || estadoSel === 'verificada') {
             preguntas = preguntas.filter(p => p.estado === estadoSel);
         }
+        // /buscar no admite autoría: filtrar en cliente cuando hay ID
+        if (id && autoria) {
+            const autoriaLower = autoria.toLowerCase();
+            preguntas = preguntas.filter(p => {
+                const autor = (p.autor || p.creacionUsuarioNombre || '').toLowerCase();
+                return autor.includes(autoriaLower);
+            });
+        }
 
         console.log('[FRONT][CUEST] Preguntas encontradas:', preguntas.length);
         renderPreguntasModal(preguntas, page, data.totalPages || 1);
     } catch (e) {
         console.error('Error en buscarPreguntasModal:', e);
         const tbody = document.getElementById('tbody-selector-pregunta');
-        if (tbody) tbody.innerHTML = '<tr><td colspan="6">No se han podido cargar las preguntas. Inténtalo de nuevo.</td></tr>';
+        if (tbody) tbody.innerHTML = '<tr><td colspan="4">No se han podido cargar las preguntas. Inténtalo de nuevo.</td></tr>';
         const pag = document.getElementById('paginacion-selector-pregunta');
         if (pag) pag.innerHTML = '';
     }
+}
+
+function textoNotasVerificacion(notas) {
+    const texto = String(notas || '')
+        .replace(/\r\n/g, '\n')
+        .split('\n')
+        .map(linea => linea.replace(/^[ \t\u00a0]+/, '').replace(/[ \t]+$/, ''))
+        .join('\n')
+        .trim();
+    if (!texto) return '<span class="text-muted">Sin notas</span>';
+    return Utils.escapeHtml(texto);
 }
 
 function renderPreguntasModal(preguntas, currentPage, totalPages) {
@@ -967,7 +1122,7 @@ function renderPreguntasModal(preguntas, currentPage, totalPages) {
 
     tbody.innerHTML = '';
     if (!preguntas || preguntas.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center">No se encontraron preguntas</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center">No se encontraron preguntas</td></tr>';
         const pag = document.getElementById('paginacion-selector-pregunta');
         if (pag) pag.innerHTML = '';
         return;
@@ -987,19 +1142,16 @@ function renderPreguntasModal(preguntas, currentPage, totalPages) {
 
         row.innerHTML = `
             <td>${pregunta.id}</td>
-            <td colspan="4">
-                <div class="pregunta-item">
-                    <div class="pregunta-texto">${Utils.resaltarCoincidencias(pregunta.pregunta ?? '', terminoBusqueda)}${Utils.sufijoCaracteresPregunta(pregunta.pregunta)}</div>
-                    <div class="respuesta-texto"><strong>Respuesta:</strong> ${Utils.resaltarCoincidencias(pregunta.respuesta ?? '', terminoBusqueda)}</div>
-                    <div class="pregunta-meta">
-                        <small class="text-muted">
-                            Temática: ${pregunta.tematica || 'N/A'} | 
-                            Nivel: <span class="${nivelColor}">${Utils.formatearNivel(pregunta.nivel) || '-'}</span> | 
-                            Estado: ${pregunta.estado || '-'}
-                        </small>
-                    </div>
-                </div>
+            <td>
+                <div>${Utils.resaltarCoincidencias(pregunta.pregunta ?? '', terminoBusqueda)}${Utils.sufijoCaracteresPregunta(pregunta.pregunta)}</div>
+                <small class="text-muted">
+                    Temática: ${pregunta.tematica || 'N/A'} |
+                    Nivel: <span class="${nivelColor}">${Utils.formatearNivel(pregunta.nivel) || '-'}</span> |
+                    Estado: ${pregunta.estado || '-'}
+                </small>
             </td>
+            <td>${Utils.resaltarCoincidencias(pregunta.respuesta ?? '', terminoBusqueda)}</td>
+            <td class="selector-notas">${textoNotasVerificacion(pregunta.notasVerificacion)}</td>
         `;
 
         row.style.cursor = 'pointer';
@@ -1693,12 +1845,9 @@ window.editarCuestionario = async function(id) {
         const estadoElement = document.getElementById('cuestionario-estado');
         if (estadoElement) {
             const estadoActual = cuestionario.estado || 'borrador';
+            const esAdminModal = !!(authManager && authManager.hasRole && authManager.hasRole('ROLE_ADMIN'));
             estadoElement.innerHTML = getOpcionesEstadoCuestionario(estadoActual);
-            if (cuestionario.jornadaAsignada) {
-                estadoElement.disabled = true;
-            } else {
-                estadoElement.disabled = false;
-            }
+            estadoElement.disabled = !!cuestionario.jornadaAsignada && !esAdminModal;
         }
 
         // Mostrar info de jornada asignada en el modal
@@ -1743,7 +1892,7 @@ window.editarCuestionario = async function(id) {
     } catch (e) {
         console.error('Error en editarCuestionario:', e);
         Toastify({ 
-            text: 'Error al cargar cuestionario: ' + e.message, 
+            text: Utils.textoVisible('Error al cargar cuestionario: ', e.message), 
             duration: 3000, 
             close: true, 
             gravity: 'top', 

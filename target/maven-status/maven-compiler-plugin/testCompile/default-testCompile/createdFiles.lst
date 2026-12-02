@@ -41,6 +41,7 @@ com\lsnls\validation\UpperCaseValidatorTest.class
 com\lsnls\entity\ProgramaTest.class
 com\lsnls\service\DataTransformationServiceTest.class
 com\lsnls\service\ValidationServiceTest.class
+com\lsnls\config\JwtAuthenticationFilterTest$1.class
 com\lsnls\controller\ComboControllerTest.class
 com\lsnls\service\JornadaServiceTest.class
 com\lsnls\entity\TematicaTest.class
@@ -60,6 +61,7 @@ com\lsnls\service\BackupServiceFilesystemTest.class
 com\lsnls\entity\PreguntaCuestionarioIdTest.class
 com\lsnls\service\ProgramaServiceTest.class
 com\lsnls\controller\AuthControllerTest.class
+com\lsnls\service\JornadaServiceTest$1.class
 com\lsnls\service\ProgramaRepetidoServiceBusquedaConcursantesTest.class
 com\lsnls\service\JwtServiceTest.class
 com\lsnls\service\ProgramaRepetidoServiceCrearEstadoTest.class

@@ -1,0 +1,373 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UndoService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">LSNLS - Sistema de Gestión de Preguntas y Concursantes</a> &gt; <a href="index.source.html" class="el_package">com.lsnls.service</a> &gt; <span class="el_source">UndoService.java</span></div><h1>UndoService.java</h1><pre class="source lang-java linenums">package com.lsnls.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lsnls.entity.Usuario;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.*;
+import java.util.regex.Pattern;
+
+/**
+ * Sistema de deshacer respaldado por backend.
+ *
+ * Cada operación compleja (borrados, cambios de estado con cascada...) registra,
+ * dentro de su misma transacción, la lista de acciones inversas necesarias para
+ * revertirla: reinsertar filas borradas (conservando su id) y restaurar campos
+ * a sus valores previos. El frontend recibe el id de la operación en la cabecera
+ * X-Undo-Operacion-Id y puede revertirla con POST /api/undo/{id}.
+ *
+ * Reglas: el undo es por usuario (solo el autor puede deshacer), se conservan
+ * como máximo 50 operaciones por usuario y caducan a la hora.
+ */
+@Service
+<span class="fc" id="L28">@lombok.extern.slf4j.Slf4j</span>
+<span class="nc" id="L29">public class UndoService {</span>
+
+    public static final String HEADER_OPERACION = &quot;X-Undo-Operacion-Id&quot;;
+
+    private static final int MAX_OPERACIONES_POR_USUARIO = 50;
+    private static final int MAX_ANTIGUEDAD_MINUTOS = 60;
+
+    /** Tablas sobre las que se permite ejecutar acciones de undo. */
+<span class="fc" id="L37">    private static final Set&lt;String&gt; TABLAS_PERMITIDAS = Set.of(</span>
+            &quot;jornadas&quot;, &quot;cuestionarios&quot;, &quot;combos&quot;, &quot;preguntas&quot;, &quot;programas&quot;, &quot;concursantes&quot;,
+            &quot;jornadas_cuestionarios&quot;, &quot;jornadas_combos&quot;, &quot;cuestionarios_preguntas&quot;,
+            &quot;combos_preguntas&quot;, &quot;historial_jornadas&quot;,
+            &quot;tematicas_preguntas&quot;, &quot;tematicas_combos&quot;, &quot;subtemas_preguntas&quot;,
+            &quot;programas_repetidos&quot;, &quot;programas_repetidos_concursantes&quot;);
+
+<span class="fc" id="L44">    private static final Pattern IDENTIFICADOR_VALIDO = Pattern.compile(&quot;[a-zA-Z_][a-zA-Z0-9_]*&quot;);</span>
+
+    /** Id de la última operación registrada en este hilo, para exponerla como cabecera HTTP. */
+<span class="fc" id="L47">    private static final ThreadLocal&lt;Long&gt; ULTIMA_OPERACION = new ThreadLocal&lt;&gt;();</span>
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private AuthorizationService authorizationService;
+
+<span class="nc" id="L55">    private final ObjectMapper objectMapper = new ObjectMapper();</span>
+
+    /** Devuelve y limpia el id de la última operación registrada en este hilo. */
+    public static Long consumirUltimaOperacionId() {
+<span class="nc" id="L59">        Long id = ULTIMA_OPERACION.get();</span>
+<span class="nc" id="L60">        ULTIMA_OPERACION.remove();</span>
+<span class="nc" id="L61">        return id;</span>
+    }
+
+    // ==================== SNAPSHOTS ====================
+
+    /** Copia completa de una fila por id, con valores serializables a JSON. */
+    public Map&lt;String, Object&gt; snapshotFila(String tabla, Object id) {
+<span class="nc" id="L68">        validarTabla(tabla);</span>
+<span class="nc" id="L69">        List&lt;Map&lt;String, Object&gt;&gt; filas = jdbcTemplate.queryForList(</span>
+                &quot;SELECT * FROM &quot; + tabla + &quot; WHERE id = ?&quot;, id);
+<span class="nc bnc" id="L71" title="All 2 branches missed.">        return filas.isEmpty() ? null : normalizarFila(filas.get(0));</span>
+    }
+
+    /** Copia completa de las filas que cumplen campo = valor. */
+    public List&lt;Map&lt;String, Object&gt;&gt; snapshotFilas(String tabla, String campo, Object valor) {
+<span class="nc" id="L76">        validarTabla(tabla);</span>
+<span class="nc" id="L77">        validarIdentificador(campo);</span>
+<span class="nc" id="L78">        List&lt;Map&lt;String, Object&gt;&gt; filas = jdbcTemplate.queryForList(</span>
+                &quot;SELECT * FROM &quot; + tabla + &quot; WHERE `&quot; + campo + &quot;` = ?&quot;, valor);
+<span class="nc" id="L80">        List&lt;Map&lt;String, Object&gt;&gt; resultado = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L81" title="All 2 branches missed.">        for (Map&lt;String, Object&gt; fila : filas) {</span>
+<span class="nc" id="L82">            resultado.add(normalizarFila(fila));</span>
+<span class="nc" id="L83">        }</span>
+<span class="nc" id="L84">        return resultado;</span>
+    }
+
+    // ==================== CONSTRUCCIÓN DE ACCIONES ====================
+
+    public static Map&lt;String, Object&gt; accionInsertarFila(String tabla, Map&lt;String, Object&gt; datos) {
+<span class="fc" id="L90">        Map&lt;String, Object&gt; accion = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L91">        accion.put(&quot;tipo&quot;, &quot;insertar_fila&quot;);</span>
+<span class="fc" id="L92">        accion.put(&quot;tabla&quot;, tabla);</span>
+<span class="fc" id="L93">        accion.put(&quot;datos&quot;, datos);</span>
+<span class="fc" id="L94">        return accion;</span>
+    }
+
+    public static Map&lt;String, Object&gt; accionActualizarCampos(String tabla, Object id, Map&lt;String, Object&gt; campos) {
+<span class="fc" id="L98">        Map&lt;String, Object&gt; accion = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L99">        accion.put(&quot;tipo&quot;, &quot;actualizar_campos&quot;);</span>
+<span class="fc" id="L100">        accion.put(&quot;tabla&quot;, tabla);</span>
+<span class="fc" id="L101">        accion.put(&quot;id&quot;, id);</span>
+<span class="fc" id="L102">        accion.put(&quot;campos&quot;, campos);</span>
+<span class="fc" id="L103">        return accion;</span>
+    }
+
+    public static Map&lt;String, Object&gt; accionEliminarFila(String tabla, Object id) {
+<span class="nc" id="L107">        Map&lt;String, Object&gt; accion = new LinkedHashMap&lt;&gt;();</span>
+<span class="nc" id="L108">        accion.put(&quot;tipo&quot;, &quot;eliminar_fila&quot;);</span>
+<span class="nc" id="L109">        accion.put(&quot;tabla&quot;, tabla);</span>
+<span class="nc" id="L110">        accion.put(&quot;id&quot;, id);</span>
+<span class="nc" id="L111">        return accion;</span>
+    }
+
+    public static Map&lt;String, Object&gt; accionEliminarFilas(String tabla, String campo, Object valor) {
+<span class="nc" id="L115">        Map&lt;String, Object&gt; accion = new LinkedHashMap&lt;&gt;();</span>
+<span class="nc" id="L116">        accion.put(&quot;tipo&quot;, &quot;eliminar_filas&quot;);</span>
+<span class="nc" id="L117">        accion.put(&quot;tabla&quot;, tabla);</span>
+<span class="nc" id="L118">        accion.put(&quot;campo&quot;, campo);</span>
+<span class="nc" id="L119">        accion.put(&quot;valor&quot;, valor);</span>
+<span class="nc" id="L120">        return accion;</span>
+    }
+
+    public static Long extraerId(Map&lt;String, Object&gt; fila) {
+<span class="nc bnc" id="L124" title="All 2 branches missed.">        if (fila == null) {</span>
+<span class="nc" id="L125">            return null;</span>
+        }
+<span class="nc" id="L127">        Object id = fila.get(&quot;id&quot;);</span>
+<span class="nc bnc" id="L128" title="All 2 branches missed.">        if (id instanceof Number) {</span>
+<span class="nc" id="L129">            return ((Number) id).longValue();</span>
+        }
+<span class="nc bnc" id="L131" title="All 4 branches missed.">        if (id instanceof String &amp;&amp; !((String) id).isBlank()) {</span>
+            try {
+<span class="nc" id="L133">                return Long.valueOf((String) id);</span>
+<span class="nc" id="L134">            } catch (NumberFormatException e) {</span>
+<span class="nc" id="L135">                return null;</span>
+            }
+        }
+<span class="nc" id="L138">        return null;</span>
+    }
+
+    public static Set&lt;Long&gt; extraerIds(List&lt;Map&lt;String, Object&gt;&gt; filas) {
+<span class="nc" id="L142">        Set&lt;Long&gt; ids = new HashSet&lt;&gt;();</span>
+<span class="nc bnc" id="L143" title="All 2 branches missed.">        if (filas == null) {</span>
+<span class="nc" id="L144">            return ids;</span>
+        }
+<span class="nc bnc" id="L146" title="All 2 branches missed.">        for (Map&lt;String, Object&gt; fila : filas) {</span>
+<span class="nc" id="L147">            Long id = extraerId(fila);</span>
+<span class="nc bnc" id="L148" title="All 2 branches missed.">            if (id != null) {</span>
+<span class="nc" id="L149">                ids.add(id);</span>
+            }
+<span class="nc" id="L151">        }</span>
+<span class="nc" id="L152">        return ids;</span>
+    }
+
+    /** Filas actuales de `campo = valor` cuyo id no estaba en el conjunto previo. */
+    public List&lt;Map&lt;String, Object&gt;&gt; snapshotFilasNuevas(String tabla, String campo, Object valor, Set&lt;Long&gt; idsPrevios) {
+<span class="nc" id="L157">        List&lt;Map&lt;String, Object&gt;&gt; ahora = snapshotFilas(tabla, campo, valor);</span>
+<span class="nc bnc" id="L158" title="All 4 branches missed.">        if (idsPrevios == null || idsPrevios.isEmpty()) {</span>
+<span class="nc" id="L159">            return ahora;</span>
+        }
+<span class="nc" id="L161">        List&lt;Map&lt;String, Object&gt;&gt; nuevas = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L162" title="All 2 branches missed.">        for (Map&lt;String, Object&gt; fila : ahora) {</span>
+<span class="nc" id="L163">            Long id = extraerId(fila);</span>
+<span class="nc bnc" id="L164" title="All 4 branches missed.">            if (id == null || !idsPrevios.contains(id)) {</span>
+<span class="nc" id="L165">                nuevas.add(fila);</span>
+            }
+<span class="nc" id="L167">        }</span>
+<span class="nc" id="L168">        return nuevas;</span>
+    }
+
+    // ==================== REGISTRO ====================
+
+    /**
+     * Registra una operación deshacible para el usuario actual. Participa en la
+     * transacción del llamador: si la operación principal falla, el registro se
+     * revierte con ella. Nunca lanza excepción para no romper la operación principal.
+     */
+    public void registrar(String tipoOperacion, String descripcion, List&lt;Map&lt;String, Object&gt;&gt; acciones) {
+        try {
+<span class="nc bnc" id="L180" title="All 4 branches missed.">            if (acciones == null || acciones.isEmpty()) {</span>
+<span class="nc" id="L181">                return;</span>
+            }
+<span class="nc" id="L183">            Optional&lt;Usuario&gt; usuario = authorizationService.getCurrentUser();</span>
+<span class="nc bnc" id="L184" title="All 2 branches missed.">            if (usuario.isEmpty()) {</span>
+<span class="nc" id="L185">                return;</span>
+            }
+<span class="nc" id="L187">            Long usuarioId = usuario.get().getId();</span>
+<span class="nc" id="L188">            String json = objectMapper.writeValueAsString(Collections.singletonMap(&quot;acciones&quot;, acciones));</span>
+<span class="nc" id="L189">            jdbcTemplate.update(</span>
+                    &quot;INSERT INTO operaciones_undo (usuario_id, tipo_operacion, descripcion, datos_undo, fecha_creacion, deshecha) &quot;
+                            + &quot;VALUES (?, ?, ?, ?, NOW(6), 0)&quot;,
+                    usuarioId, tipoOperacion, descripcion, json);
+<span class="nc" id="L193">            Long operacionId = jdbcTemplate.queryForObject(&quot;SELECT LAST_INSERT_ID()&quot;, Long.class);</span>
+<span class="nc" id="L194">            ULTIMA_OPERACION.set(operacionId);</span>
+<span class="nc" id="L195">            limpiarAntiguas(usuarioId);</span>
+<span class="nc" id="L196">        } catch (Exception e) {</span>
+<span class="nc" id="L197">            log.warn(&quot;[UNDO] No se pudo registrar la operación deshacible '&quot; + tipoOperacion + &quot;': &quot; + e.getMessage());</span>
+<span class="nc" id="L198">        }</span>
+<span class="nc" id="L199">    }</span>
+
+    private void limpiarAntiguas(Long usuarioId) {
+<span class="nc" id="L202">        jdbcTemplate.update(</span>
+                &quot;DELETE FROM operaciones_undo WHERE usuario_id = ? AND fecha_creacion &lt; NOW(6) - INTERVAL &quot; + MAX_ANTIGUEDAD_MINUTOS + &quot; MINUTE&quot;,
+                usuarioId);
+<span class="nc" id="L205">        jdbcTemplate.update(</span>
+                &quot;DELETE FROM operaciones_undo WHERE usuario_id = ? AND id NOT IN (&quot;
+                        + &quot;SELECT id FROM (SELECT id FROM operaciones_undo WHERE usuario_id = ? &quot;
+                        + &quot;ORDER BY id DESC LIMIT &quot; + MAX_OPERACIONES_POR_USUARIO + &quot;) t)&quot;,
+                usuarioId, usuarioId);
+<span class="nc" id="L210">    }</span>
+
+    // ==================== DESHACER ====================
+
+    /**
+     * Revierte una operación registrada. Solo el autor puede deshacerla, una vez,
+     * y dentro de la hora siguiente. Devuelve la descripción de lo deshecho.
+     */
+    @Transactional
+    @SuppressWarnings(&quot;unchecked&quot;)
+    public String deshacer(Long operacionId) {
+<span class="nc" id="L221">        Usuario usuario = authorizationService.getCurrentUser()</span>
+<span class="nc" id="L222">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Usuario no autenticado&quot;));</span>
+
+<span class="nc" id="L224">        List&lt;Map&lt;String, Object&gt;&gt; filas = jdbcTemplate.queryForList(</span>
+                &quot;SELECT * FROM operaciones_undo WHERE id = ?&quot;, operacionId);
+<span class="nc bnc" id="L226" title="All 2 branches missed.">        if (filas.isEmpty()) {</span>
+<span class="nc" id="L227">            throw new IllegalArgumentException(&quot;La operación ya no está disponible para deshacer&quot;);</span>
+        }
+<span class="nc" id="L229">        Map&lt;String, Object&gt; operacion = filas.get(0);</span>
+
+<span class="nc" id="L231">        Number opUsuarioId = (Number) operacion.get(&quot;usuario_id&quot;);</span>
+<span class="nc bnc" id="L232" title="All 4 branches missed.">        if (opUsuarioId == null || opUsuarioId.longValue() != usuario.getId()) {</span>
+<span class="nc" id="L233">            throw new IllegalArgumentException(&quot;Solo puedes deshacer tus propias operaciones&quot;);</span>
+        }
+
+<span class="nc" id="L236">        Object deshechaObj = operacion.get(&quot;deshecha&quot;);</span>
+<span class="nc bnc" id="L237" title="All 6 branches missed.">        boolean deshecha = (deshechaObj instanceof Boolean &amp;&amp; (Boolean) deshechaObj)</span>
+<span class="nc bnc" id="L238" title="All 2 branches missed.">                || (deshechaObj instanceof Number &amp;&amp; ((Number) deshechaObj).intValue() != 0);</span>
+<span class="nc bnc" id="L239" title="All 2 branches missed.">        if (deshecha) {</span>
+<span class="nc" id="L240">            throw new IllegalArgumentException(&quot;Esta operación ya fue deshecha&quot;);</span>
+        }
+
+<span class="nc" id="L243">        Object fechaObj = operacion.get(&quot;fecha_creacion&quot;);</span>
+<span class="nc bnc" id="L244" title="All 2 branches missed.">        if (fechaObj instanceof Timestamp) {</span>
+<span class="nc" id="L245">            Instant limite = Instant.now().minusSeconds(60L * MAX_ANTIGUEDAD_MINUTOS);</span>
+<span class="nc bnc" id="L246" title="All 2 branches missed.">            if (((Timestamp) fechaObj).toInstant().isBefore(limite)) {</span>
+<span class="nc" id="L247">                throw new IllegalArgumentException(&quot;La operación tiene más de 1 hora y ya no se puede deshacer&quot;);</span>
+            }
+        }
+
+        List&lt;Map&lt;String, Object&gt;&gt; acciones;
+        try {
+<span class="nc" id="L253">            Map&lt;String, Object&gt; payload = objectMapper.readValue((String) operacion.get(&quot;datos_undo&quot;), Map.class);</span>
+<span class="nc" id="L254">            acciones = (List&lt;Map&lt;String, Object&gt;&gt;) payload.get(&quot;acciones&quot;);</span>
+<span class="nc" id="L255">        } catch (Exception e) {</span>
+<span class="nc" id="L256">            throw new IllegalStateException(&quot;No se pudo interpretar la operación de undo: &quot; + e.getMessage());</span>
+<span class="nc" id="L257">        }</span>
+
+<span class="nc bnc" id="L259" title="All 2 branches missed.">        for (Map&lt;String, Object&gt; accion : acciones) {</span>
+<span class="nc" id="L260">            ejecutarAccion(accion);</span>
+<span class="nc" id="L261">        }</span>
+
+<span class="nc" id="L263">        jdbcTemplate.update(&quot;UPDATE operaciones_undo SET deshecha = 1 WHERE id = ?&quot;, operacionId);</span>
+<span class="nc" id="L264">        return (String) operacion.get(&quot;descripcion&quot;);</span>
+    }
+
+    @SuppressWarnings(&quot;unchecked&quot;)
+    private void ejecutarAccion(Map&lt;String, Object&gt; accion) {
+<span class="nc" id="L269">        String tipo = (String) accion.get(&quot;tipo&quot;);</span>
+<span class="nc" id="L270">        String tabla = (String) accion.get(&quot;tabla&quot;);</span>
+<span class="nc" id="L271">        validarTabla(tabla);</span>
+
+<span class="nc bnc" id="L273" title="All 2 branches missed.">        if (&quot;insertar_fila&quot;.equals(tipo)) {</span>
+<span class="nc" id="L274">            insertarFila(tabla, (Map&lt;String, Object&gt;) accion.get(&quot;datos&quot;));</span>
+<span class="nc bnc" id="L275" title="All 2 branches missed.">        } else if (&quot;actualizar_campos&quot;.equals(tipo)) {</span>
+<span class="nc" id="L276">            actualizarCampos(tabla, accion.get(&quot;id&quot;), (Map&lt;String, Object&gt;) accion.get(&quot;campos&quot;));</span>
+<span class="nc bnc" id="L277" title="All 2 branches missed.">        } else if (&quot;eliminar_fila&quot;.equals(tipo)) {</span>
+<span class="nc" id="L278">            eliminarFila(tabla, accion.get(&quot;id&quot;));</span>
+<span class="nc bnc" id="L279" title="All 2 branches missed.">        } else if (&quot;eliminar_filas&quot;.equals(tipo)) {</span>
+<span class="nc" id="L280">            eliminarFilas(tabla, (String) accion.get(&quot;campo&quot;), accion.get(&quot;valor&quot;));</span>
+        } else {
+<span class="nc" id="L282">            throw new IllegalStateException(&quot;Acción de undo desconocida: &quot; + tipo);</span>
+        }
+<span class="nc" id="L284">    }</span>
+
+    private void insertarFila(String tabla, Map&lt;String, Object&gt; datos) {
+<span class="nc bnc" id="L287" title="All 4 branches missed.">        if (datos == null || datos.isEmpty()) {</span>
+<span class="nc" id="L288">            return;</span>
+        }
+<span class="nc" id="L290">        List&lt;String&gt; columnas = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L291">        List&lt;Object&gt; valores = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L292" title="All 2 branches missed.">        for (Map.Entry&lt;String, Object&gt; entrada : datos.entrySet()) {</span>
+<span class="nc" id="L293">            validarIdentificador(entrada.getKey());</span>
+<span class="nc" id="L294">            columnas.add(&quot;`&quot; + entrada.getKey() + &quot;`&quot;);</span>
+<span class="nc" id="L295">            valores.add(entrada.getValue());</span>
+<span class="nc" id="L296">        }</span>
+<span class="nc" id="L297">        StringBuilder placeholders = new StringBuilder();</span>
+<span class="nc bnc" id="L298" title="All 2 branches missed.">        for (int i = 0; i &lt; columnas.size(); i++) {</span>
+<span class="nc bnc" id="L299" title="All 2 branches missed.">            placeholders.append(i &gt; 0 ? &quot;, ?&quot; : &quot;?&quot;);</span>
+        }
+<span class="nc" id="L301">        String sql = &quot;INSERT INTO &quot; + tabla + &quot; (&quot; + String.join(&quot;, &quot;, columnas) + &quot;) VALUES (&quot; + placeholders + &quot;)&quot;;</span>
+<span class="nc" id="L302">        jdbcTemplate.update(sql, valores.toArray());</span>
+<span class="nc" id="L303">    }</span>
+
+    private void actualizarCampos(String tabla, Object id, Map&lt;String, Object&gt; campos) {
+<span class="nc bnc" id="L306" title="All 6 branches missed.">        if (id == null || campos == null || campos.isEmpty()) {</span>
+<span class="nc" id="L307">            return;</span>
+        }
+<span class="nc" id="L309">        List&lt;String&gt; asignaciones = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L310">        List&lt;Object&gt; valores = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L311" title="All 2 branches missed.">        for (Map.Entry&lt;String, Object&gt; entrada : campos.entrySet()) {</span>
+<span class="nc" id="L312">            validarIdentificador(entrada.getKey());</span>
+<span class="nc" id="L313">            asignaciones.add(&quot;`&quot; + entrada.getKey() + &quot;` = ?&quot;);</span>
+<span class="nc" id="L314">            valores.add(entrada.getValue());</span>
+<span class="nc" id="L315">        }</span>
+<span class="nc" id="L316">        valores.add(id);</span>
+<span class="nc" id="L317">        String sql = &quot;UPDATE &quot; + tabla + &quot; SET &quot; + String.join(&quot;, &quot;, asignaciones) + &quot; WHERE id = ?&quot;;</span>
+<span class="nc" id="L318">        jdbcTemplate.update(sql, valores.toArray());</span>
+<span class="nc" id="L319">    }</span>
+
+    private void eliminarFila(String tabla, Object id) {
+<span class="nc bnc" id="L322" title="All 2 branches missed.">        if (id == null) {</span>
+<span class="nc" id="L323">            return;</span>
+        }
+<span class="nc bnc" id="L325" title="All 2 branches missed.">        if (&quot;combos&quot;.equals(tabla)) {</span>
+            // Quitar FKs que impedirían borrar un combo creado por reciclaje/reaprovechar.
+<span class="nc" id="L327">            jdbcTemplate.update(&quot;UPDATE concursantes SET combo_id = NULL WHERE combo_id = ?&quot;, id);</span>
+<span class="nc" id="L328">            jdbcTemplate.update(&quot;DELETE FROM combos_preguntas WHERE combo_id = ?&quot;, id);</span>
+<span class="nc" id="L329">            jdbcTemplate.update(&quot;DELETE FROM historial_jornadas WHERE combo_id = ?&quot;, id);</span>
+<span class="nc" id="L330">            jdbcTemplate.update(&quot;DELETE FROM jornadas_combos WHERE combo_id = ?&quot;, id);</span>
+        }
+<span class="nc" id="L332">        jdbcTemplate.update(&quot;DELETE FROM &quot; + tabla + &quot; WHERE id = ?&quot;, id);</span>
+<span class="nc" id="L333">    }</span>
+
+    private void eliminarFilas(String tabla, String campo, Object valor) {
+<span class="nc bnc" id="L336" title="All 2 branches missed.">        if (valor == null) {</span>
+<span class="nc" id="L337">            return;</span>
+        }
+<span class="nc" id="L339">        validarIdentificador(campo);</span>
+<span class="nc" id="L340">        jdbcTemplate.update(&quot;DELETE FROM &quot; + tabla + &quot; WHERE `&quot; + campo + &quot;` = ?&quot;, valor);</span>
+<span class="nc" id="L341">    }</span>
+
+    // ==================== UTILIDADES ====================
+
+    /** Convierte tipos SQL no serializables (fechas, binarios) a representaciones aptas para JSON y reinserción. */
+    private Map&lt;String, Object&gt; normalizarFila(Map&lt;String, Object&gt; fila) {
+<span class="nc" id="L347">        Map&lt;String, Object&gt; normalizada = new LinkedHashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L348" title="All 2 branches missed.">        for (Map.Entry&lt;String, Object&gt; entrada : fila.entrySet()) {</span>
+<span class="nc" id="L349">            Object valor = entrada.getValue();</span>
+<span class="nc bnc" id="L350" title="All 8 branches missed.">            if (valor instanceof Timestamp || valor instanceof java.sql.Date || valor instanceof java.sql.Time</span>
+                    || valor instanceof java.time.temporal.Temporal) {
+<span class="nc" id="L352">                valor = valor.toString();</span>
+<span class="nc bnc" id="L353" title="All 2 branches missed.">            } else if (valor instanceof byte[]) {</span>
+<span class="nc" id="L354">                valor = Base64.getEncoder().encodeToString((byte[]) valor);</span>
+            }
+<span class="nc" id="L356">            normalizada.put(entrada.getKey(), valor);</span>
+<span class="nc" id="L357">        }</span>
+<span class="nc" id="L358">        return normalizada;</span>
+    }
+
+    private void validarTabla(String tabla) {
+<span class="nc bnc" id="L362" title="All 4 branches missed.">        if (tabla == null || !TABLAS_PERMITIDAS.contains(tabla)) {</span>
+<span class="nc" id="L363">            throw new IllegalStateException(&quot;Tabla no permitida en operaciones de undo: &quot; + tabla);</span>
+        }
+<span class="nc" id="L365">    }</span>
+
+    private void validarIdentificador(String nombre) {
+<span class="nc bnc" id="L368" title="All 4 branches missed.">        if (nombre == null || !IDENTIFICADOR_VALIDO.matcher(nombre).matches()) {</span>
+<span class="nc" id="L369">            throw new IllegalStateException(&quot;Identificador no válido en operación de undo: &quot; + nombre);</span>
+        }
+<span class="nc" id="L371">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

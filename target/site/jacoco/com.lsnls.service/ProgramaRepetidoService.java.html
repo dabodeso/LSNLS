@@ -1,0 +1,1169 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ProgramaRepetidoService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">LSNLS - Sistema de Gestión de Preguntas y Concursantes</a> &gt; <a href="index.source.html" class="el_package">com.lsnls.service</a> &gt; <span class="el_source">ProgramaRepetidoService.java</span></div><h1>ProgramaRepetidoService.java</h1><pre class="source lang-java linenums">package com.lsnls.service;
+
+import com.lsnls.dto.ConcursanteDTO;
+import com.lsnls.dto.ConcursanteEmitidoOpcionDTO;
+import com.lsnls.dto.CrearProgramaRepetidoDTO;
+import com.lsnls.dto.ProgramaEmitidoOpcionDTO;
+import com.lsnls.dto.ProgramaRepetidoDTO;
+import com.lsnls.dto.ResultadoBusquedaDTO;
+import com.lsnls.entity.Concursante;
+import com.lsnls.entity.Programa;
+import com.lsnls.entity.ProgramaConcursante;
+import com.lsnls.entity.ProgramaRepetido;
+import com.lsnls.entity.ProgramaRepetidoConcursante;
+import com.lsnls.repository.ConcursanteRepository;
+import com.lsnls.repository.ProgramaConcursanteRepository;
+import com.lsnls.repository.ProgramaRepetidoConcursanteRepository;
+import com.lsnls.repository.ProgramaRepetidoRepository;
+import com.lsnls.repository.ProgramaRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceContext;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+@Service
+<span class="nc" id="L42">public class ProgramaRepetidoService {</span>
+
+<span class="nc" id="L44">    static final List&lt;String&gt; ESCALA_VALORACION = List.of(</span>
+            &quot;1&quot;, &quot;1+&quot;, &quot;2-&quot;, &quot;2&quot;, &quot;2+&quot;, &quot;3-&quot;, &quot;3&quot;, &quot;3+&quot;);
+
+<span class="nc" id="L47">    private static final Set&lt;String&gt; TIPOS = Set.of(&quot;REPE&quot;, &quot;LB&quot;, &quot;VB&quot;, &quot;VERANO&quot;);</span>
+<span class="nc" id="L48">    private static final Set&lt;String&gt; CAMPOS_EDITABLES = Set.of(</span>
+            &quot;codigo&quot;, &quot;temporada&quot;, &quot;fechaEmision&quot;, &quot;estado&quot;, &quot;creditosEspeciales&quot;, &quot;notas&quot;);
+<span class="nc" id="L50">    private static final Set&lt;String&gt; ESTADOS_ASIGNABLES = Set.of(&quot;grabado&quot;, &quot;editado&quot;, &quot;emitido&quot;);</span>
+    private static final int MAX_CONCURSANTES = 3;
+    /** Página de concursantes sueltos al crear un repetido. */
+    public static final int TAMANO_PAGINA_CONCURSANTES_ORIGEN = 25;
+    public static final int TAMANO_PAGINA_PROGRAMAS_ORIGEN = 25;
+    private static final int TAMANO_PAGINA_MAXIMO = 100;
+
+    @Autowired
+    private ProgramaRepetidoRepository programaRepetidoRepository;
+
+    @Autowired
+    private ProgramaRepetidoConcursanteRepository enlaceRepository;
+
+    @Autowired
+    private ConcursanteRepository concursanteRepository;
+
+    @Autowired
+    private ConcursanteService concursanteService;
+
+    @Autowired
+    private ProgramaRepository programaRepository;
+
+    @Autowired
+    private AuthorizationService authorizationService;
+
+    @Autowired
+    private ProgramaConcursanteRepository programaConcursanteRepository;
+
+    @Autowired
+    private UndoService undoService;
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    /** Cubre el cálculo del código y el insert para que dos altas no reciban el mismo número. */
+<span class="nc" id="L85">    private final Object asignacionCodigoLock = new Object();</span>
+
+    public List&lt;ProgramaRepetidoDTO&gt; findAll() {
+<span class="nc" id="L88">        List&lt;ProgramaRepetido&gt; todos = new ArrayList&lt;&gt;(programaRepetidoRepository.findAll());</span>
+<span class="nc" id="L89">        todos.sort(Comparator</span>
+<span class="nc" id="L90">                .comparing(ProgramaRepetido::getFechaEmision, Comparator.nullsFirst(Comparator.reverseOrder()))</span>
+<span class="nc" id="L91">                .thenComparing(ProgramaRepetido::getId, Comparator.nullsLast(Comparator.reverseOrder())));</span>
+<span class="nc" id="L92">        return todos.stream().map(this::toDto).collect(Collectors.toList());</span>
+    }
+
+    public ProgramaRepetidoDTO findById(Long id) {
+<span class="nc" id="L96">        return toDto(exigirRepetido(id));</span>
+    }
+
+    public List&lt;ConcursanteDTO&gt; findConcursantes(Long repetidoId) {
+<span class="nc" id="L100">        exigirRepetido(repetidoId);</span>
+<span class="nc" id="L101">        List&lt;ProgramaRepetidoConcursante&gt; enlaces = enlaceRepository</span>
+<span class="nc" id="L102">                .findByProgramaRepetidoIdOrderByOrdenEscaletaAsc(repetidoId);</span>
+<span class="nc bnc" id="L103" title="All 2 branches missed.">        if (enlaces.isEmpty()) {</span>
+<span class="nc" id="L104">            return List.of();</span>
+        }
+<span class="nc" id="L106">        Map&lt;Long, Concursante&gt; porId = concursanteRepository.findAllById(</span>
+<span class="nc" id="L107">                enlaces.stream().map(ProgramaRepetidoConcursante::getConcursanteId).collect(Collectors.toList()))</span>
+<span class="nc" id="L108">                .stream()</span>
+<span class="nc" id="L109">                .collect(Collectors.toMap(Concursante::getId, concursante -&gt; concursante));</span>
+<span class="nc" id="L110">        List&lt;ConcursanteDTO&gt; resultado = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L111" title="All 2 branches missed.">        for (ProgramaRepetidoConcursante enlace : enlaces) {</span>
+<span class="nc" id="L112">            Concursante concursante = porId.get(enlace.getConcursanteId());</span>
+<span class="nc bnc" id="L113" title="All 2 branches missed.">            if (concursante == null) {</span>
+<span class="nc" id="L114">                continue;</span>
+            }
+<span class="nc" id="L116">            ConcursanteDTO dto = concursanteService.copiarDto(concursante);</span>
+<span class="nc" id="L117">            dto.setOrdenEscaleta(enlace.getOrdenEscaleta());</span>
+<span class="nc" id="L118">            resultado.add(dto);</span>
+<span class="nc" id="L119">        }</span>
+<span class="nc bnc" id="L120" title="All 2 branches missed.">        resultado.sort(Comparator.comparing(dto -&gt; dto.getOrdenEscaleta() == null ? Integer.MAX_VALUE : dto.getOrdenEscaleta()));</span>
+<span class="nc" id="L121">        return resultado;</span>
+    }
+
+    public Page&lt;ConcursanteDTO&gt; findDisponibles(Long repetidoId, Pageable pageable, String busqueda, String estado) {
+<span class="nc" id="L125">        exigirRepetido(repetidoId);</span>
+<span class="nc" id="L126">        return concursanteService.findDisponiblesParaRepetido(pageable, busqueda, estado, repetidoId);</span>
+    }
+
+    public String siguienteCodigoSugerido(String tipo, Integer temporada) {
+<span class="nc" id="L130">        String tipoNormalizado = normalizarTipo(tipo);</span>
+<span class="nc bnc" id="L131" title="All 4 branches missed.">        if (temporada == null || temporada &lt; 1) {</span>
+<span class="nc" id="L132">            throw new IllegalArgumentException(&quot;La temporada es obligatoria para sugerir el código.&quot;);</span>
+        }
+<span class="nc" id="L134">        return String.valueOf(siguienteCodigoNumerico(tipoNormalizado, temporada));</span>
+    }
+
+    public ResultadoBusquedaDTO&lt;ProgramaEmitidoOpcionDTO&gt; buscarProgramasEmitidos(
+            String fechaEmision, String codigo, String valoracionMinima, int page) {
+<span class="nc" id="L139">        Integer minimo = indiceValoracionMinima(valoracionMinima);</span>
+<span class="nc" id="L140">        LocalDate fecha = parseFechaFiltro(fechaEmision);</span>
+<span class="nc" id="L141">        IndiceEmitidos indice = indiceEmitidos();</span>
+<span class="nc" id="L142">        List&lt;ProgramaEmitidoOpcionDTO&gt; coinciden = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L143" title="All 2 branches missed.">        for (Programa programa : indice.programas) {</span>
+<span class="nc bnc" id="L144" title="All 4 branches missed.">            if (fecha != null &amp;&amp; !fecha.equals(programa.getFechaEmision())) {</span>
+<span class="nc" id="L145">                continue;</span>
+            }
+<span class="nc bnc" id="L147" title="All 2 branches missed.">            if (!coincideCodigo(programa, codigo)) {</span>
+<span class="nc" id="L148">                continue;</span>
+            }
+<span class="nc" id="L150">            List&lt;ConcursanteOrden&gt; concursantes = indice.porPrograma.getOrDefault(programa.getId(), List.of());</span>
+<span class="nc bnc" id="L151" title="All 2 branches missed.">            if (!programaCumpleValoracion(concursantes, minimo)) {</span>
+<span class="nc" id="L152">                continue;</span>
+            }
+<span class="nc" id="L154">            coinciden.add(opcionPrograma(programa, concursantes));</span>
+<span class="nc" id="L155">        }</span>
+<span class="nc" id="L156">        coinciden.sort(Comparator</span>
+<span class="nc" id="L157">                .comparing(ProgramaEmitidoOpcionDTO::getFechaEmision, Comparator.nullsLast(Comparator.reverseOrder()))</span>
+<span class="nc bnc" id="L158" title="All 2 branches missed.">                .thenComparing(dto -&gt; codigoEntero(dto.getCodigo()) == null ? Long.MAX_VALUE : codigoEntero(dto.getCodigo()))</span>
+<span class="nc bnc" id="L159" title="All 2 branches missed.">                .thenComparing(dto -&gt; dto.getCodigo() == null ? &quot;&quot; : dto.getCodigo()));</span>
+<span class="nc" id="L160">        return paginar(coinciden, page, TAMANO_PAGINA_PROGRAMAS_ORIGEN);</span>
+    }
+
+    public ResultadoBusquedaDTO&lt;ConcursanteEmitidoOpcionDTO&gt; buscarConcursantesEmitidos(
+            String valoracionMinima, String tiempo, String numero, String ciudad, String estado,
+            int page, int size) {
+<span class="nc" id="L166">        Integer minimo = indiceValoracionMinima(valoracionMinima);</span>
+<span class="nc" id="L167">        Integer numeroExacto = parseNumeroConcursante(numero);</span>
+<span class="nc" id="L168">        Integer tiempoObjetivo = segundosFiltroTiempo(tiempo);</span>
+<span class="nc" id="L169">        String ciudadFiltro = blancoANull(ciudad);</span>
+        // Emitido/repetido cuentan programas distintos. No comparan ni reescriben la columna estado.
+<span class="nc" id="L171">        String salidas = SalidasConcursante.interpretar(estado).salidas;</span>
+<span class="nc" id="L172">        IndiceEmitidos indice = indiceEmitidos();</span>
+<span class="nc" id="L173">        List&lt;Aparicion&gt; candidatas = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L174" title="All 2 branches missed.">        for (Aparicion aparicion : indice.aparicionPrincipal.values()) {</span>
+<span class="nc" id="L175">            Concursante concursante = aparicion.concursante;</span>
+<span class="nc bnc" id="L176" title="All 2 branches missed.">            if (!estadoAsignable(concursante.getEstado())) {</span>
+<span class="nc" id="L177">                continue;</span>
+            }
+<span class="nc bnc" id="L179" title="All 4 branches missed.">            if (minimo != null &amp;&amp; rangoValoracion(concursante.getValoracionFinal()) &lt; minimo) {</span>
+<span class="nc" id="L180">                continue;</span>
+            }
+<span class="nc bnc" id="L182" title="All 4 branches missed.">            if (tiempoObjetivo != null &amp;&amp; !duracionDentroDeMargen(duracionPrioritaria(concursante), tiempoObjetivo)) {</span>
+<span class="nc" id="L183">                continue;</span>
+            }
+<span class="nc bnc" id="L185" title="All 4 branches missed.">            if (numeroExacto != null &amp;&amp; !numeroExacto.equals(concursante.getNumeroConcursante())) {</span>
+<span class="nc" id="L186">                continue;</span>
+            }
+<span class="nc bnc" id="L188" title="All 4 branches missed.">            if (ciudadFiltro != null &amp;&amp; !contiene(concursante.getLugar(), ciudadFiltro)) {</span>
+<span class="nc" id="L189">                continue;</span>
+            }
+<span class="nc" id="L191">            candidatas.add(aparicion);</span>
+<span class="nc" id="L192">        }</span>
+<span class="nc bnc" id="L193" title="All 2 branches missed.">        Map&lt;Long, Integer&gt; cuentas = salidas == null ? Map.of() : cuentasSalidas(candidatas);</span>
+<span class="nc" id="L194">        List&lt;ConcursanteEmitidoOpcionDTO&gt; coinciden = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L195" title="All 2 branches missed.">        for (Aparicion aparicion : candidatas) {</span>
+<span class="nc bnc" id="L196" title="All 4 branches missed.">            if (salidas != null &amp;&amp; !coincideSalidas(cuentas.get(aparicion.concursante.getId()), salidas)) {</span>
+<span class="nc" id="L197">                continue;</span>
+            }
+<span class="nc" id="L199">            coinciden.add(opcionConcursante(aparicion));</span>
+<span class="nc" id="L200">        }</span>
+<span class="nc" id="L201">        coinciden.sort(Comparator</span>
+<span class="nc bnc" id="L202" title="All 2 branches missed.">                .comparing((ConcursanteEmitidoOpcionDTO dto) -&gt; dto.getNumeroConcursante() == null</span>
+<span class="nc" id="L203">                        ? Integer.MAX_VALUE : dto.getNumeroConcursante())</span>
+<span class="nc bnc" id="L204" title="All 2 branches missed.">                .thenComparing(dto -&gt; dto.getNombre() == null ? &quot;&quot; : dto.getNombre(), String.CASE_INSENSITIVE_ORDER));</span>
+<span class="nc" id="L205">        return paginar(coinciden, page, tamanoPedido(size));</span>
+    }
+
+    /**
+     * Mismo recuento que al añadir un concursante: un programa normal cuenta una vez
+     * aunque esté en la ficha y en programas_concursantes; cada repetido suma otra salida.
+     */
+    private Map&lt;Long, Integer&gt; cuentasSalidas(List&lt;Aparicion&gt; candidatas) {
+<span class="nc" id="L213">        Map&lt;Long, Concursante&gt; porId = new LinkedHashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L214" title="All 2 branches missed.">        for (Aparicion aparicion : candidatas) {</span>
+<span class="nc" id="L215">            Concursante concursante = aparicion.concursante;</span>
+<span class="nc bnc" id="L216" title="All 4 branches missed.">            if (concursante != null &amp;&amp; concursante.getId() != null) {</span>
+<span class="nc" id="L217">                porId.putIfAbsent(concursante.getId(), concursante);</span>
+            }
+<span class="nc" id="L219">        }</span>
+<span class="nc bnc" id="L220" title="All 2 branches missed.">        if (porId.isEmpty()) {</span>
+<span class="nc" id="L221">            return Map.of();</span>
+        }
+<span class="nc" id="L223">        List&lt;Long&gt; ids = new ArrayList&lt;&gt;(porId.keySet());</span>
+<span class="nc" id="L224">        Map&lt;Long, Set&lt;Long&gt;&gt; normales = new HashMap&lt;&gt;();</span>
+<span class="nc" id="L225">        Map&lt;Long, Set&lt;Long&gt;&gt; repetidos = new HashMap&lt;&gt;();</span>
+<span class="nc" id="L226">        List&lt;ProgramaConcursante&gt; enlacesNormales = programaConcursanteRepository.findByConcursanteIdIn(ids);</span>
+<span class="nc bnc" id="L227" title="All 2 branches missed.">        if (enlacesNormales != null) {</span>
+<span class="nc bnc" id="L228" title="All 2 branches missed.">            for (ProgramaConcursante enlace : enlacesNormales) {</span>
+<span class="nc bnc" id="L229" title="All 4 branches missed.">                if (enlace.getConcursanteId() == null || enlace.getProgramaId() == null) {</span>
+<span class="nc" id="L230">                    continue;</span>
+                }
+<span class="nc" id="L232">                normales.computeIfAbsent(enlace.getConcursanteId(), id -&gt; new HashSet&lt;&gt;())</span>
+<span class="nc" id="L233">                        .add(enlace.getProgramaId());</span>
+<span class="nc" id="L234">            }</span>
+        }
+<span class="nc" id="L236">        List&lt;ProgramaRepetidoConcursante&gt; enlacesRepetidos = enlaceRepository.findByConcursanteIdIn(ids);</span>
+<span class="nc bnc" id="L237" title="All 2 branches missed.">        if (enlacesRepetidos != null) {</span>
+<span class="nc bnc" id="L238" title="All 2 branches missed.">            for (ProgramaRepetidoConcursante enlace : enlacesRepetidos) {</span>
+<span class="nc bnc" id="L239" title="All 4 branches missed.">                if (enlace.getConcursanteId() == null || enlace.getProgramaRepetidoId() == null) {</span>
+<span class="nc" id="L240">                    continue;</span>
+                }
+<span class="nc" id="L242">                repetidos.computeIfAbsent(enlace.getConcursanteId(), id -&gt; new HashSet&lt;&gt;())</span>
+<span class="nc" id="L243">                        .add(enlace.getProgramaRepetidoId());</span>
+<span class="nc" id="L244">            }</span>
+        }
+<span class="nc" id="L246">        Map&lt;Long, Integer&gt; cuentas = new HashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L247" title="All 2 branches missed.">        for (Map.Entry&lt;Long, Concursante&gt; entrada : porId.entrySet()) {</span>
+<span class="nc" id="L248">            cuentas.put(entrada.getKey(), SalidasConcursante.contar(</span>
+<span class="nc" id="L249">                    entrada.getValue().getNumeroPrograma(),</span>
+<span class="nc" id="L250">                    normales.get(entrada.getKey()),</span>
+<span class="nc" id="L251">                    repetidos.get(entrada.getKey())));</span>
+<span class="nc" id="L252">        }</span>
+<span class="nc" id="L253">        return cuentas;</span>
+    }
+
+    private static boolean coincideSalidas(Integer cuenta, String salidas) {
+<span class="nc bnc" id="L257" title="All 2 branches missed.">        int n = cuenta == null ? 0 : cuenta;</span>
+<span class="nc bnc" id="L258" title="All 2 branches missed.">        if (SalidasConcursante.UNA.equals(salidas)) {</span>
+<span class="nc bnc" id="L259" title="All 2 branches missed.">            return n == 1;</span>
+        }
+<span class="nc bnc" id="L261" title="All 2 branches missed.">        if (SalidasConcursante.MAS.equals(salidas)) {</span>
+<span class="nc bnc" id="L262" title="All 2 branches missed.">            return n &gt; 1;</span>
+        }
+<span class="nc" id="L264">        return true;</span>
+    }
+
+    @Transactional
+    public ProgramaRepetidoDTO crear(CrearProgramaRepetidoDTO dto) {
+<span class="nc bnc" id="L269" title="All 2 branches missed.">        if (dto == null) {</span>
+<span class="nc" id="L270">            throw new IllegalArgumentException(&quot;Faltan los datos del programa repetido.&quot;);</span>
+        }
+<span class="nc bnc" id="L272" title="All 4 branches missed.">        if (dto.getTemporada() == null || dto.getTemporada() &lt; 1) {</span>
+<span class="nc" id="L273">            throw new IllegalArgumentException(&quot;La temporada es obligatoria.&quot;);</span>
+        }
+<span class="nc bnc" id="L275" title="All 2 branches missed.">        boolean tienePrograma = dto.getProgramaOriginalId() != null;</span>
+<span class="nc bnc" id="L276" title="All 2 branches missed.">        List&lt;Long&gt; idsPedidos = dto.getConcursanteIds() == null ? List.of() : dto.getConcursanteIds();</span>
+<span class="nc bnc" id="L277" title="All 2 branches missed.">        boolean tieneConcursantes = !idsPedidos.isEmpty();</span>
+<span class="nc bnc" id="L278" title="All 4 branches missed.">        if (tienePrograma &amp;&amp; tieneConcursantes) {</span>
+<span class="nc" id="L279">            throw new IllegalArgumentException(&quot;Elige un programa emitido o concursantes sueltos, no las dos cosas a la vez.&quot;);</span>
+        }
+<span class="nc bnc" id="L281" title="All 4 branches missed.">        if (!tienePrograma &amp;&amp; !tieneConcursantes) {</span>
+<span class="nc" id="L282">            throw new IllegalArgumentException(&quot;Selecciona un programa emitido o al menos un concursante.&quot;);</span>
+        }
+<span class="nc bnc" id="L284" title="All 4 branches missed.">        if (tieneConcursantes &amp;&amp; idsPedidos.size() &gt; MAX_CONCURSANTES) {</span>
+<span class="nc" id="L285">            throw new IllegalArgumentException(&quot;Un programa repetido admite como máximo 3 concursantes.&quot;);</span>
+        }
+<span class="nc bnc" id="L287" title="All 4 branches missed.">        if (tieneConcursantes &amp;&amp; new HashSet&lt;&gt;(idsPedidos).size() != idsPedidos.size()) {</span>
+<span class="nc" id="L288">            throw new IllegalArgumentException(&quot;Hay concursantes repetidos en la selección.&quot;);</span>
+        }
+<span class="nc bnc" id="L290" title="All 4 branches missed.">        if (idsPedidos.stream().anyMatch(id -&gt; id == null)) {</span>
+<span class="nc" id="L291">            throw new IllegalArgumentException(&quot;La selección de concursantes no es válida.&quot;);</span>
+        }
+
+<span class="nc" id="L294">        String tipo = normalizarTipo(dto.getTipo());</span>
+<span class="nc" id="L295">        String aviso = null;</span>
+        List&lt;SlotConcursante&gt; slots;
+<span class="nc" id="L297">        String programaOriginalCodigo = null;</span>
+<span class="nc" id="L298">        LocalDate fechaOriginal = null;</span>
+<span class="nc bnc" id="L299" title="All 2 branches missed.">        if (tienePrograma) {</span>
+<span class="nc" id="L300">            Programa original = programaRepository.findById(dto.getProgramaOriginalId())</span>
+<span class="nc" id="L301">                    .orElseThrow(() -&gt; new IllegalArgumentException(&quot;El programa original no existe.&quot;));</span>
+<span class="nc bnc" id="L302" title="All 2 branches missed.">            if (original.getEstado() != Programa.EstadoPrograma.emitido) {</span>
+<span class="nc" id="L303">                throw new IllegalArgumentException(&quot;Solo se puede repetir un programa ya emitido.&quot;);</span>
+            }
+<span class="nc bnc" id="L305" title="All 4 branches missed.">            programaOriginalCodigo = original.getCodigo() != null &amp;&amp; !original.getCodigo().isBlank()</span>
+<span class="nc" id="L306">                    ? original.getCodigo().trim()</span>
+<span class="nc" id="L307">                    : String.valueOf(original.getId());</span>
+<span class="nc" id="L308">            fechaOriginal = original.getFechaEmision();</span>
+<span class="nc" id="L309">            List&lt;ConcursanteDTO&gt; delPrograma = concursanteService.findByProgramaId(original.getId());</span>
+<span class="nc bnc" id="L310" title="All 2 branches missed.">            if (delPrograma.size() &gt; MAX_CONCURSANTES) {</span>
+<span class="nc" id="L311">                aviso = &quot;El programa original tiene más de 3 concursantes. Se han enlazado los 3 primeros de la escaleta.&quot;;</span>
+<span class="nc" id="L312">                delPrograma = delPrograma.subList(0, MAX_CONCURSANTES);</span>
+            }
+<span class="nc" id="L314">            slots = slotsDesdePrograma(delPrograma);</span>
+<span class="nc" id="L315">        } else {</span>
+<span class="nc" id="L316">            slots = slotsDesdeSeleccion(idsPedidos);</span>
+        }
+
+<span class="nc" id="L319">        synchronized (asignacionCodigoLock) {</span>
+<span class="nc" id="L320">            ProgramaRepetido repetido = new ProgramaRepetido();</span>
+<span class="nc" id="L321">            repetido.setTipo(tipo);</span>
+<span class="nc" id="L322">            repetido.setTemporada(dto.getTemporada());</span>
+<span class="nc" id="L323">            repetido.setFechaEmision(dto.getFechaEmision());</span>
+<span class="nc" id="L324">            repetido.setCodigo(codigoLibre(tipo, dto.getTemporada(), dto.getFechaEmision(), dto.getCodigo()));</span>
+<span class="nc" id="L325">            repetido.setProgramaOriginalCodigo(programaOriginalCodigo);</span>
+<span class="nc" id="L326">            repetido.setFechaOriginal(fechaOriginal);</span>
+<span class="nc bnc" id="L327" title="All 4 branches missed.">            Programa.EstadoPrograma estadoAlta = (dto.getEstado() != null &amp;&amp; !dto.getEstado().isBlank())</span>
+<span class="nc" id="L328">                    ? parseEstado(dto.getEstado())</span>
+<span class="nc" id="L329">                    : Programa.EstadoPrograma.editado;</span>
+<span class="nc bnc" id="L330" title="All 6 branches missed.">            if (dto.getEstado() != null &amp;&amp; !dto.getEstado().isBlank()</span>
+                    &amp;&amp; estadoAlta == Programa.EstadoPrograma.editado) {
+<span class="nc" id="L332">                List&lt;Long&gt; ids = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L333" title="All 2 branches missed.">                for (SlotConcursante slot : slots) {</span>
+<span class="nc" id="L334">                    ids.add(slot.concursanteId);</span>
+<span class="nc" id="L335">                }</span>
+<span class="nc" id="L336">                exigirConcursantesEditados(ids);</span>
+            }
+<span class="nc" id="L338">            repetido.setEstado(estadoAlta);</span>
+<span class="nc" id="L339">            repetido.setTotalConcursantes(0);</span>
+<span class="nc" id="L340">            repetido = programaRepetidoRepository.saveAndFlush(repetido);</span>
+<span class="nc bnc" id="L341" title="All 2 branches missed.">            for (SlotConcursante slot : slots) {</span>
+<span class="nc" id="L342">                asignar(repetido.getId(), slot.concursanteId, slot.orden);</span>
+<span class="nc" id="L343">            }</span>
+<span class="nc" id="L344">            ProgramaRepetidoDTO respuesta = toDto(exigirRepetido(repetido.getId()));</span>
+<span class="nc" id="L345">            respuesta.setAviso(aviso);</span>
+<span class="nc" id="L346">            return respuesta;</span>
+        }
+    }
+
+    @Transactional
+    public void delete(Long id) {
+<span class="nc" id="L352">        ProgramaRepetido repetido = exigirRepetido(id);</span>
+<span class="nc bnc" id="L353" title="All 4 branches missed.">        boolean esAdmin = authorizationService != null &amp;&amp; authorizationService.isAdmin();</span>
+<span class="nc bnc" id="L354" title="All 4 branches missed.">        if (!esAdmin &amp;&amp; repetido.getEstado() == Programa.EstadoPrograma.emitido) {</span>
+<span class="nc" id="L355">            throw new IllegalArgumentException(</span>
+                    &quot;No se puede eliminar un programa repetido que ya ha sido emitido.&quot;);
+        }
+<span class="nc" id="L358">        Map&lt;String, Object&gt; fila = undoService.snapshotFila(&quot;programas_repetidos&quot;, id);</span>
+<span class="nc" id="L359">        List&lt;Map&lt;String, Object&gt;&gt; enlaces = undoService.snapshotFilas(</span>
+                &quot;programas_repetidos_concursantes&quot;, &quot;programa_repetido_id&quot;, id);
+<span class="nc" id="L361">        enlaceRepository.deleteByProgramaRepetidoId(id);</span>
+<span class="nc" id="L362">        programaRepetidoRepository.delete(repetido);</span>
+
+<span class="nc" id="L364">        List&lt;Map&lt;String, Object&gt;&gt; acciones = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L365" title="All 2 branches missed.">        if (fila != null) {</span>
+<span class="nc" id="L366">            acciones.add(UndoService.accionInsertarFila(&quot;programas_repetidos&quot;, fila));</span>
+        }
+<span class="nc bnc" id="L368" title="All 2 branches missed.">        for (Map&lt;String, Object&gt; enlace : enlaces) {</span>
+<span class="nc" id="L369">            acciones.add(UndoService.accionInsertarFila(&quot;programas_repetidos_concursantes&quot;, enlace));</span>
+<span class="nc" id="L370">        }</span>
+<span class="nc bnc" id="L371" title="All 2 branches missed.">        String codigo = repetido.getCodigo() != null ? repetido.getCodigo() : String.valueOf(id);</span>
+<span class="nc" id="L372">        undoService.registrar(&quot;eliminar_programa_repetido&quot;, &quot;Eliminar repetido &quot; + codigo, acciones);</span>
+<span class="nc" id="L373">    }</span>
+
+    @Transactional
+    public ProgramaRepetidoDTO updateCampo(Long id, Map&lt;String, Object&gt; campo) {
+<span class="nc bnc" id="L377" title="All 4 branches missed.">        if (campo == null || campo.isEmpty()) {</span>
+<span class="nc" id="L378">            throw new IllegalArgumentException(&quot;Debe proporcionar al menos un campo para actualizar.&quot;);</span>
+        }
+<span class="nc bnc" id="L380" title="All 2 branches missed.">        for (String key : campo.keySet()) {</span>
+<span class="nc bnc" id="L381" title="All 2 branches missed.">            if (!CAMPOS_EDITABLES.contains(key)) {</span>
+<span class="nc" id="L382">                throw new IllegalArgumentException(&quot;Ese campo no se puede editar en un programa repetido.&quot;);</span>
+            }
+<span class="nc" id="L384">        }</span>
+<span class="nc" id="L385">        ProgramaRepetido repetido = exigirRepetido(id);</span>
+<span class="nc bnc" id="L386" title="All 4 branches missed.">        if (repetido.getEstado() == Programa.EstadoPrograma.emitido</span>
+<span class="nc bnc" id="L387" title="All 2 branches missed.">                &amp;&amp; (authorizationService == null || !authorizationService.isAdmin())) {</span>
+<span class="nc" id="L388">            throw new IllegalArgumentException(&quot;Un programa emitido no se puede editar.&quot;);</span>
+        }
+<span class="nc" id="L390">        Programa.EstadoPrograma estadoAntes = repetido.getEstado();</span>
+<span class="nc" id="L391">        boolean cambiaFecha = campo.containsKey(&quot;fechaEmision&quot;);</span>
+<span class="nc" id="L392">        boolean cambiaEstado = campo.containsKey(&quot;estado&quot;);</span>
+<span class="nc bnc" id="L393" title="All 2 branches missed.">        if (cambiaEstado) {</span>
+<span class="nc" id="L394">            Programa.EstadoPrograma pedido = parseEstado(campo.get(&quot;estado&quot;));</span>
+<span class="nc bnc" id="L395" title="All 2 branches missed.">            if (pedido == Programa.EstadoPrograma.editado) {</span>
+<span class="nc" id="L396">                List&lt;ProgramaRepetidoConcursante&gt; enlaces =</span>
+<span class="nc" id="L397">                        enlaceRepository.findByProgramaRepetidoIdOrderByOrdenEscaletaAsc(id);</span>
+<span class="nc" id="L398">                List&lt;Long&gt; ids = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L399" title="All 2 branches missed.">                if (enlaces != null) {</span>
+<span class="nc bnc" id="L400" title="All 2 branches missed.">                    for (ProgramaRepetidoConcursante enlace : enlaces) {</span>
+<span class="nc" id="L401">                        ids.add(enlace.getConcursanteId());</span>
+<span class="nc" id="L402">                    }</span>
+                }
+<span class="nc" id="L404">                exigirConcursantesEditados(ids);</span>
+            }
+        }
+<span class="nc bnc" id="L407" title="All 2 branches missed.">        for (Map.Entry&lt;String, Object&gt; entry : campo.entrySet()) {</span>
+<span class="nc" id="L408">            aplicarCampo(repetido, entry.getKey(), entry.getValue());</span>
+<span class="nc" id="L409">        }</span>
+<span class="nc bnc" id="L410" title="All 6 branches missed.">        if (cambiaFecha &amp;&amp; !cambiaEstado</span>
+                &amp;&amp; estadoAntes == Programa.EstadoPrograma.editado
+<span class="nc bnc" id="L412" title="All 2 branches missed.">                &amp;&amp; repetido.getFechaEmision() != null) {</span>
+<span class="nc" id="L413">            repetido.setEstado(Programa.EstadoPrograma.programado);</span>
+        }
+<span class="nc" id="L415">        exigirCombinacionLibre(repetido);</span>
+<span class="nc" id="L416">        return toDto(programaRepetidoRepository.save(repetido));</span>
+    }
+
+    private void aplicarCampo(ProgramaRepetido repetido, String key, Object value) {
+<span class="nc bnc" id="L420" title="All 7 branches missed.">        switch (key) {</span>
+            case &quot;codigo&quot;:
+<span class="nc bnc" id="L422" title="All 2 branches missed.">                String codigo = normalizarCodigo(value != null ? value.toString() : null);</span>
+<span class="nc bnc" id="L423" title="All 2 branches missed.">                if (codigo == null) {</span>
+<span class="nc" id="L424">                    throw new IllegalArgumentException(&quot;El código de programa es obligatorio.&quot;);</span>
+                }
+<span class="nc" id="L426">                repetido.setCodigo(codigo);</span>
+<span class="nc" id="L427">                break;</span>
+            case &quot;temporada&quot;:
+<span class="nc" id="L429">                repetido.setTemporada(parseTemporada(value));</span>
+<span class="nc" id="L430">                break;</span>
+            case &quot;fechaEmision&quot;:
+<span class="nc" id="L432">                repetido.setFechaEmision(parseFechaEditable(value));</span>
+<span class="nc" id="L433">                break;</span>
+            case &quot;estado&quot;:
+<span class="nc" id="L435">                repetido.setEstado(parseEstado(value));</span>
+<span class="nc" id="L436">                break;</span>
+            case &quot;creditosEspeciales&quot;:
+<span class="nc" id="L438">                repetido.setCreditosEspeciales(textoONull(value));</span>
+<span class="nc" id="L439">                break;</span>
+            case &quot;notas&quot;:
+<span class="nc" id="L441">                repetido.setNotas(textoONull(value));</span>
+<span class="nc" id="L442">                break;</span>
+            default:
+<span class="nc" id="L444">                throw new IllegalArgumentException(&quot;Ese campo no se puede editar en un programa repetido.&quot;);</span>
+        }
+<span class="nc" id="L446">    }</span>
+
+    private void exigirCombinacionLibre(ProgramaRepetido repetido) {
+<span class="nc bnc" id="L449" title="All 2 branches missed.">        Optional&lt;ProgramaRepetido&gt; existente = repetido.getFechaEmision() == null</span>
+<span class="nc" id="L450">                ? programaRepetidoRepository.findByTipoAndCodigoAndTemporadaAndFechaEmisionIsNull(</span>
+<span class="nc" id="L451">                        repetido.getTipo(), repetido.getCodigo(), repetido.getTemporada())</span>
+<span class="nc" id="L452">                : programaRepetidoRepository.findByTipoAndCodigoAndTemporadaAndFechaEmision(</span>
+<span class="nc" id="L453">                        repetido.getTipo(), repetido.getCodigo(), repetido.getTemporada(), repetido.getFechaEmision());</span>
+<span class="nc bnc" id="L454" title="All 4 branches missed.">        if (existente.isPresent() &amp;&amp; !existente.get().getId().equals(repetido.getId())) {</span>
+<span class="nc" id="L455">            throw new IllegalArgumentException(mensajeCodigoDuplicado(</span>
+<span class="nc" id="L456">                    repetido.getTipo(), repetido.getCodigo(), repetido.getTemporada(), repetido.getFechaEmision()));</span>
+        }
+<span class="nc" id="L458">    }</span>
+
+    private void exigirConcursantesEditados(Iterable&lt;Long&gt; concursanteIds) {
+<span class="nc bnc" id="L461" title="All 2 branches missed.">        if (concursanteIds == null) {</span>
+<span class="nc" id="L462">            return;</span>
+        }
+<span class="nc" id="L464">        List&lt;Integer&gt; numeros = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L465">        int sinNumero = 0;</span>
+<span class="nc bnc" id="L466" title="All 2 branches missed.">        for (Long concursanteId : concursanteIds) {</span>
+<span class="nc bnc" id="L467" title="All 2 branches missed.">            if (concursanteId == null) {</span>
+<span class="nc" id="L468">                continue;</span>
+            }
+<span class="nc" id="L470">            Concursante concursante = concursanteRepository.findById(concursanteId)</span>
+<span class="nc" id="L471">                    .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Concursante no encontrado&quot;));</span>
+<span class="nc bnc" id="L472" title="All 2 branches missed.">            if (EstadoEditadoPrograma.esEditado(concursante.getEstado())) {</span>
+<span class="nc" id="L473">                continue;</span>
+            }
+<span class="nc bnc" id="L475" title="All 2 branches missed.">            if (concursante.getNumeroConcursante() == null) {</span>
+<span class="nc" id="L476">                sinNumero++;</span>
+            } else {
+<span class="nc" id="L478">                numeros.add(concursante.getNumeroConcursante());</span>
+            }
+<span class="nc" id="L480">        }</span>
+<span class="nc" id="L481">        EstadoEditadoPrograma.exigir(numeros, sinNumero);</span>
+<span class="nc" id="L482">    }</span>
+
+    private static Integer parseTemporada(Object value) {
+<span class="nc bnc" id="L485" title="All 4 branches missed.">        if (value == null || value.toString().isBlank()) {</span>
+<span class="nc" id="L486">            throw new IllegalArgumentException(&quot;La temporada es obligatoria.&quot;);</span>
+        }
+        try {
+<span class="nc" id="L489">            int temporada = Integer.parseInt(value.toString().trim());</span>
+<span class="nc bnc" id="L490" title="All 2 branches missed.">            if (temporada &lt; 1) {</span>
+<span class="nc" id="L491">                throw new IllegalArgumentException(&quot;La temporada debe ser un número mayor o igual a 1.&quot;);</span>
+            }
+<span class="nc" id="L493">            return temporada;</span>
+<span class="nc" id="L494">        } catch (NumberFormatException ex) {</span>
+<span class="nc" id="L495">            throw new IllegalArgumentException(&quot;La temporada debe ser un número mayor o igual a 1.&quot;);</span>
+        }
+    }
+
+    private static LocalDate parseFechaEditable(Object value) {
+<span class="nc bnc" id="L500" title="All 4 branches missed.">        if (value == null || value.toString().isBlank()) {</span>
+<span class="nc" id="L501">            return null;</span>
+        }
+        try {
+<span class="nc" id="L504">            return LocalDate.parse(value.toString().trim());</span>
+<span class="nc" id="L505">        } catch (DateTimeParseException ex) {</span>
+<span class="nc" id="L506">            throw new IllegalArgumentException(&quot;La fecha de emisión no es válida.&quot;);</span>
+        }
+    }
+
+    private static Programa.EstadoPrograma parseEstado(Object value) {
+<span class="nc bnc" id="L511" title="All 4 branches missed.">        if (value == null || value.toString().isBlank()) {</span>
+<span class="nc" id="L512">            throw new IllegalArgumentException(&quot;El estado es obligatorio.&quot;);</span>
+        }
+<span class="nc" id="L514">        String texto = value.toString().trim().toLowerCase(Locale.ROOT);</span>
+        try {
+<span class="nc" id="L516">            return Programa.EstadoPrograma.valueOf(texto);</span>
+<span class="nc" id="L517">        } catch (IllegalArgumentException ex) {</span>
+<span class="nc" id="L518">            throw new IllegalArgumentException(</span>
+                    &quot;El estado no es válido. Usa borrador, grabado, editado, programado o emitido.&quot;);
+        }
+    }
+
+    private static String textoONull(Object value) {
+<span class="nc bnc" id="L524" title="All 2 branches missed.">        if (value == null) {</span>
+<span class="nc" id="L525">            return null;</span>
+        }
+<span class="nc" id="L527">        String texto = value.toString();</span>
+<span class="nc bnc" id="L528" title="All 2 branches missed.">        return texto.isBlank() ? null : texto;</span>
+    }
+
+    @Transactional
+    public ConcursanteDTO asignar(Long repetidoId, Long concursanteId, Integer posicion) {
+<span class="nc" id="L533">        exigirRepetido(repetidoId);</span>
+<span class="nc" id="L534">        Concursante concursante = concursanteRepository.findById(concursanteId)</span>
+<span class="nc" id="L535">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Concursante no encontrado&quot;));</span>
+<span class="nc bnc" id="L536" title="All 2 branches missed.">        String estado = concursante.getEstado() == null ? &quot;&quot; : concursante.getEstado().trim().toLowerCase(Locale.ROOT);</span>
+<span class="nc bnc" id="L537" title="All 2 branches missed.">        if (!ESTADOS_ASIGNABLES.contains(estado)) {</span>
+<span class="nc" id="L538">            throw new IllegalArgumentException(&quot;Solo se pueden añadir concursantes en estado grabado, editado o emitido.&quot;);</span>
+        }
+<span class="nc bnc" id="L540" title="All 2 branches missed.">        if (enlaceRepository.existsByProgramaRepetidoIdAndConcursanteId(repetidoId, concursanteId)) {</span>
+<span class="nc" id="L541">            throw new IllegalArgumentException(&quot;Ese concursante ya está en este repetido.&quot;);</span>
+        }
+<span class="nc bnc" id="L543" title="All 2 branches missed.">        int slot = posicion != null ? posicion : primerHuecoLibre(repetidoId);</span>
+<span class="nc bnc" id="L544" title="All 4 branches missed.">        if (slot &lt; 1 || slot &gt; MAX_CONCURSANTES) {</span>
+<span class="nc" id="L545">            throw new IllegalArgumentException(&quot;La posición debe estar entre 1 y 3&quot;);</span>
+        }
+<span class="nc bnc" id="L547" title="All 2 branches missed.">        if (enlaceRepository.existsByProgramaRepetidoIdAndOrdenEscaleta(repetidoId, slot)) {</span>
+<span class="nc" id="L548">            throw new IllegalArgumentException(&quot;La posición &quot; + slot + &quot; ya está ocupada en este repetido&quot;);</span>
+        }
+<span class="nc" id="L550">        ProgramaRepetidoConcursante enlace = new ProgramaRepetidoConcursante();</span>
+<span class="nc" id="L551">        enlace.setProgramaRepetidoId(repetidoId);</span>
+<span class="nc" id="L552">        enlace.setConcursanteId(concursanteId);</span>
+<span class="nc" id="L553">        enlace.setOrdenEscaleta(slot);</span>
+<span class="nc" id="L554">        enlaceRepository.save(enlace);</span>
+<span class="nc" id="L555">        actualizarTotal(repetidoId);</span>
+<span class="nc" id="L556">        ConcursanteDTO respuesta = concursanteService.copiarDto(concursante);</span>
+<span class="nc" id="L557">        respuesta.setOrdenEscaleta(slot);</span>
+<span class="nc" id="L558">        return respuesta;</span>
+    }
+
+    @Transactional
+    public void quitar(Long repetidoId, Long concursanteId) {
+<span class="nc" id="L563">        exigirRepetido(repetidoId);</span>
+<span class="nc bnc" id="L564" title="All 2 branches missed.">        if (!enlaceRepository.existsByProgramaRepetidoIdAndConcursanteId(repetidoId, concursanteId)) {</span>
+<span class="nc" id="L565">            throw new IllegalArgumentException(&quot;Ese concursante no está en este repetido.&quot;);</span>
+        }
+<span class="nc" id="L567">        enlaceRepository.deleteByProgramaRepetidoIdAndConcursanteId(repetidoId, concursanteId);</span>
+<span class="nc" id="L568">        actualizarTotal(repetidoId);</span>
+<span class="nc" id="L569">    }</span>
+
+    /**
+     * Mueve un concursante una posición arriba/abajo dentro de un repetido.
+     * Si hay otro concursante en el destino, intercambia el orden de escaleta.
+     */
+    @Transactional
+    public ConcursanteDTO moverPosicion(Long repetidoId, Long concursanteId, String direccion) {
+<span class="nc" id="L577">        exigirRepetido(repetidoId);</span>
+<span class="nc bnc" id="L578" title="All 2 branches missed.">        if (direccion == null) {</span>
+<span class="nc" id="L579">            throw new IllegalArgumentException(&quot;La dirección es obligatoria (up o down)&quot;);</span>
+        }
+<span class="nc" id="L581">        String dir = direccion.trim().toLowerCase(Locale.ROOT);</span>
+<span class="nc bnc" id="L582" title="All 4 branches missed.">        if (!&quot;up&quot;.equals(dir) &amp;&amp; !&quot;down&quot;.equals(dir)) {</span>
+<span class="nc" id="L583">            throw new IllegalArgumentException(&quot;Dirección no válida. Usa up o down&quot;);</span>
+        }
+
+<span class="nc" id="L586">        List&lt;ProgramaRepetidoConcursante&gt; enlaces = enlaceRepository</span>
+<span class="nc" id="L587">                .findByProgramaRepetidoIdOrderByOrdenEscaletaAsc(repetidoId);</span>
+<span class="nc" id="L588">        ProgramaRepetidoConcursante actual = null;</span>
+<span class="nc bnc" id="L589" title="All 2 branches missed.">        for (ProgramaRepetidoConcursante enlace : enlaces) {</span>
+<span class="nc bnc" id="L590" title="All 2 branches missed.">            if (concursanteId.equals(enlace.getConcursanteId())) {</span>
+<span class="nc" id="L591">                actual = enlace;</span>
+<span class="nc" id="L592">                break;</span>
+            }
+<span class="nc" id="L594">        }</span>
+<span class="nc bnc" id="L595" title="All 2 branches missed.">        if (actual == null) {</span>
+<span class="nc" id="L596">            throw new IllegalArgumentException(&quot;Ese concursante no está en este repetido.&quot;);</span>
+        }
+
+<span class="nc bnc" id="L599" title="All 2 branches missed.">        int posActual = actual.getOrdenEscaleta() == null ? 0 : actual.getOrdenEscaleta();</span>
+<span class="nc bnc" id="L600" title="All 2 branches missed.">        int posDestino = &quot;up&quot;.equals(dir) ? posActual - 1 : posActual + 1;</span>
+<span class="nc bnc" id="L601" title="All 4 branches missed.">        if (posDestino &lt; 1 || posDestino &gt; MAX_CONCURSANTES) {</span>
+<span class="nc" id="L602">            throw new IllegalArgumentException(&quot;No se puede mover el concursante más allá de las posiciones 1-3&quot;);</span>
+        }
+
+<span class="nc" id="L605">        ProgramaRepetidoConcursante vecino = null;</span>
+<span class="nc bnc" id="L606" title="All 2 branches missed.">        for (ProgramaRepetidoConcursante enlace : enlaces) {</span>
+<span class="nc bnc" id="L607" title="All 4 branches missed.">            if (enlace != actual &amp;&amp; enlace.getOrdenEscaleta() != null</span>
+<span class="nc bnc" id="L608" title="All 2 branches missed.">                    &amp;&amp; enlace.getOrdenEscaleta() == posDestino) {</span>
+<span class="nc" id="L609">                vecino = enlace;</span>
+<span class="nc" id="L610">                break;</span>
+            }
+<span class="nc" id="L612">        }</span>
+
+<span class="nc" id="L614">        actual.setOrdenEscaleta(0);</span>
+<span class="nc" id="L615">        enlaceRepository.save(actual);</span>
+<span class="nc" id="L616">        entityManager.flush();</span>
+
+<span class="nc bnc" id="L618" title="All 2 branches missed.">        if (vecino != null) {</span>
+<span class="nc" id="L619">            vecino.setOrdenEscaleta(posActual);</span>
+<span class="nc" id="L620">            enlaceRepository.save(vecino);</span>
+<span class="nc" id="L621">            entityManager.flush();</span>
+        }
+
+<span class="nc" id="L624">        actual.setOrdenEscaleta(posDestino);</span>
+<span class="nc" id="L625">        enlaceRepository.save(actual);</span>
+<span class="nc" id="L626">        entityManager.flush();</span>
+
+<span class="nc" id="L628">        Concursante concursante = concursanteRepository.findById(concursanteId)</span>
+<span class="nc" id="L629">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Concursante no encontrado&quot;));</span>
+<span class="nc" id="L630">        ConcursanteDTO respuesta = concursanteService.copiarDto(concursante);</span>
+<span class="nc" id="L631">        respuesta.setOrdenEscaleta(posDestino);</span>
+<span class="nc" id="L632">        return respuesta;</span>
+    }
+
+    private List&lt;SlotConcursante&gt; slotsDesdePrograma(List&lt;ConcursanteDTO&gt; delPrograma) {
+<span class="nc" id="L636">        List&lt;SlotConcursante&gt; slots = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L637">        Set&lt;Integer&gt; usados = new HashSet&lt;&gt;();</span>
+<span class="nc" id="L638">        int siguiente = 1;</span>
+<span class="nc bnc" id="L639" title="All 2 branches missed.">        for (ConcursanteDTO concursante : delPrograma) {</span>
+<span class="nc bnc" id="L640" title="All 2 branches missed.">            if (concursante.getId() == null) {</span>
+<span class="nc" id="L641">                continue;</span>
+            }
+<span class="nc" id="L643">            Integer slot = concursante.getOrdenEscaleta();</span>
+<span class="nc bnc" id="L644" title="All 8 branches missed.">            if (slot == null || slot &lt; 1 || slot &gt; MAX_CONCURSANTES || usados.contains(slot)) {</span>
+<span class="nc bnc" id="L645" title="All 4 branches missed.">                while (usados.contains(siguiente) &amp;&amp; siguiente &lt;= MAX_CONCURSANTES) {</span>
+<span class="nc" id="L646">                    siguiente++;</span>
+                }
+<span class="nc" id="L648">                slot = siguiente;</span>
+            }
+<span class="nc bnc" id="L650" title="All 2 branches missed.">            if (slot &gt; MAX_CONCURSANTES) {</span>
+<span class="nc" id="L651">                break;</span>
+            }
+<span class="nc" id="L653">            usados.add(slot);</span>
+<span class="nc" id="L654">            slots.add(new SlotConcursante(concursante.getId(), slot));</span>
+<span class="nc" id="L655">        }</span>
+<span class="nc" id="L656">        return slots;</span>
+    }
+
+    private List&lt;SlotConcursante&gt; slotsDesdeSeleccion(List&lt;Long&gt; ids) {
+<span class="nc" id="L660">        List&lt;SlotConcursante&gt; slots = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L661">        int orden = 1;</span>
+<span class="nc bnc" id="L662" title="All 2 branches missed.">        for (Long id : ids) {</span>
+<span class="nc" id="L663">            Concursante concursante = concursanteRepository.findById(id)</span>
+<span class="nc" id="L664">                    .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Concursante no encontrado&quot;));</span>
+<span class="nc bnc" id="L665" title="All 2 branches missed.">            if (!perteneceAProgramaEmitido(concursante)) {</span>
+<span class="nc" id="L666">                throw new IllegalArgumentException(</span>
+<span class="nc" id="L667">                        &quot;El concursante &quot; + etiquetaConcursante(concursante) + &quot; no pertenece a un programa emitido.&quot;);</span>
+            }
+<span class="nc" id="L669">            slots.add(new SlotConcursante(id, orden));</span>
+<span class="nc" id="L670">            orden++;</span>
+<span class="nc" id="L671">        }</span>
+<span class="nc" id="L672">        return slots;</span>
+    }
+
+    private boolean perteneceAProgramaEmitido(Concursante concursante) {
+<span class="nc bnc" id="L676" title="All 2 branches missed.">        if (concursante.getNumeroPrograma() != null) {</span>
+<span class="nc" id="L677">            Programa porFicha = programaRepository.findById(concursante.getNumeroPrograma().longValue()).orElse(null);</span>
+<span class="nc bnc" id="L678" title="All 4 branches missed.">            if (porFicha != null &amp;&amp; porFicha.getEstado() == Programa.EstadoPrograma.emitido) {</span>
+<span class="nc" id="L679">                return true;</span>
+            }
+        }
+<span class="nc bnc" id="L682" title="All 2 branches missed.">        for (ProgramaConcursante enlace : programaConcursanteRepository.findByConcursanteId(concursante.getId())) {</span>
+<span class="nc" id="L683">            Programa programa = programaRepository.findById(enlace.getProgramaId()).orElse(null);</span>
+<span class="nc bnc" id="L684" title="All 4 branches missed.">            if (programa != null &amp;&amp; programa.getEstado() == Programa.EstadoPrograma.emitido) {</span>
+<span class="nc" id="L685">                return true;</span>
+            }
+<span class="nc" id="L687">        }</span>
+<span class="nc" id="L688">        return false;</span>
+    }
+
+    private String codigoLibre(String tipo, Integer temporada, LocalDate fecha, String pedido) {
+<span class="nc" id="L692">        String codigo = normalizarCodigo(pedido);</span>
+<span class="nc bnc" id="L693" title="All 2 branches missed.">        if (codigo != null) {</span>
+<span class="nc bnc" id="L694" title="All 2 branches missed.">            if (existeRepetido(tipo, codigo, temporada, fecha)) {</span>
+<span class="nc" id="L695">                throw new IllegalArgumentException(mensajeCodigoDuplicado(tipo, codigo, temporada, fecha));</span>
+            }
+<span class="nc" id="L697">            return codigo;</span>
+        }
+<span class="nc" id="L699">        long numero = siguienteCodigoNumerico(tipo, temporada);</span>
+<span class="nc" id="L700">        String candidato = String.valueOf(numero);</span>
+<span class="nc" id="L701">        int intentos = 0;</span>
+<span class="nc bnc" id="L702" title="All 2 branches missed.">        while (existeRepetido(tipo, candidato, temporada, fecha)) {</span>
+<span class="nc bnc" id="L703" title="All 4 branches missed.">            if (numero == Long.MAX_VALUE || ++intentos &gt; 10000) {</span>
+<span class="nc" id="L704">                throw new IllegalArgumentException(&quot;No hay un código de repetido disponible.&quot;);</span>
+            }
+<span class="nc" id="L706">            numero++;</span>
+<span class="nc" id="L707">            candidato = String.valueOf(numero);</span>
+        }
+<span class="nc" id="L709">        return candidato;</span>
+    }
+
+    private boolean existeRepetido(String tipo, String codigo, Integer temporada, LocalDate fecha) {
+<span class="nc bnc" id="L713" title="All 2 branches missed.">        if (fecha == null) {</span>
+<span class="nc" id="L714">            return programaRepetidoRepository</span>
+<span class="nc" id="L715">                    .existsByTipoAndCodigoAndTemporadaAndFechaEmisionIsNull(tipo, codigo, temporada);</span>
+        }
+<span class="nc" id="L717">        return programaRepetidoRepository</span>
+<span class="nc" id="L718">                .existsByTipoAndCodigoAndTemporadaAndFechaEmision(tipo, codigo, temporada, fecha);</span>
+    }
+
+    private long siguienteCodigoNumerico(String tipo, Integer temporada) {
+<span class="nc" id="L722">        List&lt;String&gt; codigos = programaRepetidoRepository.findCodigosByTipoAndTemporada(tipo, temporada);</span>
+<span class="nc" id="L723">        long maximo = 0L;</span>
+<span class="nc bnc" id="L724" title="All 2 branches missed.">        if (codigos != null) {</span>
+<span class="nc bnc" id="L725" title="All 2 branches missed.">            for (String codigo : codigos) {</span>
+<span class="nc" id="L726">                Long valor = codigoEntero(codigo);</span>
+<span class="nc bnc" id="L727" title="All 4 branches missed.">                if (valor != null &amp;&amp; valor &gt; maximo) {</span>
+<span class="nc" id="L728">                    maximo = valor;</span>
+                }
+<span class="nc" id="L730">            }</span>
+        }
+<span class="nc bnc" id="L732" title="All 2 branches missed.">        if (maximo == Long.MAX_VALUE) {</span>
+<span class="nc" id="L733">            throw new IllegalArgumentException(&quot;No hay un código de repetido disponible.&quot;);</span>
+        }
+<span class="nc" id="L735">        return maximo + 1L;</span>
+    }
+
+    private static String mensajeCodigoDuplicado(String tipo, String codigo, Integer temporada, LocalDate fecha) {
+<span class="nc bnc" id="L739" title="All 2 branches missed.">        String cuando = fecha == null ? &quot;sin fecha de emisión&quot; : &quot;con fecha &quot; + fecha;</span>
+<span class="nc" id="L740">        return &quot;Ya existe un repetido &quot; + tipo + &quot; con código &quot; + codigo</span>
+                + &quot; en la temporada &quot; + temporada + &quot; &quot; + cuando + &quot;.&quot;;
+    }
+
+    private IndiceEmitidos indiceEmitidos() {
+<span class="nc" id="L745">        List&lt;Programa&gt; programas = programaRepository.findByEstado(Programa.EstadoPrograma.emitido);</span>
+<span class="nc" id="L746">        Map&lt;Long, Programa&gt; porId = new HashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L747" title="All 2 branches missed.">        for (Programa programa : programas) {</span>
+<span class="nc" id="L748">            porId.put(programa.getId(), programa);</span>
+<span class="nc" id="L749">        }</span>
+<span class="nc" id="L750">        Map&lt;Long, LinkedHashMap&lt;Long, ConcursanteOrden&gt;&gt; agrupados = new HashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L751" title="All 2 branches missed.">        if (!porId.isEmpty()) {</span>
+<span class="nc" id="L752">            List&lt;ProgramaConcursante&gt; enlaces = programaConcursanteRepository.findByProgramaIdIn(porId.keySet());</span>
+<span class="nc" id="L753">            Set&lt;Long&gt; concursanteIds = new HashSet&lt;&gt;();</span>
+<span class="nc bnc" id="L754" title="All 2 branches missed.">            for (ProgramaConcursante enlace : enlaces) {</span>
+<span class="nc" id="L755">                concursanteIds.add(enlace.getConcursanteId());</span>
+<span class="nc" id="L756">            }</span>
+<span class="nc" id="L757">            List&lt;Integer&gt; numeros = porId.keySet().stream().map(Long::intValue).collect(Collectors.toList());</span>
+<span class="nc bnc" id="L758" title="All 2 branches missed.">            List&lt;Concursante&gt; porFicha = numeros.isEmpty()</span>
+<span class="nc" id="L759">                    ? List.of()</span>
+<span class="nc" id="L760">                    : concursanteRepository.findByNumeroProgramaIn(numeros);</span>
+<span class="nc bnc" id="L761" title="All 2 branches missed.">            for (Concursante concursante : porFicha) {</span>
+<span class="nc bnc" id="L762" title="All 2 branches missed.">                if (concursante.getId() != null) {</span>
+<span class="nc" id="L763">                    concursanteIds.add(concursante.getId());</span>
+                }
+<span class="nc" id="L765">            }</span>
+<span class="nc bnc" id="L766" title="All 2 branches missed.">            Map&lt;Long, Concursante&gt; concursantes = concursanteIds.isEmpty()</span>
+<span class="nc" id="L767">                    ? Map.of()</span>
+<span class="nc" id="L768">                    : concursanteRepository.findAllById(concursanteIds).stream()</span>
+<span class="nc" id="L769">                    .collect(Collectors.toMap(Concursante::getId, concursante -&gt; concursante));</span>
+<span class="nc bnc" id="L770" title="All 2 branches missed.">            for (ProgramaConcursante enlace : enlaces) {</span>
+<span class="nc" id="L771">                Programa programa = porId.get(enlace.getProgramaId());</span>
+<span class="nc" id="L772">                Concursante concursante = concursantes.get(enlace.getConcursanteId());</span>
+<span class="nc bnc" id="L773" title="All 4 branches missed.">                if (programa == null || concursante == null) {</span>
+<span class="nc" id="L774">                    continue;</span>
+                }
+<span class="nc" id="L776">                agrupar(agrupados, programa.getId(), new ConcursanteOrden(concursante, enlace.getOrdenEscaleta()));</span>
+<span class="nc" id="L777">            }</span>
+<span class="nc bnc" id="L778" title="All 2 branches missed.">            for (Concursante concursante : porFicha) {</span>
+<span class="nc bnc" id="L779" title="All 4 branches missed.">                if (concursante.getNumeroPrograma() == null || concursante.getId() == null) {</span>
+<span class="nc" id="L780">                    continue;</span>
+                }
+<span class="nc" id="L782">                Programa programa = porId.get(concursante.getNumeroPrograma().longValue());</span>
+<span class="nc bnc" id="L783" title="All 2 branches missed.">                if (programa == null) {</span>
+<span class="nc" id="L784">                    continue;</span>
+                }
+<span class="nc" id="L786">                agrupar(agrupados, programa.getId(), new ConcursanteOrden(concursante, concursante.getOrdenEscaleta()));</span>
+<span class="nc" id="L787">            }</span>
+        }
+
+<span class="nc" id="L790">        Map&lt;Long, List&lt;ConcursanteOrden&gt;&gt; porPrograma = new HashMap&lt;&gt;();</span>
+<span class="nc" id="L791">        Map&lt;Long, Aparicion&gt; principal = new HashMap&lt;&gt;();</span>
+<span class="nc bnc" id="L792" title="All 2 branches missed.">        for (Map.Entry&lt;Long, LinkedHashMap&lt;Long, ConcursanteOrden&gt;&gt; entrada : agrupados.entrySet()) {</span>
+<span class="nc" id="L793">            Programa programa = porId.get(entrada.getKey());</span>
+<span class="nc bnc" id="L794" title="All 2 branches missed.">            if (programa == null) {</span>
+<span class="nc" id="L795">                continue;</span>
+            }
+<span class="nc" id="L797">            List&lt;ConcursanteOrden&gt; lista = new ArrayList&lt;&gt;(entrada.getValue().values());</span>
+<span class="nc bnc" id="L798" title="All 2 branches missed.">            lista.sort(Comparator.comparing(item -&gt; item.orden == null ? Integer.MAX_VALUE : item.orden));</span>
+<span class="nc" id="L799">            porPrograma.put(programa.getId(), lista);</span>
+<span class="nc bnc" id="L800" title="All 2 branches missed.">            for (ConcursanteOrden item : lista) {</span>
+<span class="nc" id="L801">                Aparicion actual = principal.get(item.concursante.getId());</span>
+<span class="nc bnc" id="L802" title="All 4 branches missed.">                if (actual == null || esAparicionMasReciente(programa, actual.programa)) {</span>
+<span class="nc" id="L803">                    principal.put(item.concursante.getId(), new Aparicion(programa, item));</span>
+                }
+<span class="nc" id="L805">            }</span>
+<span class="nc" id="L806">        }</span>
+<span class="nc" id="L807">        IndiceEmitidos indice = new IndiceEmitidos();</span>
+<span class="nc" id="L808">        indice.programas = programas;</span>
+<span class="nc" id="L809">        indice.porPrograma = porPrograma;</span>
+<span class="nc" id="L810">        indice.aparicionPrincipal = principal;</span>
+<span class="nc" id="L811">        return indice;</span>
+    }
+
+    private static void agrupar(Map&lt;Long, LinkedHashMap&lt;Long, ConcursanteOrden&gt;&gt; agrupados,
+                                Long programaId, ConcursanteOrden item) {
+<span class="nc" id="L816">        agrupados.computeIfAbsent(programaId, id -&gt; new LinkedHashMap&lt;&gt;())</span>
+<span class="nc" id="L817">                .putIfAbsent(item.concursante.getId(), item);</span>
+<span class="nc" id="L818">    }</span>
+
+    private static boolean esAparicionMasReciente(Programa candidato, Programa actual) {
+<span class="nc" id="L821">        LocalDate fechaCandidato = candidato.getFechaEmision();</span>
+<span class="nc" id="L822">        LocalDate fechaActual = actual.getFechaEmision();</span>
+<span class="nc bnc" id="L823" title="All 4 branches missed.">        if (fechaCandidato == null &amp;&amp; fechaActual == null) {</span>
+<span class="nc bnc" id="L824" title="All 2 branches missed.">            return candidato.getId() &gt; actual.getId();</span>
+        }
+<span class="nc bnc" id="L826" title="All 2 branches missed.">        if (fechaCandidato == null) {</span>
+<span class="nc" id="L827">            return false;</span>
+        }
+<span class="nc bnc" id="L829" title="All 4 branches missed.">        if (fechaActual == null || fechaCandidato.isAfter(fechaActual)) {</span>
+<span class="nc" id="L830">            return true;</span>
+        }
+<span class="nc bnc" id="L832" title="All 2 branches missed.">        if (fechaCandidato.isEqual(fechaActual)) {</span>
+<span class="nc bnc" id="L833" title="All 2 branches missed.">            return candidato.getId() &gt; actual.getId();</span>
+        }
+<span class="nc" id="L835">        return false;</span>
+    }
+
+    private static boolean programaCumpleValoracion(List&lt;ConcursanteOrden&gt; concursantes, Integer minimo) {
+<span class="nc bnc" id="L839" title="All 2 branches missed.">        if (minimo == null) {</span>
+<span class="nc" id="L840">            return true;</span>
+        }
+<span class="nc bnc" id="L842" title="All 2 branches missed.">        if (concursantes.isEmpty()) {</span>
+<span class="nc" id="L843">            return false;</span>
+        }
+<span class="nc bnc" id="L845" title="All 2 branches missed.">        for (ConcursanteOrden item : concursantes) {</span>
+<span class="nc bnc" id="L846" title="All 2 branches missed.">            if (rangoValoracion(item.concursante.getValoracionFinal()) &lt; minimo) {</span>
+<span class="nc" id="L847">                return false;</span>
+            }
+<span class="nc" id="L849">        }</span>
+<span class="nc" id="L850">        return true;</span>
+    }
+
+    private static ProgramaEmitidoOpcionDTO opcionPrograma(Programa programa, List&lt;ConcursanteOrden&gt; concursantes) {
+<span class="nc" id="L854">        ProgramaEmitidoOpcionDTO dto = new ProgramaEmitidoOpcionDTO();</span>
+<span class="nc" id="L855">        dto.setId(programa.getId());</span>
+<span class="nc" id="L856">        dto.setCodigo(programa.getCodigo());</span>
+<span class="nc" id="L857">        dto.setTemporada(programa.getTemporada());</span>
+<span class="nc" id="L858">        dto.setFechaEmision(programa.getFechaEmision());</span>
+<span class="nc" id="L859">        dto.setTotalConcursantes(concursantes.size());</span>
+<span class="nc" id="L860">        dto.setResumenConcursantes(concursantes.stream()</span>
+<span class="nc" id="L861">                .map(item -&gt; {</span>
+<span class="nc bnc" id="L862" title="All 2 branches missed.">                    String nombre = item.concursante.getNombre() == null ? &quot;Sin nombre&quot; : item.concursante.getNombre();</span>
+<span class="nc" id="L863">                    String valoracion = item.concursante.getValoracionFinal();</span>
+<span class="nc bnc" id="L864" title="All 4 branches missed.">                    return (valoracion == null || valoracion.isBlank()) ? nombre : nombre + &quot; (&quot; + valoracion.trim() + &quot;)&quot;;</span>
+                })
+<span class="nc" id="L866">                .collect(Collectors.joining(&quot; · &quot;)));</span>
+<span class="nc" id="L867">        return dto;</span>
+    }
+
+    private static ConcursanteEmitidoOpcionDTO opcionConcursante(Aparicion aparicion) {
+<span class="nc" id="L871">        Concursante concursante = aparicion.concursante;</span>
+<span class="nc" id="L872">        ConcursanteEmitidoOpcionDTO dto = new ConcursanteEmitidoOpcionDTO();</span>
+<span class="nc" id="L873">        dto.setId(concursante.getId());</span>
+<span class="nc" id="L874">        dto.setNumeroConcursante(concursante.getNumeroConcursante());</span>
+<span class="nc" id="L875">        dto.setNombre(concursante.getNombre());</span>
+<span class="nc" id="L876">        dto.setLugar(concursante.getLugar());</span>
+<span class="nc" id="L877">        dto.setValoracionFinal(concursante.getValoracionFinal());</span>
+<span class="nc" id="L878">        dto.setDuracion(duracionPrioritaria(concursante));</span>
+<span class="nc" id="L879">        dto.setMomentosDestacados(concursante.getMomentosDestacados());</span>
+<span class="nc" id="L880">        dto.setFoto(concursante.getFoto());</span>
+<span class="nc" id="L881">        dto.setProgramaCodigo(aparicion.programa.getCodigo());</span>
+<span class="nc" id="L882">        dto.setFechaEmisionPrograma(aparicion.programa.getFechaEmision());</span>
+<span class="nc" id="L883">        dto.setOrdenEscaleta(aparicion.orden.orden);</span>
+<span class="nc" id="L884">        return dto;</span>
+    }
+
+    private static &lt;T&gt; ResultadoBusquedaDTO&lt;T&gt; paginar(List&lt;T&gt; coinciden, int page, int tamano) {
+<span class="nc" id="L888">        int total = coinciden.size();</span>
+<span class="nc bnc" id="L889" title="All 2 branches missed.">        int paginas = total == 0 ? 1 : (total + tamano - 1) / tamano;</span>
+<span class="nc bnc" id="L890" title="All 2 branches missed.">        int pagina = page &lt; 0 ? 0 : Math.min(page, paginas - 1);</span>
+<span class="nc" id="L891">        int desde = pagina * tamano;</span>
+<span class="nc" id="L892">        int hasta = Math.min(desde + tamano, total);</span>
+<span class="nc bnc" id="L893" title="All 2 branches missed.">        List&lt;T&gt; trozo = desde &gt;= total ? List.of() : new ArrayList&lt;&gt;(coinciden.subList(desde, hasta));</span>
+<span class="nc" id="L894">        ResultadoBusquedaDTO&lt;T&gt; resultado = new ResultadoBusquedaDTO&lt;&gt;();</span>
+<span class="nc" id="L895">        resultado.setResultados(trozo);</span>
+<span class="nc" id="L896">        resultado.setTotal((long) total);</span>
+<span class="nc" id="L897">        resultado.setPage(pagina);</span>
+<span class="nc" id="L898">        resultado.setSize(tamano);</span>
+<span class="nc bnc" id="L899" title="All 2 branches missed.">        resultado.setHayMas(hasta &lt; total);</span>
+<span class="nc" id="L900">        return resultado;</span>
+    }
+
+    private static int tamanoPedido(int size) {
+<span class="nc bnc" id="L904" title="All 2 branches missed.">        if (size &lt; 1) {</span>
+<span class="nc" id="L905">            return TAMANO_PAGINA_CONCURSANTES_ORIGEN;</span>
+        }
+<span class="nc" id="L907">        return Math.min(size, TAMANO_PAGINA_MAXIMO);</span>
+    }
+
+    private static Integer indiceValoracionMinima(String valoracion) {
+<span class="nc bnc" id="L911" title="All 4 branches missed.">        if (valoracion == null || valoracion.isBlank()) {</span>
+<span class="nc" id="L912">            return null;</span>
+        }
+<span class="nc" id="L914">        int indice = ESCALA_VALORACION.indexOf(valoracion.trim());</span>
+<span class="nc bnc" id="L915" title="All 2 branches missed.">        if (indice &lt; 0) {</span>
+<span class="nc" id="L916">            throw new IllegalArgumentException(&quot;La valoración mínima no es válida.&quot;);</span>
+        }
+<span class="nc" id="L918">        return indice;</span>
+    }
+
+    static int rangoValoracion(String valoracion) {
+<span class="nc bnc" id="L922" title="All 2 branches missed.">        if (valoracion == null) {</span>
+<span class="nc" id="L923">            return -1;</span>
+        }
+<span class="nc" id="L925">        return ESCALA_VALORACION.indexOf(valoracion.trim());</span>
+    }
+
+    private static LocalDate parseFechaFiltro(String fecha) {
+<span class="nc bnc" id="L929" title="All 4 branches missed.">        if (fecha == null || fecha.isBlank()) {</span>
+<span class="nc" id="L930">            return null;</span>
+        }
+        try {
+<span class="nc" id="L933">            return LocalDate.parse(fecha.trim());</span>
+<span class="nc" id="L934">        } catch (DateTimeParseException ex) {</span>
+<span class="nc" id="L935">            throw new IllegalArgumentException(&quot;La fecha de emisión no es válida.&quot;);</span>
+        }
+    }
+
+    static Integer segundosFiltroTiempo(String tiempo) {
+<span class="nc bnc" id="L940" title="All 4 branches missed.">        if (tiempo == null || tiempo.isBlank()) {</span>
+<span class="nc" id="L941">            return null;</span>
+        }
+<span class="nc" id="L943">        Integer segundos = segundosMmSs(tiempo);</span>
+<span class="nc bnc" id="L944" title="All 2 branches missed.">        if (segundos == null) {</span>
+<span class="nc" id="L945">            throw new IllegalArgumentException(&quot;El tiempo debe tener formato MM:SS.&quot;);</span>
+        }
+<span class="nc" id="L947">        return segundos;</span>
+    }
+
+    static Integer segundosMmSs(String texto) {
+<span class="nc bnc" id="L951" title="All 2 branches missed.">        if (texto == null) {</span>
+<span class="nc" id="L952">            return null;</span>
+        }
+<span class="nc" id="L954">        String limpio = texto.trim();</span>
+<span class="nc bnc" id="L955" title="All 2 branches missed.">        if (!limpio.matches(&quot;\\d{1,3}:[0-5]\\d&quot;)) {</span>
+<span class="nc" id="L956">            return null;</span>
+        }
+<span class="nc" id="L958">        int separador = limpio.indexOf(':');</span>
+<span class="nc" id="L959">        int minutos = Integer.parseInt(limpio.substring(0, separador));</span>
+<span class="nc" id="L960">        int segundos = Integer.parseInt(limpio.substring(separador + 1));</span>
+<span class="nc" id="L961">        return minutos * 60 + segundos;</span>
+    }
+
+    static boolean duracionDentroDeMargen(String duracion, int objetivoSegundos) {
+<span class="nc" id="L965">        Integer segundos = segundosMmSs(duracion);</span>
+<span class="nc bnc" id="L966" title="All 2 branches missed.">        if (segundos == null) {</span>
+<span class="nc" id="L967">            return false;</span>
+        }
+<span class="nc bnc" id="L969" title="All 4 branches missed.">        return segundos &gt;= objetivoSegundos - 30 &amp;&amp; segundos &lt;= objetivoSegundos + 30;</span>
+    }
+
+    static String duracionPrioritaria(Concursante concursante) {
+<span class="nc bnc" id="L973" title="All 4 branches missed.">        if (concursante.getDuracionFinal() != null &amp;&amp; !concursante.getDuracionFinal().isBlank()) {</span>
+<span class="nc" id="L974">            return concursante.getDuracionFinal().trim();</span>
+        }
+<span class="nc bnc" id="L976" title="All 4 branches missed.">        if (concursante.getDuracionDireccion() != null &amp;&amp; !concursante.getDuracionDireccion().isBlank()) {</span>
+<span class="nc" id="L977">            return concursante.getDuracionDireccion().trim();</span>
+        }
+<span class="nc bnc" id="L979" title="All 4 branches missed.">        if (concursante.getDuracion() != null &amp;&amp; !concursante.getDuracion().isBlank()) {</span>
+<span class="nc" id="L980">            return concursante.getDuracion().trim();</span>
+        }
+<span class="nc" id="L982">        return &quot;&quot;;</span>
+    }
+
+    private static Integer parseNumeroConcursante(String numero) {
+<span class="nc bnc" id="L986" title="All 4 branches missed.">        if (numero == null || numero.isBlank()) {</span>
+<span class="nc" id="L987">            return null;</span>
+        }
+        try {
+<span class="nc" id="L990">            return Integer.valueOf(numero.trim());</span>
+<span class="nc" id="L991">        } catch (NumberFormatException ex) {</span>
+<span class="nc" id="L992">            throw new IllegalArgumentException(&quot;El número de concursante no es válido.&quot;);</span>
+        }
+    }
+
+    private static boolean coincideCodigo(Programa programa, String filtro) {
+<span class="nc bnc" id="L997" title="All 4 branches missed.">        if (filtro == null || filtro.isBlank()) {</span>
+<span class="nc" id="L998">            return true;</span>
+        }
+<span class="nc" id="L1000">        String pedido = filtro.trim();</span>
+<span class="nc bnc" id="L1001" title="All 2 branches missed.">        if (pedido.regionMatches(true, 0, &quot;PGM&quot;, 0, 3)) {</span>
+<span class="nc" id="L1002">            pedido = pedido.substring(3).trim();</span>
+        }
+<span class="nc bnc" id="L1004" title="All 2 branches missed.">        String codigo = programa.getCodigo() == null ? &quot;&quot; : programa.getCodigo().trim();</span>
+<span class="nc bnc" id="L1005" title="All 2 branches missed.">        if (codigo.equalsIgnoreCase(pedido)) {</span>
+<span class="nc" id="L1006">            return true;</span>
+        }
+<span class="nc bnc" id="L1008" title="All 2 branches missed.">        String sinPrefijo = codigo.regionMatches(true, 0, &quot;PGM&quot;, 0, 3) ? codigo.substring(3).trim() : codigo;</span>
+<span class="nc bnc" id="L1009" title="All 2 branches missed.">        if (sinPrefijo.equalsIgnoreCase(pedido)) {</span>
+<span class="nc" id="L1010">            return true;</span>
+        }
+        // Sin código visible, el número que se muestra es el id. Si hay código, el id interno no cuenta.
+<span class="nc bnc" id="L1013" title="All 2 branches missed.">        if (codigo.isEmpty()) {</span>
+<span class="nc bnc" id="L1014" title="All 4 branches missed.">            return programa.getId() != null &amp;&amp; pedido.equals(String.valueOf(programa.getId()));</span>
+        }
+<span class="nc" id="L1016">        return false;</span>
+    }
+
+    private static boolean contiene(String valor, String filtro) {
+<span class="nc bnc" id="L1020" title="All 2 branches missed.">        if (valor == null) {</span>
+<span class="nc" id="L1021">            return false;</span>
+        }
+<span class="nc" id="L1023">        return valor.toLowerCase(Locale.ROOT).contains(filtro.trim().toLowerCase(Locale.ROOT));</span>
+    }
+
+    private static String blancoANull(String valor) {
+<span class="nc bnc" id="L1027" title="All 4 branches missed.">        if (valor == null || valor.isBlank()) {</span>
+<span class="nc" id="L1028">            return null;</span>
+        }
+<span class="nc" id="L1030">        return valor.trim();</span>
+    }
+
+    private static boolean estadoAsignable(String estado) {
+<span class="nc bnc" id="L1034" title="All 2 branches missed.">        if (estado == null) {</span>
+<span class="nc" id="L1035">            return false;</span>
+        }
+<span class="nc" id="L1037">        return ESTADOS_ASIGNABLES.contains(estado.trim().toLowerCase(Locale.ROOT));</span>
+    }
+
+    private static String normalizarTipo(String tipo) {
+<span class="nc bnc" id="L1041" title="All 4 branches missed.">        if (tipo == null || tipo.isBlank()) {</span>
+<span class="nc" id="L1042">            return &quot;REPE&quot;;</span>
+        }
+<span class="nc" id="L1044">        String normalizado = tipo.trim().toUpperCase(Locale.ROOT);</span>
+<span class="nc bnc" id="L1045" title="All 2 branches missed.">        if (!TIPOS.contains(normalizado)) {</span>
+<span class="nc" id="L1046">            throw new IllegalArgumentException(&quot;El tipo debe ser REPE, LB, VB o VERANO.&quot;);</span>
+        }
+<span class="nc" id="L1048">        return normalizado;</span>
+    }
+
+    private static String normalizarCodigo(String codigo) {
+<span class="nc bnc" id="L1052" title="All 4 branches missed.">        if (codigo == null || codigo.trim().isEmpty()) {</span>
+<span class="nc" id="L1053">            return null;</span>
+        }
+<span class="nc" id="L1055">        String normalizado = codigo.trim();</span>
+<span class="nc bnc" id="L1056" title="All 2 branches missed.">        if (normalizado.length() &gt; 32) {</span>
+<span class="nc" id="L1057">            throw new IllegalArgumentException(&quot;El código no puede superar 32 caracteres.&quot;);</span>
+        }
+<span class="nc" id="L1059">        return normalizado;</span>
+    }
+
+    private static Long codigoEntero(String codigo) {
+<span class="nc bnc" id="L1063" title="All 2 branches missed.">        if (codigo == null) {</span>
+<span class="nc" id="L1064">            return null;</span>
+        }
+<span class="nc" id="L1066">        String normalizado = codigo.trim();</span>
+<span class="nc bnc" id="L1067" title="All 2 branches missed.">        if (!normalizado.matches(&quot;[0-9]+&quot;)) {</span>
+<span class="nc" id="L1068">            return null;</span>
+        }
+        try {
+<span class="nc" id="L1071">            return Long.parseLong(normalizado);</span>
+<span class="nc" id="L1072">        } catch (NumberFormatException ex) {</span>
+<span class="nc" id="L1073">            return null;</span>
+        }
+    }
+
+    private static String etiquetaConcursante(Concursante concursante) {
+<span class="nc bnc" id="L1078" title="All 2 branches missed.">        if (concursante.getNumeroConcursante() != null) {</span>
+<span class="nc" id="L1079">            return String.valueOf(concursante.getNumeroConcursante());</span>
+        }
+<span class="nc bnc" id="L1081" title="All 4 branches missed.">        if (concursante.getNombre() != null &amp;&amp; !concursante.getNombre().isBlank()) {</span>
+<span class="nc" id="L1082">            return concursante.getNombre().trim();</span>
+        }
+<span class="nc" id="L1084">        return String.valueOf(concursante.getId());</span>
+    }
+
+    private int primerHuecoLibre(Long repetidoId) {
+<span class="nc" id="L1088">        Set&lt;Integer&gt; usadas = enlaceRepository.findByProgramaRepetidoIdOrderByOrdenEscaletaAsc(repetidoId).stream()</span>
+<span class="nc" id="L1089">                .map(ProgramaRepetidoConcursante::getOrdenEscaleta)</span>
+<span class="nc" id="L1090">                .collect(Collectors.toSet());</span>
+<span class="nc bnc" id="L1091" title="All 2 branches missed.">        for (int slot = 1; slot &lt;= MAX_CONCURSANTES; slot++) {</span>
+<span class="nc bnc" id="L1092" title="All 2 branches missed.">            if (!usadas.contains(slot)) {</span>
+<span class="nc" id="L1093">                return slot;</span>
+            }
+        }
+<span class="nc" id="L1096">        throw new IllegalArgumentException(&quot;El repetido ya tiene ocupadas las 3 posiciones de concursante&quot;);</span>
+    }
+
+    private void actualizarTotal(Long repetidoId) {
+<span class="nc" id="L1100">        ProgramaRepetido repetido = exigirRepetido(repetidoId);</span>
+<span class="nc" id="L1101">        repetido.setTotalConcursantes((int) enlaceRepository.countByProgramaRepetidoId(repetidoId));</span>
+<span class="nc" id="L1102">        programaRepetidoRepository.save(repetido);</span>
+<span class="nc" id="L1103">    }</span>
+
+    private ProgramaRepetido exigirRepetido(Long repetidoId) {
+<span class="nc" id="L1106">        return programaRepetidoRepository.findById(repetidoId)</span>
+<span class="nc" id="L1107">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Programa repetido no encontrado&quot;));</span>
+    }
+
+    private ProgramaRepetidoDTO toDto(ProgramaRepetido repetido) {
+<span class="nc" id="L1111">        ProgramaRepetidoDTO dto = new ProgramaRepetidoDTO();</span>
+<span class="nc" id="L1112">        dto.setId(repetido.getId());</span>
+<span class="nc" id="L1113">        dto.setCodigo(repetido.getCodigo());</span>
+<span class="nc" id="L1114">        dto.setVersion(repetido.getVersion());</span>
+<span class="nc" id="L1115">        dto.setTemporada(repetido.getTemporada());</span>
+<span class="nc" id="L1116">        dto.setFechaEmision(repetido.getFechaEmision());</span>
+<span class="nc bnc" id="L1117" title="All 2 branches missed.">        dto.setEstado(repetido.getEstado() != null ? repetido.getEstado().name() : null);</span>
+<span class="nc" id="L1118">        dto.setTotalPremios(repetido.getTotalPremios());</span>
+<span class="nc" id="L1119">        dto.setGap(repetido.getGap());</span>
+<span class="nc" id="L1120">        dto.setTotalConcursantes(repetido.getTotalConcursantes());</span>
+<span class="nc" id="L1121">        dto.setCreditosEspeciales(repetido.getCreditosEspeciales());</span>
+<span class="nc" id="L1122">        dto.setNotas(repetido.getNotas());</span>
+<span class="nc" id="L1123">        dto.setDuracionObjetivo(&quot;45m&quot;);</span>
+<span class="nc" id="L1124">        dto.setTipo(repetido.getTipo());</span>
+<span class="nc" id="L1125">        dto.setProgramaOriginalCodigo(repetido.getProgramaOriginalCodigo());</span>
+<span class="nc" id="L1126">        dto.setFechaOriginal(repetido.getFechaOriginal());</span>
+<span class="nc" id="L1127">        dto.setRepetido(true);</span>
+<span class="nc" id="L1128">        return dto;</span>
+    }
+
+<span class="nc" id="L1131">    private static final class IndiceEmitidos {</span>
+<span class="nc" id="L1132">        private List&lt;Programa&gt; programas = List.of();</span>
+<span class="nc" id="L1133">        private Map&lt;Long, List&lt;ConcursanteOrden&gt;&gt; porPrograma = Map.of();</span>
+<span class="nc" id="L1134">        private Map&lt;Long, Aparicion&gt; aparicionPrincipal = Map.of();</span>
+    }
+
+    private static final class ConcursanteOrden {
+        private final Concursante concursante;
+        private final Integer orden;
+
+<span class="nc" id="L1141">        private ConcursanteOrden(Concursante concursante, Integer orden) {</span>
+<span class="nc" id="L1142">            this.concursante = concursante;</span>
+<span class="nc" id="L1143">            this.orden = orden;</span>
+<span class="nc" id="L1144">        }</span>
+    }
+
+    private static final class Aparicion {
+        private final Programa programa;
+        private final Concursante concursante;
+        private final ConcursanteOrden orden;
+
+<span class="nc" id="L1152">        private Aparicion(Programa programa, ConcursanteOrden orden) {</span>
+<span class="nc" id="L1153">            this.programa = programa;</span>
+<span class="nc" id="L1154">            this.concursante = orden.concursante;</span>
+<span class="nc" id="L1155">            this.orden = orden;</span>
+<span class="nc" id="L1156">        }</span>
+    }
+
+    private static final class SlotConcursante {
+        private final Long concursanteId;
+        private final int orden;
+
+<span class="nc" id="L1163">        private SlotConcursante(Long concursanteId, int orden) {</span>
+<span class="nc" id="L1164">            this.concursanteId = concursanteId;</span>
+<span class="nc" id="L1165">            this.orden = orden;</span>
+<span class="nc" id="L1166">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

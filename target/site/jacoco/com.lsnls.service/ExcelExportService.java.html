@@ -1,0 +1,922 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ExcelExportService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">LSNLS - Sistema de Gestión de Preguntas y Concursantes</a> &gt; <a href="index.source.html" class="el_package">com.lsnls.service</a> &gt; <span class="el_source">ExcelExportService.java</span></div><h1>ExcelExportService.java</h1><pre class="source lang-java linenums">package com.lsnls.service;
+
+import com.lsnls.entity.*;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.RegionUtil;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.stereotype.Service;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Genera el Excel de una jornada.
+ *
+ * Antes de completar: copia {@code /excel/PLANTILLA_JORNADAS_PARA_BBDD.xlsx}
+ * (hojas CUESTIONARIOS/COMBOS ADJUDICADOS; layout, estilos, merges y saltos
+ * intactos) y solo sobrescribe IDs, preguntas, limpia el pie y escribe notas
+ * de dirección en la fila NOTAS DIRECCIÓN (NOTAS GUION queda vacía).
+ *
+ * Completada / post-grabación (con datos de pie): una pestaña por concursante,
+ * pie relleno, nº de combo del concursante en A6 y la pregunta usada de ese
+ * combo en la 5.ª fila (bajo el nivel 4) si existe.
+ */
+@Service
+<span class="nc" id="L36">public class ExcelExportService {</span>
+
+    /** Clave de opciones con los combos de origen por combo derivado: id -&gt; &quot;312/216&quot;. */
+    public static final String OPCION_ANCESTROS_COMBO = &quot;ancestrosCombo&quot;;
+
+    /** Pie de cada cuestionario: id -&gt; DatosPieBloque. */
+    public static final String OPCION_PIE_CUESTIONARIO = &quot;pieCuestionario&quot;;
+
+    /** Pie de cada combo: id -&gt; DatosPieBloque. (plantilla / compat; no crea pestañas en completada) */
+    public static final String OPCION_PIE_COMBO = &quot;pieCombo&quot;;
+
+    /** Recurso classpath con la plantilla pre-completada. */
+    public static final String PLANTILLA_RESOURCE = &quot;/excel/PLANTILLA_JORNADAS_PARA_BBDD.xlsx&quot;;
+
+    /** Valores de las filas de cierre de un bloque. */
+    public static class DatosPieBloque {
+        public final String concursante;
+        public final String resultado;
+        public final String grabacion;
+        /** Contenido de NOTAS GUION: notas de grabación del concursante. */
+        public final String notasGuion;
+        /** Contenido de NOTAS DIRECCIÓN (cuestionario/combo). */
+        public final String notasDireccion;
+        /** Valoración del guionista (p. ej. 2, 1+); va en rojo en A3–A5 fusionadas. */
+        public final String valoracionGuionista;
+        /** Nombre corto para la pestaña Excel (nombre del concursante). */
+        public final String nombreHoja;
+        /** Pregunta del combo usada en grabación; va en la 5.ª fila bajo el nivel 4. */
+        public final Pregunta preguntaMultiplicadora;
+        /** Id del combo del concursante; va en A6 solo en Excel post-grabación. */
+        public final Long idCombo;
+
+        public DatosPieBloque(String concursante, String resultado, String grabacion, String notasGuion) {
+<span class="nc" id="L69">            this(concursante, resultado, grabacion, notasGuion, null, null, null, null, null);</span>
+<span class="nc" id="L70">        }</span>
+
+        public DatosPieBloque(String concursante, String resultado, String grabacion,
+                              String notasGuion, String nombreHoja) {
+<span class="nc" id="L74">            this(concursante, resultado, grabacion, notasGuion, null, null, nombreHoja, null, null);</span>
+<span class="nc" id="L75">        }</span>
+
+        public DatosPieBloque(String concursante, String resultado, String grabacion,
+                              String notasGuion, String nombreHoja, Pregunta preguntaMultiplicadora) {
+<span class="nc" id="L79">            this(concursante, resultado, grabacion, notasGuion, null, null, nombreHoja,</span>
+                    preguntaMultiplicadora, null);
+<span class="nc" id="L81">        }</span>
+
+        public DatosPieBloque(String concursante, String resultado, String grabacion,
+                              String notasGuion, String valoracionGuionista,
+                              String nombreHoja, Pregunta preguntaMultiplicadora) {
+<span class="nc" id="L86">            this(concursante, resultado, grabacion, notasGuion, null, valoracionGuionista,</span>
+                    nombreHoja, preguntaMultiplicadora, null);
+<span class="nc" id="L88">        }</span>
+
+        public DatosPieBloque(String concursante, String resultado, String grabacion,
+                              String notasGuion, String notasDireccion, String valoracionGuionista,
+                              String nombreHoja, Pregunta preguntaMultiplicadora) {
+<span class="nc" id="L93">            this(concursante, resultado, grabacion, notasGuion, notasDireccion, valoracionGuionista,</span>
+                    nombreHoja, preguntaMultiplicadora, null);
+<span class="nc" id="L95">        }</span>
+
+        public DatosPieBloque(String concursante, String resultado, String grabacion,
+                              String notasGuion, String notasDireccion, String valoracionGuionista,
+<span class="nc" id="L99">                              String nombreHoja, Pregunta preguntaMultiplicadora, Long idCombo) {</span>
+<span class="nc" id="L100">            this.concursante = concursante;</span>
+<span class="nc" id="L101">            this.resultado = resultado;</span>
+<span class="nc" id="L102">            this.grabacion = grabacion;</span>
+<span class="nc" id="L103">            this.notasGuion = notasGuion;</span>
+<span class="nc" id="L104">            this.notasDireccion = notasDireccion;</span>
+<span class="nc" id="L105">            this.valoracionGuionista = valoracionGuionista;</span>
+<span class="nc" id="L106">            this.nombreHoja = nombreHoja;</span>
+<span class="nc" id="L107">            this.preguntaMultiplicadora = preguntaMultiplicadora;</span>
+<span class="nc" id="L108">            this.idCombo = idCombo;</span>
+<span class="nc" id="L109">        }</span>
+    }
+
+    // ---- Layout post-grabación (una pestaña por concursante) ----
+<span class="nc" id="L113">    private static final String[] CABECERA_CUESTIONARIOS_POST =</span>
+            {&quot;CUEST&quot;, &quot;NIVEL&quot;, &quot;PREGUNTA&quot;, &quot;RESPUESTA&quot;, &quot;DATOS EXTRA&quot;, &quot;REC&quot;};
+<span class="nc" id="L115">    private static final double[] ANCHOS_CUESTIONARIOS_POST = {6.9, 6.7, 50.6, 19.6, 44.3, 8.4};</span>
+<span class="nc" id="L116">    private static final int ULTIMA_COL_CUEST_POST = CABECERA_CUESTIONARIOS_POST.length - 1;</span>
+    private static final int ULTIMA_COL_ETIQUETA_PIE_CUEST_POST = 1;
+
+    private static final int FILAS_PREGUNTA_CUESTIONARIO_POST = 5;
+    private static final int PREGUNTAS_CUESTIONARIO = 4;
+    private static final int PREGUNTAS_COMBO = 3;
+
+    private static final float ALTO_CABECERA = 15f;
+    private static final float ALTO_PREGUNTA_CUESTIONARIO = 39.9f;
+    private static final float ALTO_PIE_CUESTIONARIO = 33f;
+    /** Misma altura que CONCURSANTE/RESULTADO/GRABACIÓN; NOTAS GUION sigue alta. */
+    private static final float ALTO_NOTAS_DIRECCION_CUESTIONARIO = 33f;
+    private static final float ALTO_NOTAS_CUESTIONARIO = 216f;
+
+    // ---- Índices 0-based de la plantilla BBDD (no se recrea; solo se rellena) ----
+    private static final String HOJA_CUESTIONARIOS = &quot;CUESTIONARIOS ADJUDICADOS&quot;;
+    private static final String HOJA_COMBOS = &quot;COMBOS ADJUDICADOS&quot;;
+    /** Texto de muestra antiguo; se sustituye si aparece en cabecera/pie. */
+    private static final String JORNADA_MUESTRA_PLANTILLA = &quot;Jornada 2&quot;;
+    /** La plantilla definitiva trae 6 bloques por hoja (1 por slot). */
+    private static final int BLOQUES_CUEST_PLANTILLA = 6;
+    private static final int BLOQUES_COMBO_PLANTILLA = 6;
+    private static final int FILA_PRIMER_BLOQUE_CUEST = 0;
+    /** Cabecera + 4 preguntas + fila vacía + 5 filas de pie. */
+    private static final int PASO_BLOQUE_CUEST = 11;
+    private static final int FILA_PRIMER_BLOQUE_COMBO = 0;
+    /** Cabecera + 3 preguntas + 5 filas de pie. */
+    private static final int PASO_BLOQUE_COMBO = 9;
+    private static final int OFF_PRIMERA_PREGUNTA = 1;
+    /** Solo las 4 preguntas del cuestionario; la fila intermedia queda vacía. */
+    private static final int FILAS_PREGUNTA_CUEST_PLANTILLA = 4;
+    private static final int OFF_PIE_INICIO_CUEST = 6;
+    private static final int OFF_PIE_INICIO_COMBO = 4;
+    /** CONCURSANTE, RESULTADO, GRABACIÓN, NOTAS DIRECCIÓN, NOTAS GUION. */
+    private static final int FILAS_PIE_PLANTILLA = 5;
+    private static final int OFF_NOTAS_DIRECCION_CUEST = 9;
+    private static final int OFF_NOTAS_DIRECCION_COMBO = 7;
+    /** Última fila de pie del bloque: NOTAS GUION. */
+    private static final int OFF_NOTAS_GUION_CUEST = 10;
+    private static final int OFF_NOTAS_GUION_COMBO = 8;
+    /** Alto NOTAS GUION (cuestionarios) en plantilla Excel: 164,40 pt. */
+    private static final float ALTO_NOTAS_GUION_CUEST_PLANTILLA = 164.40f;
+    /** Alto NOTAS GUION (combos) en plantilla Excel: 202,8 pt. */
+    private static final float ALTO_NOTAS_GUION_COMBO_PLANTILLA = 202.8f;
+    private static final int COL_ID_BLOQUE = 0;
+    private static final int COL_NIVEL_CUEST = 2;
+    private static final int COL_PREGUNTA_CUEST = 3;
+    private static final int COL_RESPUESTA_CUEST = 4;
+    private static final int COL_DATOS_EXTRA_CUEST = 5;
+    private static final int COL_REC_CUEST = 6;
+    private static final int COL_VALOR_PIE_CUEST = 3;
+    private static final int COL_TIPO_COMBO = 2;
+    private static final int COL_FAC_COMBO = 3;
+    private static final int COL_NIVEL_COMBO = 4;
+    private static final int COL_PREGUNTA_COMBO = 5;
+    private static final int COL_RESPUESTA_COMBO = 6;
+    private static final int COL_DATOS_EXTRA_COMBO = 7;
+    private static final int COL_REC_COMBO = 8;
+    private static final int COL_VALOR_PIE_COMBO = 5;
+
+    /** Post-grabación: márgenes visuales 1,3/0,8 cm en pulgadas. */
+    private static final double CM_A_PULGADAS = 1.0 / 2.54;
+    private static final double MARGEN_CM_SUPERIOR = 1.3;
+    private static final double MARGEN_CM_INFERIOR = 1.3;
+    private static final double MARGEN_CM_IZQUIERDO = 0.8;
+    private static final double MARGEN_CM_DERECHO = 0.8;
+    private static final double MARGEN_CM_ENCABEZADO = 0.8;
+    private static final double MARGEN_CM_PIE = 0.8;
+
+    /**
+     * Exporta una jornada a Excel con la configuración por defecto.
+     */
+    public byte[] exportarJornada(Jornada jornada) throws IOException {
+<span class="nc" id="L189">        return exportarJornada(jornada, null);</span>
+    }
+
+    /**
+     * Exporta una jornada a Excel.
+     *
+     * @param jornada  La jornada a exportar
+     * @param opciones Opciones de configuración:
+     *                 {@link #OPCION_ANCESTROS_COMBO}, mapa id combo → orígenes;
+     *                 {@link #OPCION_PIE_CUESTIONARIO} / {@link #OPCION_PIE_COMBO},
+     *                 mapas id → {@link DatosPieBloque}.
+     * @return Bytes del archivo Excel generado
+     */
+    public byte[] exportarJornada(Jornada jornada, Map&lt;String, Object&gt; opciones) throws IOException {
+<span class="nc" id="L203">        Map&lt;Long, String&gt; ancestros = leerAncestros(opciones);</span>
+<span class="nc" id="L204">        Map&lt;Long, DatosPieBloque&gt; pieCuestionarios = leerPies(opciones, OPCION_PIE_CUESTIONARIO);</span>
+<span class="nc bnc" id="L205" title="All 2 branches missed.">        boolean porConcursante = !pieCuestionarios.isEmpty();</span>
+
+<span class="nc bnc" id="L207" title="All 2 branches missed.">        if (porConcursante) {</span>
+<span class="nc" id="L208">            try (XSSFWorkbook workbook = new XSSFWorkbook()) {</span>
+<span class="nc" id="L209">                Estilos estilos = new Estilos(workbook);</span>
+<span class="nc" id="L210">                crearHojasPorConcursante(workbook, jornada, estilos, pieCuestionarios);</span>
+<span class="nc" id="L211">                return escribirLibro(workbook);</span>
+            }
+        }
+
+<span class="nc" id="L215">        try (InputStream plantilla = abrirPlantilla();</span>
+<span class="nc" id="L216">             Workbook workbook = WorkbookFactory.create(plantilla)) {</span>
+<span class="nc" id="L217">            Sheet hojaCuestionarios = workbook.getSheet(HOJA_CUESTIONARIOS);</span>
+<span class="nc" id="L218">            Sheet hojaCombos = workbook.getSheet(HOJA_COMBOS);</span>
+<span class="nc bnc" id="L219" title="All 4 branches missed.">            if (hojaCuestionarios == null || hojaCombos == null) {</span>
+<span class="nc" id="L220">                throw new IOException(&quot;La plantilla no contiene las hojas &quot;</span>
+                        + HOJA_CUESTIONARIOS + &quot;/&quot; + HOJA_COMBOS);
+            }
+<span class="nc" id="L223">            rellenarHojaCuestionarios(hojaCuestionarios, jornada);</span>
+<span class="nc" id="L224">            rellenarHojaCombos(hojaCombos, jornada, ancestros);</span>
+<span class="nc" id="L225">            return escribirLibro(workbook);</span>
+        }
+    }
+
+    private static InputStream abrirPlantilla() throws IOException {
+<span class="nc" id="L230">        InputStream in = ExcelExportService.class.getResourceAsStream(PLANTILLA_RESOURCE);</span>
+<span class="nc bnc" id="L231" title="All 2 branches missed.">        if (in == null) {</span>
+<span class="nc" id="L232">            throw new IOException(&quot;No se encuentra la plantilla en el classpath: &quot; + PLANTILLA_RESOURCE);</span>
+        }
+<span class="nc" id="L234">        return in;</span>
+    }
+
+    private static byte[] escribirLibro(Workbook workbook) throws IOException {
+<span class="nc" id="L238">        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();</span>
+<span class="nc" id="L239">        workbook.write(outputStream);</span>
+<span class="nc" id="L240">        return outputStream.toByteArray();</span>
+    }
+
+    /**
+     * Una pestaña por concursante (cuestionario), nombrada con su nombre.
+     * Solo incluye cuestionarios con concursante asignado (entrada en pie).
+     * El nº de combo y la pregunta usada del concursante (si hay pie) van en A6 / 5.ª fila.
+     */
+    private void crearHojasPorConcursante(Workbook workbook, Jornada jornada, Estilos estilos,
+                                          Map&lt;Long, DatosPieBloque&gt; pieCuestionarios) {
+<span class="nc" id="L250">        Set&lt;String&gt; nombresUsados = new LinkedHashSet&lt;&gt;();</span>
+<span class="nc" id="L251">        String nombreJornada = jornada.getNombre();</span>
+<span class="nc" id="L252">        List&lt;Cuestionario&gt; cuestionarios = jornada.getCuestionariosPorSlot();</span>
+
+<span class="nc bnc" id="L254" title="All 2 branches missed.">        for (Cuestionario cuestionario : cuestionarios) {</span>
+<span class="nc bnc" id="L255" title="All 4 branches missed.">            if (cuestionario == null || cuestionario.getId() == null) {</span>
+<span class="nc" id="L256">                continue;</span>
+            }
+<span class="nc" id="L258">            DatosPieBloque pie = pieCuestionarios.get(cuestionario.getId());</span>
+<span class="nc bnc" id="L259" title="All 2 branches missed.">            if (pie == null) {</span>
+<span class="nc" id="L260">                continue;</span>
+            }
+<span class="nc" id="L262">            Pregunta multiplicadora = pie.preguntaMultiplicadora;</span>
+<span class="nc" id="L263">            String titulo = nombrePestana(</span>
+<span class="nc bnc" id="L264" title="All 2 branches missed.">                    pie.nombreHoja != null ? pie.nombreHoja : null,</span>
+<span class="nc" id="L265">                    &quot;Cuest &quot; + cuestionario.getId(),</span>
+                    nombresUsados);
+<span class="nc" id="L267">            Sheet hoja = workbook.createSheet(titulo);</span>
+<span class="nc bnc" id="L268" title="All 2 branches missed.">            for (int i = 0; i &lt; ANCHOS_CUESTIONARIOS_POST.length; i++) {</span>
+<span class="nc" id="L269">                hoja.setColumnWidth(i, excelWidth(ANCHOS_CUESTIONARIOS_POST[i]));</span>
+            }
+<span class="nc" id="L271">            configurarPagina(hoja, titulo + &quot; - &quot; + nombreJornada, nombreJornada);</span>
+<span class="nc" id="L272">            crearBloqueCuestionarioPost(hoja, cuestionario, 0, estilos, pie, multiplicadora);</span>
+<span class="nc" id="L273">        }</span>
+<span class="nc" id="L274">    }</span>
+
+    /** Resuelve la pregunta marcada como usada en un combo, o null si no hay. */
+    static Pregunta preguntaUsadaDelCombo(Combo combo) {
+<span class="nc bnc" id="L278" title="All 6 branches missed.">        if (combo == null || combo.getPreguntaUsadaId() == null || combo.getPreguntas() == null) {</span>
+<span class="nc" id="L279">            return null;</span>
+        }
+<span class="nc" id="L281">        Long usadaId = combo.getPreguntaUsadaId();</span>
+<span class="nc bnc" id="L282" title="All 2 branches missed.">        for (PreguntaCombo pc : combo.getPreguntas()) {</span>
+<span class="nc bnc" id="L283" title="All 4 branches missed.">            if (pc.getPregunta() != null &amp;&amp; usadaId.equals(pc.getPregunta().getId())) {</span>
+<span class="nc" id="L284">                return pc.getPregunta();</span>
+            }
+<span class="nc" id="L286">        }</span>
+<span class="nc" id="L287">        return null;</span>
+    }
+
+    /** Excel limita el nombre de hoja a 31 caracteres y prohíbe \ / ? * [ ] : */
+    static String nombrePestana(String preferido, String respaldo, Set&lt;String&gt; usados) {
+<span class="nc" id="L292">        String base = sanitizarNombreHoja(preferido);</span>
+<span class="nc bnc" id="L293" title="All 2 branches missed.">        if (base.isEmpty()) {</span>
+<span class="nc" id="L294">            base = sanitizarNombreHoja(respaldo);</span>
+        }
+<span class="nc bnc" id="L296" title="All 2 branches missed.">        if (base.isEmpty()) {</span>
+<span class="nc" id="L297">            base = &quot;Sin nombre&quot;;</span>
+        }
+<span class="nc" id="L299">        String candidato = base;</span>
+<span class="nc" id="L300">        int n = 2;</span>
+<span class="nc bnc" id="L301" title="All 2 branches missed.">        while (contieneIgnorandoMayusculas(usados, candidato)) {</span>
+<span class="nc" id="L302">            String sufijo = &quot; (&quot; + n + &quot;)&quot;;</span>
+<span class="nc" id="L303">            int maxBase = Math.max(1, 31 - sufijo.length());</span>
+<span class="nc" id="L304">            candidato = base.substring(0, Math.min(base.length(), maxBase)) + sufijo;</span>
+<span class="nc" id="L305">            n++;</span>
+<span class="nc" id="L306">        }</span>
+<span class="nc" id="L307">        usados.add(candidato);</span>
+<span class="nc" id="L308">        return candidato;</span>
+    }
+
+    private static boolean contieneIgnorandoMayusculas(Set&lt;String&gt; usados, String candidato) {
+<span class="nc bnc" id="L312" title="All 2 branches missed.">        for (String u : usados) {</span>
+<span class="nc bnc" id="L313" title="All 2 branches missed.">            if (u.equalsIgnoreCase(candidato)) {</span>
+<span class="nc" id="L314">                return true;</span>
+            }
+<span class="nc" id="L316">        }</span>
+<span class="nc" id="L317">        return false;</span>
+    }
+
+    private static String sanitizarNombreHoja(String bruto) {
+<span class="nc bnc" id="L321" title="All 2 branches missed.">        if (bruto == null) {</span>
+<span class="nc" id="L322">            return &quot;&quot;;</span>
+        }
+<span class="nc" id="L324">        String limpio = bruto.trim().replaceAll(&quot;[\\\\/?*\\[\\]:]&quot;, &quot; &quot;).replaceAll(&quot;\\s+&quot;, &quot; &quot;).trim();</span>
+<span class="nc bnc" id="L325" title="All 2 branches missed.">        if (limpio.length() &gt; 31) {</span>
+<span class="nc" id="L326">            limpio = limpio.substring(0, 31).trim();</span>
+        }
+<span class="nc" id="L328">        return limpio;</span>
+    }
+
+    @SuppressWarnings(&quot;unchecked&quot;)
+    private Map&lt;Long, String&gt; leerAncestros(Map&lt;String, Object&gt; opciones) {
+<span class="nc bnc" id="L333" title="All 2 branches missed.">        if (opciones == null) {</span>
+<span class="nc" id="L334">            return Collections.emptyMap();</span>
+        }
+<span class="nc" id="L336">        Object valor = opciones.get(OPCION_ANCESTROS_COMBO);</span>
+<span class="nc bnc" id="L337" title="All 2 branches missed.">        return valor instanceof Map ? (Map&lt;Long, String&gt;) valor : Collections.emptyMap();</span>
+    }
+
+    @SuppressWarnings(&quot;unchecked&quot;)
+    private Map&lt;Long, DatosPieBloque&gt; leerPies(Map&lt;String, Object&gt; opciones, String clave) {
+<span class="nc bnc" id="L342" title="All 2 branches missed.">        if (opciones == null) {</span>
+<span class="nc" id="L343">            return Collections.emptyMap();</span>
+        }
+<span class="nc" id="L345">        Object valor = opciones.get(clave);</span>
+<span class="nc bnc" id="L346" title="All 2 branches missed.">        return valor instanceof Map ? (Map&lt;Long, DatosPieBloque&gt;) valor : Collections.emptyMap();</span>
+    }
+
+    /**
+     * Texto de la fila CONCURSANTE:
+     * {@code numero nombre, edad, (lugar) - profesion |Redes sociales| [NOLOSABELOTODO]}.
+     * NOLOSABELOTODO solo si aparece en momentos destacados (sin mirar mayúsculas).
+     */
+    public static String textoConcursantePie(Concursante c) {
+<span class="nc bnc" id="L355" title="All 2 branches missed.">        if (c == null) {</span>
+<span class="nc" id="L356">            return &quot;&quot;;</span>
+        }
+<span class="nc bnc" id="L358" title="All 2 branches missed.">        String numero = c.getNumeroConcursante() != null ? String.valueOf(c.getNumeroConcursante()) : &quot;&quot;;</span>
+<span class="nc" id="L359">        String nombre = textoOVacio(c.getNombre());</span>
+<span class="nc" id="L360">        String edad = textoOVacio(c.getEdad());</span>
+<span class="nc" id="L361">        String lugar = textoOVacio(c.getLugar());</span>
+<span class="nc" id="L362">        String profesion = textoOVacio(c.getOcupacion());</span>
+<span class="nc" id="L363">        String redes = textoOVacio(c.getRedesSociales());</span>
+<span class="nc" id="L364">        StringBuilder sb = new StringBuilder();</span>
+<span class="nc bnc" id="L365" title="All 2 branches missed.">        if (!numero.isEmpty()) {</span>
+<span class="nc" id="L366">            sb.append(numero);</span>
+<span class="nc bnc" id="L367" title="All 2 branches missed.">            if (!nombre.isEmpty()) {</span>
+<span class="nc" id="L368">                sb.append(' ');</span>
+            }
+        }
+<span class="nc" id="L371">        sb.append(nombre).append(&quot;, &quot;).append(edad)</span>
+<span class="nc" id="L372">                .append(&quot;, (&quot;).append(lugar).append(&quot;) - &quot;).append(profesion)</span>
+<span class="nc" id="L373">                .append(&quot; |&quot;).append(redes).append(&quot;|&quot;);</span>
+<span class="nc" id="L374">        String momentos = c.getMomentosDestacados();</span>
+<span class="nc bnc" id="L375" title="All 4 branches missed.">        if (momentos != null &amp;&amp; momentos.toLowerCase(Locale.ROOT).contains(&quot;nolosabelotodo&quot;)) {</span>
+<span class="nc" id="L376">            sb.append(&quot; NOLOSABELOTODO&quot;);</span>
+        }
+<span class="nc" id="L378">        return sb.toString();</span>
+    }
+
+    private static String textoOVacio(String valor) {
+<span class="nc bnc" id="L382" title="All 2 branches missed.">        return valor != null ? valor.trim() : &quot;&quot;;</span>
+    }
+
+    // ---------------------------------------------------------- PLANTILLA BBDD
+
+    private void rellenarHojaCuestionarios(Sheet sheet, Jornada jornada) {
+<span class="nc" id="L388">        actualizarCabeceraPieImpresion(sheet, jornada, &quot;CUESTIONARIOS&quot;);</span>
+<span class="nc" id="L389">        List&lt;Cuestionario&gt; slots = jornada.getCuestionariosPorSlot();</span>
+<span class="nc bnc" id="L390" title="All 2 branches missed.">        for (int i = 0; i &lt; BLOQUES_CUEST_PLANTILLA; i++) {</span>
+<span class="nc" id="L391">            int filaBloque = FILA_PRIMER_BLOQUE_CUEST + i * PASO_BLOQUE_CUEST;</span>
+<span class="nc bnc" id="L392" title="All 2 branches missed.">            Cuestionario cuestionario = i &lt; slots.size() ? slots.get(i) : null;</span>
+<span class="nc" id="L393">            rellenarBloqueCuestionario(sheet, filaBloque, cuestionario);</span>
+        }
+<span class="nc" id="L395">    }</span>
+
+    private void rellenarHojaCombos(Sheet sheet, Jornada jornada, Map&lt;Long, String&gt; ancestros) {
+<span class="nc" id="L398">        actualizarCabeceraPieImpresion(sheet, jornada, &quot;COMBOS&quot;);</span>
+<span class="nc" id="L399">        List&lt;Combo&gt; slots = jornada.getCombosPorSlot();</span>
+<span class="nc bnc" id="L400" title="All 2 branches missed.">        for (int i = 0; i &lt; BLOQUES_COMBO_PLANTILLA; i++) {</span>
+<span class="nc" id="L401">            int filaBloque = FILA_PRIMER_BLOQUE_COMBO + i * PASO_BLOQUE_COMBO;</span>
+<span class="nc bnc" id="L402" title="All 2 branches missed.">            Combo combo = i &lt; slots.size() ? slots.get(i) : null;</span>
+<span class="nc" id="L403">            rellenarBloqueCombo(sheet, filaBloque, combo, ancestros);</span>
+        }
+<span class="nc" id="L405">    }</span>
+
+    /**
+     * Pone el nombre real de la jornada en cabecera de impresión.
+     * Si la plantilla aún lleva el texto de muestra {@code Jornada 2}, lo sustituye;
+     * si no, fija {@code prefijo - nombre}.
+     */
+    private void actualizarCabeceraPieImpresion(Sheet sheet, Jornada jornada, String prefijoCabecera) {
+<span class="nc" id="L413">        String nombre = escaparTextoImpresion(nombreJornadaODefault(jornada));</span>
+<span class="nc" id="L414">        String cabeceraFija = prefijoCabecera + &quot; - &quot; + nombre;</span>
+<span class="nc bnc" id="L415" title="All 2 branches missed.">        if (sheet instanceof XSSFSheet) {</span>
+<span class="nc" id="L416">            XSSFSheet xs = (XSSFSheet) sheet;</span>
+<span class="nc" id="L417">            aplicarCabeceraImpresion(xs.getOddHeader(), nombre, cabeceraFija);</span>
+<span class="nc" id="L418">            aplicarCabeceraImpresion(xs.getEvenHeader(), nombre, cabeceraFija);</span>
+<span class="nc" id="L419">            aplicarCabeceraImpresion(xs.getFirstHeader(), nombre, cabeceraFija);</span>
+<span class="nc" id="L420">            sustituirJornadaMuestraEnFooter(xs.getOddFooter(), nombre);</span>
+<span class="nc" id="L421">            sustituirJornadaMuestraEnFooter(xs.getEvenFooter(), nombre);</span>
+<span class="nc" id="L422">            sustituirJornadaMuestraEnFooter(xs.getFirstFooter(), nombre);</span>
+<span class="nc" id="L423">        } else {</span>
+<span class="nc" id="L424">            aplicarCabeceraImpresion(sheet.getHeader(), nombre, cabeceraFija);</span>
+<span class="nc" id="L425">            sustituirJornadaMuestraEnFooter(sheet.getFooter(), nombre);</span>
+        }
+<span class="nc" id="L427">    }</span>
+
+    private static void aplicarCabeceraImpresion(Header header, String nombre, String cabeceraFija) {
+<span class="nc bnc" id="L430" title="All 2 branches missed.">        if (header == null) {</span>
+<span class="nc" id="L431">            return;</span>
+        }
+<span class="nc bnc" id="L433" title="All 2 branches missed.">        if (contieneJornadaMuestra(header.getLeft())</span>
+<span class="nc bnc" id="L434" title="All 2 branches missed.">                || contieneJornadaMuestra(header.getCenter())</span>
+<span class="nc bnc" id="L435" title="All 2 branches missed.">                || contieneJornadaMuestra(header.getRight())) {</span>
+<span class="nc" id="L436">            sustituirJornadaMuestraEnHeader(header, nombre);</span>
+<span class="nc" id="L437">            return;</span>
+        }
+<span class="nc" id="L439">        header.setCenter(cabeceraFija);</span>
+<span class="nc" id="L440">    }</span>
+
+    private static void sustituirJornadaMuestraEnHeader(Header header, String nombre) {
+<span class="nc bnc" id="L443" title="All 2 branches missed.">        if (header == null) {</span>
+<span class="nc" id="L444">            return;</span>
+        }
+<span class="nc" id="L446">        String left = header.getLeft();</span>
+<span class="nc" id="L447">        String center = header.getCenter();</span>
+<span class="nc" id="L448">        String right = header.getRight();</span>
+<span class="nc bnc" id="L449" title="All 6 branches missed.">        if (!contieneJornadaMuestra(left) &amp;&amp; !contieneJornadaMuestra(center) &amp;&amp; !contieneJornadaMuestra(right)) {</span>
+<span class="nc" id="L450">            return;</span>
+        }
+<span class="nc bnc" id="L452" title="All 2 branches missed.">        if (contieneJornadaMuestra(left)) {</span>
+<span class="nc" id="L453">            header.setLeft(sustituirJornadaMuestra(left, nombre));</span>
+        }
+<span class="nc bnc" id="L455" title="All 2 branches missed.">        if (contieneJornadaMuestra(center)) {</span>
+<span class="nc" id="L456">            header.setCenter(sustituirJornadaMuestra(center, nombre));</span>
+        }
+<span class="nc bnc" id="L458" title="All 2 branches missed.">        if (contieneJornadaMuestra(right)) {</span>
+<span class="nc" id="L459">            header.setRight(sustituirJornadaMuestra(right, nombre));</span>
+        }
+<span class="nc" id="L461">    }</span>
+
+    private static void sustituirJornadaMuestraEnFooter(Footer footer, String nombre) {
+<span class="nc bnc" id="L464" title="All 2 branches missed.">        if (footer == null) {</span>
+<span class="nc" id="L465">            return;</span>
+        }
+<span class="nc" id="L467">        String left = footer.getLeft();</span>
+<span class="nc" id="L468">        String center = footer.getCenter();</span>
+<span class="nc" id="L469">        String right = footer.getRight();</span>
+<span class="nc bnc" id="L470" title="All 6 branches missed.">        if (!contieneJornadaMuestra(left) &amp;&amp; !contieneJornadaMuestra(center) &amp;&amp; !contieneJornadaMuestra(right)) {</span>
+<span class="nc" id="L471">            return;</span>
+        }
+<span class="nc bnc" id="L473" title="All 2 branches missed.">        if (contieneJornadaMuestra(left)) {</span>
+<span class="nc" id="L474">            footer.setLeft(sustituirJornadaMuestra(left, nombre));</span>
+        }
+<span class="nc bnc" id="L476" title="All 2 branches missed.">        if (contieneJornadaMuestra(center)) {</span>
+<span class="nc" id="L477">            footer.setCenter(sustituirJornadaMuestra(center, nombre));</span>
+        }
+<span class="nc bnc" id="L479" title="All 2 branches missed.">        if (contieneJornadaMuestra(right)) {</span>
+<span class="nc" id="L480">            footer.setRight(sustituirJornadaMuestra(right, nombre));</span>
+        }
+<span class="nc" id="L482">    }</span>
+
+    private static boolean contieneJornadaMuestra(String texto) {
+<span class="nc bnc" id="L485" title="All 4 branches missed.">        return texto != null &amp;&amp; texto.contains(JORNADA_MUESTRA_PLANTILLA);</span>
+    }
+
+    static String sustituirJornadaMuestra(String texto, String nombre) {
+<span class="nc bnc" id="L489" title="All 6 branches missed.">        if (texto == null || texto.isEmpty() || !texto.contains(JORNADA_MUESTRA_PLANTILLA)) {</span>
+<span class="nc" id="L490">            return texto;</span>
+        }
+<span class="nc" id="L492">        return texto.replace(JORNADA_MUESTRA_PLANTILLA, nombre);</span>
+    }
+
+    private static String nombreJornadaODefault(Jornada jornada) {
+<span class="nc" id="L496">        String nombre = textoOVacio(jornada.getNombre());</span>
+<span class="nc bnc" id="L497" title="All 2 branches missed.">        return nombre.isEmpty() ? &quot;Jornada&quot; : nombre;</span>
+    }
+
+    /** Excel interpreta {@code &amp;} en cabecera/pie; hay que duplicarlo. */
+    private static String escaparTextoImpresion(String texto) {
+<span class="nc" id="L502">        return texto.replace(&quot;&amp;&quot;, &quot;&amp;&amp;&quot;);</span>
+    }
+
+    private void rellenarBloqueCuestionario(Sheet sheet, int filaBloque, Cuestionario cuestionario) {
+        // Conserva la fila de cabecera del bloque (CUEST / NIVEL / …).
+<span class="nc bnc" id="L507" title="All 4 branches missed.">        String idTexto = cuestionario != null &amp;&amp; cuestionario.getId() != null</span>
+<span class="nc" id="L508">                ? String.valueOf(cuestionario.getId()) : &quot;&quot;;</span>
+<span class="nc bnc" id="L509" title="All 2 branches missed.">        List&lt;PreguntaCuestionario&gt; preguntas = cuestionario != null</span>
+<span class="nc" id="L510">                ? preguntasOrdenadasPorNivel(cuestionario) : Collections.emptyList();</span>
+
+<span class="nc bnc" id="L512" title="All 2 branches missed.">        for (int i = 0; i &lt; FILAS_PREGUNTA_CUEST_PLANTILLA; i++) {</span>
+<span class="nc" id="L513">            int fila = filaBloque + OFF_PRIMERA_PREGUNTA + i;</span>
+<span class="nc bnc" id="L514" title="All 2 branches missed.">            PreguntaCuestionario pc = i &lt; Math.min(PREGUNTAS_CUESTIONARIO, preguntas.size())</span>
+<span class="nc" id="L515">                    ? preguntas.get(i) : null;</span>
+<span class="nc bnc" id="L516" title="All 2 branches missed.">            Pregunta pregunta = pc != null ? pc.getPregunta() : null;</span>
+<span class="nc bnc" id="L517" title="All 2 branches missed.">            setCelda(sheet, fila, COL_ID_BLOQUE, i == 0 ? idTexto : &quot;&quot;);</span>
+<span class="nc" id="L518">            setCelda(sheet, fila, COL_NIVEL_CUEST, nivelCortoPlantilla(pregunta));</span>
+<span class="nc" id="L519">            setCelda(sheet, fila, COL_PREGUNTA_CUEST,</span>
+<span class="nc bnc" id="L520" title="All 2 branches missed.">                    pregunta != null ? textoOVacio(pregunta.getPregunta()) : &quot;&quot;);</span>
+<span class="nc" id="L521">            setCelda(sheet, fila, COL_RESPUESTA_CUEST,</span>
+<span class="nc bnc" id="L522" title="All 2 branches missed.">                    pregunta != null ? textoOVacio(pregunta.getRespuesta()) : &quot;&quot;);</span>
+<span class="nc" id="L523">            setCelda(sheet, fila, COL_DATOS_EXTRA_CUEST,</span>
+<span class="nc bnc" id="L524" title="All 2 branches missed.">                    pregunta != null ? textoOVacio(pregunta.getDatosExtra()) : &quot;&quot;);</span>
+<span class="nc" id="L525">            setCelda(sheet, fila, COL_REC_CUEST, &quot;&quot;);</span>
+        }
+
+<span class="nc" id="L528">        limpiarPiePlantilla(sheet, filaBloque + OFF_PIE_INICIO_CUEST, COL_VALOR_PIE_CUEST);</span>
+        // Pre-completada: notas de dirección van en NOTAS DIRECCIÓN; NOTAS GUION queda vacía.
+<span class="nc bnc" id="L530" title="All 2 branches missed.">        String notasDireccion = cuestionario != null ? cuestionario.getNotasDireccion() : null;</span>
+<span class="nc" id="L531">        setCeldaAlineada(sheet, filaBloque + OFF_NOTAS_DIRECCION_CUEST, COL_VALOR_PIE_CUEST,</span>
+<span class="nc" id="L532">                textoOVacio(notasDireccion), HorizontalAlignment.LEFT);</span>
+<span class="nc" id="L533">        setAltoFila(sheet, filaBloque + OFF_NOTAS_GUION_CUEST, ALTO_NOTAS_GUION_CUEST_PLANTILLA);</span>
+<span class="nc" id="L534">    }</span>
+
+    private void rellenarBloqueCombo(Sheet sheet, int filaBloque, Combo combo,
+                                    Map&lt;Long, String&gt; ancestros) {
+<span class="nc" id="L538">        String idTexto = etiquetaIdComboPlantilla(combo, ancestros);</span>
+<span class="nc bnc" id="L539" title="All 4 branches missed.">        String tipo = combo != null &amp;&amp; combo.getTipo() != null ? combo.getTipo().name() : &quot;&quot;;</span>
+<span class="nc bnc" id="L540" title="All 2 branches missed.">        List&lt;PreguntaCombo&gt; preguntas = combo != null</span>
+<span class="nc" id="L541">                ? preguntasOrdenadasPorFactor(combo) : Collections.emptyList();</span>
+
+<span class="nc bnc" id="L543" title="All 2 branches missed.">        for (int i = 0; i &lt; PREGUNTAS_COMBO; i++) {</span>
+<span class="nc" id="L544">            int fila = filaBloque + OFF_PRIMERA_PREGUNTA + i;</span>
+<span class="nc bnc" id="L545" title="All 2 branches missed.">            PreguntaCombo pc = i &lt; preguntas.size() ? preguntas.get(i) : null;</span>
+<span class="nc bnc" id="L546" title="All 2 branches missed.">            Pregunta pregunta = pc != null ? pc.getPregunta() : null;</span>
+<span class="nc bnc" id="L547" title="All 2 branches missed.">            setCelda(sheet, fila, COL_ID_BLOQUE, i == 0 ? idTexto : &quot;&quot;);</span>
+<span class="nc" id="L548">            setCelda(sheet, fila, COL_TIPO_COMBO, tipo);</span>
+<span class="nc bnc" id="L549" title="All 2 branches missed.">            setCelda(sheet, fila, COL_FAC_COMBO, pc != null ? factorCorto(pc) : &quot;&quot;);</span>
+<span class="nc" id="L550">            setCelda(sheet, fila, COL_NIVEL_COMBO, nivelCortoPlantilla(pregunta));</span>
+<span class="nc" id="L551">            setCelda(sheet, fila, COL_PREGUNTA_COMBO,</span>
+<span class="nc bnc" id="L552" title="All 2 branches missed.">                    pregunta != null ? textoOVacio(pregunta.getPregunta()) : &quot;&quot;);</span>
+<span class="nc" id="L553">            setCelda(sheet, fila, COL_RESPUESTA_COMBO,</span>
+<span class="nc bnc" id="L554" title="All 2 branches missed.">                    pregunta != null ? textoOVacio(pregunta.getRespuesta()) : &quot;&quot;);</span>
+<span class="nc" id="L555">            setCelda(sheet, fila, COL_DATOS_EXTRA_COMBO,</span>
+<span class="nc bnc" id="L556" title="All 2 branches missed.">                    pregunta != null ? textoOVacio(pregunta.getDatosExtra()) : &quot;&quot;);</span>
+<span class="nc" id="L557">            setCelda(sheet, fila, COL_REC_COMBO, &quot;&quot;);</span>
+        }
+
+<span class="nc" id="L560">        limpiarPiePlantilla(sheet, filaBloque + OFF_PIE_INICIO_COMBO, COL_VALOR_PIE_COMBO);</span>
+<span class="nc bnc" id="L561" title="All 2 branches missed.">        String notasDireccion = combo != null ? combo.getNotasDireccion() : null;</span>
+<span class="nc" id="L562">        setCeldaAlineada(sheet, filaBloque + OFF_NOTAS_DIRECCION_COMBO, COL_VALOR_PIE_COMBO,</span>
+<span class="nc" id="L563">                textoOVacio(notasDireccion), HorizontalAlignment.LEFT);</span>
+<span class="nc" id="L564">        setAltoFila(sheet, filaBloque + OFF_NOTAS_GUION_COMBO, ALTO_NOTAS_GUION_COMBO_PLANTILLA);</span>
+<span class="nc" id="L565">    }</span>
+
+    /** Vacía los valores del pie, dejando etiquetas y merges de la plantilla. */
+    private void limpiarPiePlantilla(Sheet sheet, int filaInicioPie, int colValor) {
+<span class="nc bnc" id="L569" title="All 2 branches missed.">        for (int i = 0; i &lt; FILAS_PIE_PLANTILLA; i++) {</span>
+<span class="nc" id="L570">            setCelda(sheet, filaInicioPie + i, colValor, &quot;&quot;);</span>
+        }
+<span class="nc" id="L572">    }</span>
+
+    /** Id del combo en el título del bloque; si es reciclado, incluye orígenes como en producción. */
+    private String etiquetaIdComboPlantilla(Combo combo, Map&lt;Long, String&gt; ancestros) {
+<span class="nc bnc" id="L576" title="All 4 branches missed.">        if (combo == null || combo.getId() == null) {</span>
+<span class="nc" id="L577">            return &quot;&quot;;</span>
+        }
+<span class="nc" id="L579">        String cadena = ancestros.get(combo.getId());</span>
+<span class="nc bnc" id="L580" title="All 4 branches missed.">        if (cadena == null || cadena.isEmpty()) {</span>
+<span class="nc" id="L581">            return String.valueOf(combo.getId());</span>
+        }
+<span class="nc" id="L583">        return combo.getId() + &quot; (&quot; + cadena + &quot;)&quot;;</span>
+    }
+
+    /** Conserva el estilo de la celda existente en la plantilla. */
+    private void setCelda(Sheet sheet, int filaIdx, int colIdx, String valor) {
+<span class="nc" id="L588">        Cell cell = celdaPlantilla(sheet, filaIdx, colIdx);</span>
+<span class="nc bnc" id="L589" title="All 2 branches missed.">        cell.setCellValue(valor != null ? valor : &quot;&quot;);</span>
+<span class="nc" id="L590">    }</span>
+
+    /**
+     * Como {@link #setCelda}, pero clona el estilo de plantilla y cambia solo la
+     * alineación horizontal (relleno, bordes y fuente se mantienen).
+     */
+    private void setCeldaAlineada(Sheet sheet, int filaIdx, int colIdx, String valor,
+                                  HorizontalAlignment alineacion) {
+<span class="nc" id="L598">        Cell cell = celdaPlantilla(sheet, filaIdx, colIdx);</span>
+<span class="nc bnc" id="L599" title="All 2 branches missed.">        cell.setCellValue(valor != null ? valor : &quot;&quot;);</span>
+<span class="nc" id="L600">        CellStyle original = cell.getCellStyle();</span>
+<span class="nc bnc" id="L601" title="All 4 branches missed.">        if (original != null &amp;&amp; original.getAlignment() == alineacion) {</span>
+<span class="nc" id="L602">            return;</span>
+        }
+<span class="nc" id="L604">        CellStyle nuevo = sheet.getWorkbook().createCellStyle();</span>
+<span class="nc bnc" id="L605" title="All 2 branches missed.">        if (original != null) {</span>
+<span class="nc" id="L606">            nuevo.cloneStyleFrom(original);</span>
+        }
+<span class="nc" id="L608">        nuevo.setAlignment(alineacion);</span>
+<span class="nc" id="L609">        cell.setCellStyle(nuevo);</span>
+<span class="nc" id="L610">    }</span>
+
+    private Cell celdaPlantilla(Sheet sheet, int filaIdx, int colIdx) {
+<span class="nc" id="L613">        Row row = sheet.getRow(filaIdx);</span>
+<span class="nc bnc" id="L614" title="All 2 branches missed.">        if (row == null) {</span>
+<span class="nc" id="L615">            row = sheet.createRow(filaIdx);</span>
+        }
+<span class="nc" id="L617">        Cell cell = row.getCell(colIdx);</span>
+<span class="nc bnc" id="L618" title="All 2 branches missed.">        if (cell == null) {</span>
+<span class="nc" id="L619">            cell = row.createCell(colIdx);</span>
+        }
+<span class="nc" id="L621">        return cell;</span>
+    }
+
+    private void setAltoFila(Sheet sheet, int filaIdx, float altoPuntos) {
+<span class="nc" id="L625">        Row row = sheet.getRow(filaIdx);</span>
+<span class="nc bnc" id="L626" title="All 2 branches missed.">        if (row == null) {</span>
+<span class="nc" id="L627">            row = sheet.createRow(filaIdx);</span>
+        }
+<span class="nc" id="L629">        row.setHeightInPoints(altoPuntos);</span>
+<span class="nc" id="L630">    }</span>
+
+    /** Plantilla BBDD adjudicatarios: 1LS, 2NOLS, 3LS, 4NOLS (NLS→NOLS). */
+    private String nivelCortoPlantilla(Pregunta pregunta) {
+<span class="nc" id="L634">        return nivelCortoPost(pregunta);</span>
+    }
+
+    // ---------------------------------------------------- POST-GRABACIÓN
+
+    private int crearBloqueCuestionarioPost(Sheet sheet, Cuestionario cuestionario, int filaInicial,
+                                            Estilos estilos, DatosPieBloque pie, Pregunta multiplicadora) {
+<span class="nc" id="L641">        int filaActual = crearCabecera(sheet, filaInicial, CABECERA_CUESTIONARIOS_POST, estilos);</span>
+<span class="nc" id="L642">        int filaInicioValoracion = filaActual + 1;</span>
+
+<span class="nc" id="L644">        List&lt;PreguntaCuestionario&gt; preguntas = preguntasOrdenadasPorNivel(cuestionario);</span>
+<span class="nc bnc" id="L645" title="All 2 branches missed.">        String idCuestionario = cuestionario.getId() != null ? String.valueOf(cuestionario.getId()) : &quot;&quot;;</span>
+<span class="nc bnc" id="L646" title="All 4 branches missed.">        String idComboTexto = pie != null &amp;&amp; pie.idCombo != null ? String.valueOf(pie.idCombo) : &quot;&quot;;</span>
+<span class="nc bnc" id="L647" title="All 2 branches missed.">        String valoracion = pie != null ? textoOVacio(pie.valoracionGuionista) : &quot;&quot;;</span>
+
+<span class="nc bnc" id="L649" title="All 2 branches missed.">        for (int i = 0; i &lt; FILAS_PREGUNTA_CUESTIONARIO_POST; i++) {</span>
+<span class="nc" id="L650">            Row fila = sheet.createRow(filaActual++);</span>
+<span class="nc" id="L651">            fila.setHeightInPoints(ALTO_PREGUNTA_CUESTIONARIO);</span>
+<span class="nc bnc" id="L652" title="All 2 branches missed.">            PreguntaCuestionario pc = i &lt; Math.min(PREGUNTAS_CUESTIONARIO, preguntas.size()) ? preguntas.get(i) : null;</span>
+<span class="nc bnc" id="L653" title="All 2 branches missed.">            Pregunta pregunta = pc != null ? pc.getPregunta()</span>
+<span class="nc bnc" id="L654" title="All 2 branches missed.">                    : (i == PREGUNTAS_CUESTIONARIO ? multiplicadora : null);</span>
+
+<span class="nc bnc" id="L656" title="All 2 branches missed.">            if (i == 0) {</span>
+<span class="nc" id="L657">                escribir(fila, 0, idCuestionario, estilos.primeraColumnaCentrada);</span>
+<span class="nc bnc" id="L658" title="All 2 branches missed.">            } else if (i == 1) {</span>
+<span class="nc" id="L659">                escribir(fila, 0, valoracion, estilos.valoracionGuionista);</span>
+<span class="nc bnc" id="L660" title="All 2 branches missed.">            } else if (i &lt; PREGUNTAS_CUESTIONARIO) {</span>
+<span class="nc" id="L661">                escribir(fila, 0, &quot;&quot;, estilos.valoracionGuionista);</span>
+            } else {
+<span class="nc" id="L663">                escribir(fila, 0, idComboTexto, estilos.primeraColumnaCentrada);</span>
+            }
+<span class="nc" id="L665">            escribir(fila, 1, nivelCortoPost(pregunta), estilos.datoPlano);</span>
+<span class="nc bnc" id="L666" title="All 2 branches missed.">            escribir(fila, 2, pregunta != null ? pregunta.getPregunta() : &quot;&quot;, estilos.datoAjustado);</span>
+<span class="nc bnc" id="L667" title="All 2 branches missed.">            escribir(fila, 3, pregunta != null ? pregunta.getRespuesta() : &quot;&quot;, estilos.datoAjustado);</span>
+<span class="nc bnc" id="L668" title="All 4 branches missed.">            escribir(fila, 4, pregunta != null &amp;&amp; pregunta.getDatosExtra() != null ? pregunta.getDatosExtra() : &quot;&quot;,</span>
+                    estilos.datoAjustado);
+<span class="nc" id="L670">            escribir(fila, 5, &quot;&quot;, estilos.datoPlano);</span>
+        }
+<span class="nc" id="L672">        combinarVerticalConBorde(sheet, filaInicioValoracion, filaInicioValoracion + 2, 0);</span>
+
+<span class="nc" id="L674">        filaActual = crearFilaPie(sheet, filaActual, &quot;CONCURSANTE&quot;,</span>
+                ULTIMA_COL_ETIQUETA_PIE_CUEST_POST, ULTIMA_COL_CUEST_POST, ALTO_PIE_CUESTIONARIO, estilos,
+<span class="nc bnc" id="L676" title="All 2 branches missed.">                pie != null ? pie.concursante : null, HorizontalAlignment.CENTER);</span>
+<span class="nc" id="L677">        filaActual = crearFilaPie(sheet, filaActual, &quot;RESULTADO&quot;,</span>
+                ULTIMA_COL_ETIQUETA_PIE_CUEST_POST, ULTIMA_COL_CUEST_POST, ALTO_PIE_CUESTIONARIO, estilos,
+<span class="nc bnc" id="L679" title="All 2 branches missed.">                pie != null ? pie.resultado : null, HorizontalAlignment.CENTER);</span>
+<span class="nc" id="L680">        filaActual = crearFilaPie(sheet, filaActual, &quot;GRABACIÓN&quot;,</span>
+                ULTIMA_COL_ETIQUETA_PIE_CUEST_POST, ULTIMA_COL_CUEST_POST, ALTO_PIE_CUESTIONARIO, estilos,
+<span class="nc bnc" id="L682" title="All 2 branches missed.">                pie != null ? pie.grabacion : null, HorizontalAlignment.CENTER);</span>
+<span class="nc" id="L683">        filaActual = crearFilaPie(sheet, filaActual, &quot;NOTAS DIRECCIÓN&quot;,</span>
+                ULTIMA_COL_ETIQUETA_PIE_CUEST_POST, ULTIMA_COL_CUEST_POST, ALTO_NOTAS_DIRECCION_CUESTIONARIO, estilos,
+<span class="nc bnc" id="L685" title="All 2 branches missed.">                pie != null ? pie.notasDireccion : null, HorizontalAlignment.LEFT);</span>
+<span class="nc" id="L686">        filaActual = crearFilaPie(sheet, filaActual, &quot;NOTAS GUION&quot;,</span>
+                ULTIMA_COL_ETIQUETA_PIE_CUEST_POST, ULTIMA_COL_CUEST_POST, ALTO_NOTAS_CUESTIONARIO, estilos,
+<span class="nc bnc" id="L688" title="All 2 branches missed.">                pie != null ? pie.notasGuion : null, HorizontalAlignment.LEFT);</span>
+
+<span class="nc" id="L690">        sheet.setRowBreak(filaActual - 1);</span>
+<span class="nc" id="L691">        return filaActual;</span>
+    }
+
+    private List&lt;PreguntaCuestionario&gt; preguntasOrdenadasPorNivel(Cuestionario cuestionario) {
+<span class="nc bnc" id="L695" title="All 2 branches missed.">        if (cuestionario.getPreguntas() == null) {</span>
+<span class="nc" id="L696">            return Collections.emptyList();</span>
+        }
+<span class="nc" id="L698">        List&lt;PreguntaCuestionario&gt; preguntas = new ArrayList&lt;&gt;(cuestionario.getPreguntas());</span>
+<span class="nc" id="L699">        preguntas.sort(Comparator.comparingInt(pc -&gt; ordenNivel(pc.getPregunta())));</span>
+<span class="nc" id="L700">        return preguntas;</span>
+    }
+
+    private int ordenNivel(Pregunta pregunta) {
+<span class="nc bnc" id="L704" title="All 4 branches missed.">        if (pregunta == null || pregunta.getNivel() == null) {</span>
+<span class="nc" id="L705">            return Integer.MAX_VALUE;</span>
+        }
+<span class="nc" id="L707">        String digitos = pregunta.getNivel().name().replaceAll(&quot;\\D+&quot;, &quot;&quot;);</span>
+<span class="nc bnc" id="L708" title="All 2 branches missed.">        return digitos.isEmpty() ? Integer.MAX_VALUE : Integer.parseInt(digitos);</span>
+    }
+
+    private List&lt;PreguntaCombo&gt; preguntasOrdenadasPorFactor(Combo combo) {
+<span class="nc bnc" id="L712" title="All 2 branches missed.">        if (combo.getPreguntas() == null) {</span>
+<span class="nc" id="L713">            return Collections.emptyList();</span>
+        }
+<span class="nc" id="L715">        List&lt;PreguntaCombo&gt; preguntas = new ArrayList&lt;&gt;(combo.getPreguntas());</span>
+<span class="nc bnc" id="L716" title="All 2 branches missed.">        preguntas.sort(Comparator.comparingInt(pc -&gt; pc.getPosicion() != null ? pc.getPosicion() : 999));</span>
+<span class="nc" id="L717">        return preguntas;</span>
+    }
+
+    private String factorCorto(PreguntaCombo pc) {
+<span class="nc" id="L721">        String factor = pc.getFactorMultiplicacion();</span>
+<span class="nc bnc" id="L722" title="All 4 branches missed.">        if (factor == null || factor.trim().isEmpty()) {</span>
+<span class="nc" id="L723">            return &quot;&quot;;</span>
+        }
+<span class="nc" id="L725">        String digitos = factor.replaceAll(&quot;\\D+&quot;, &quot;&quot;);</span>
+<span class="nc bnc" id="L726" title="All 2 branches missed.">        return digitos.isEmpty() ? factor.trim().toUpperCase() : &quot;X&quot; + digitos;</span>
+    }
+
+    // ------------------------------------------------------------------- COMPARTIDO
+
+    private int crearCabecera(Sheet sheet, int fila, String[] titulos, Estilos estilos) {
+<span class="nc" id="L732">        Row filaCabecera = sheet.createRow(fila);</span>
+<span class="nc" id="L733">        filaCabecera.setHeightInPoints(ALTO_CABECERA);</span>
+<span class="nc bnc" id="L734" title="All 2 branches missed.">        for (int i = 0; i &lt; titulos.length; i++) {</span>
+<span class="nc" id="L735">            escribir(filaCabecera, i, titulos[i], estilos.cabecera);</span>
+        }
+<span class="nc" id="L737">        return fila + 1;</span>
+    }
+
+    private int crearFilaPie(Sheet sheet, int fila, String etiqueta, int ultimaColumnaEtiqueta,
+                             int ultimaColumnaValor, float alto, Estilos estilos, String valor,
+                             HorizontalAlignment alineacionValor) {
+<span class="nc" id="L743">        Row filaPie = sheet.createRow(fila);</span>
+<span class="nc" id="L744">        filaPie.setHeightInPoints(alto);</span>
+
+<span class="nc" id="L746">        escribir(filaPie, 0, etiqueta, estilos.primeraColumna);</span>
+<span class="nc bnc" id="L747" title="All 2 branches missed.">        for (int i = 1; i &lt;= ultimaColumnaEtiqueta; i++) {</span>
+<span class="nc" id="L748">            escribir(filaPie, i, &quot;&quot;, estilos.primeraColumna);</span>
+        }
+<span class="nc" id="L750">        combinarConBorde(sheet, fila, 0, ultimaColumnaEtiqueta);</span>
+
+<span class="nc" id="L752">        int primeraColumnaValor = ultimaColumnaEtiqueta + 1;</span>
+<span class="nc" id="L753">        CellStyle estiloValor = estilos.dato(alineacionValor);</span>
+<span class="nc bnc" id="L754" title="All 2 branches missed.">        escribir(filaPie, primeraColumnaValor, valor != null ? valor : &quot;&quot;, estiloValor);</span>
+<span class="nc bnc" id="L755" title="All 2 branches missed.">        for (int i = primeraColumnaValor + 1; i &lt;= ultimaColumnaValor; i++) {</span>
+<span class="nc" id="L756">            escribir(filaPie, i, &quot;&quot;, estiloValor);</span>
+        }
+<span class="nc" id="L758">        combinarConBorde(sheet, fila, primeraColumnaValor, ultimaColumnaValor);</span>
+
+<span class="nc" id="L760">        return fila + 1;</span>
+    }
+
+    private void combinarConBorde(Sheet sheet, int fila, int primeraColumna, int ultimaColumna) {
+<span class="nc" id="L764">        CellRangeAddress region = new CellRangeAddress(fila, fila, primeraColumna, ultimaColumna);</span>
+<span class="nc" id="L765">        sheet.addMergedRegion(region);</span>
+<span class="nc" id="L766">        RegionUtil.setBorderTop(BorderStyle.THIN, region, sheet);</span>
+<span class="nc" id="L767">        RegionUtil.setBorderBottom(BorderStyle.THIN, region, sheet);</span>
+<span class="nc" id="L768">        RegionUtil.setBorderLeft(BorderStyle.THIN, region, sheet);</span>
+<span class="nc" id="L769">        RegionUtil.setBorderRight(BorderStyle.THIN, region, sheet);</span>
+<span class="nc" id="L770">    }</span>
+
+    private void combinarVerticalConBorde(Sheet sheet, int primeraFila, int ultimaFila, int columna) {
+<span class="nc bnc" id="L773" title="All 2 branches missed.">        if (ultimaFila &lt;= primeraFila) {</span>
+<span class="nc" id="L774">            return;</span>
+        }
+<span class="nc" id="L776">        CellRangeAddress region = new CellRangeAddress(primeraFila, ultimaFila, columna, columna);</span>
+<span class="nc" id="L777">        sheet.addMergedRegion(region);</span>
+<span class="nc" id="L778">        RegionUtil.setBorderTop(BorderStyle.THIN, region, sheet);</span>
+<span class="nc" id="L779">        RegionUtil.setBorderBottom(BorderStyle.THIN, region, sheet);</span>
+<span class="nc" id="L780">        RegionUtil.setBorderLeft(BorderStyle.THIN, region, sheet);</span>
+<span class="nc" id="L781">        RegionUtil.setBorderRight(BorderStyle.THIN, region, sheet);</span>
+<span class="nc" id="L782">    }</span>
+
+    private void escribir(Row fila, int columna, String valor, CellStyle estilo) {
+<span class="nc" id="L785">        Cell celda = fila.createCell(columna);</span>
+<span class="nc bnc" id="L786" title="All 2 branches missed.">        celda.setCellValue(valor != null ? valor : &quot;&quot;);</span>
+<span class="nc" id="L787">        celda.setCellStyle(estilo);</span>
+<span class="nc" id="L788">    }</span>
+
+    /** Formato post-grabación: NOLS en lugar de NLS (1LS, 2NOLS, …). */
+    private String nivelCortoPost(Pregunta pregunta) {
+<span class="nc bnc" id="L792" title="All 4 branches missed.">        if (pregunta == null || pregunta.getNivel() == null) {</span>
+<span class="nc" id="L793">            return &quot;&quot;;</span>
+        }
+<span class="nc" id="L795">        String nombre = pregunta.getNivel().name().replace(&quot;_&quot;, &quot;&quot;);</span>
+<span class="nc" id="L796">        return nombre.replace(&quot;NLS&quot;, &quot;NOLS&quot;);</span>
+    }
+
+    private int excelWidth(double width) {
+<span class="nc" id="L800">        return (int) Math.round(width * 256);</span>
+    }
+
+    /**
+     * Post-grabación: una pestaña = un concursante → A4 y ajustar a 1×1.
+     */
+    private void configurarPagina(Sheet sheet, String tituloCabecera, String nombreJornada) {
+<span class="nc" id="L807">        PrintSetup ps = sheet.getPrintSetup();</span>
+<span class="nc" id="L808">        ps.setLandscape(true);</span>
+<span class="nc" id="L809">        ps.setPaperSize(PrintSetup.A4_PAPERSIZE);</span>
+<span class="nc" id="L810">        sheet.setFitToPage(true);</span>
+<span class="nc" id="L811">        sheet.setAutobreaks(true);</span>
+<span class="nc" id="L812">        ps.setFitWidth((short) 1);</span>
+<span class="nc" id="L813">        ps.setFitHeight((short) 1);</span>
+<span class="nc" id="L814">        sheet.setMargin(Sheet.TopMargin, cmAPulgadas(MARGEN_CM_SUPERIOR));</span>
+<span class="nc" id="L815">        sheet.setMargin(Sheet.BottomMargin, cmAPulgadas(MARGEN_CM_INFERIOR));</span>
+<span class="nc" id="L816">        sheet.setMargin(Sheet.LeftMargin, cmAPulgadas(MARGEN_CM_IZQUIERDO));</span>
+<span class="nc" id="L817">        sheet.setMargin(Sheet.RightMargin, cmAPulgadas(MARGEN_CM_DERECHO));</span>
+<span class="nc" id="L818">        sheet.setMargin(Sheet.HeaderMargin, cmAPulgadas(MARGEN_CM_ENCABEZADO));</span>
+<span class="nc" id="L819">        sheet.setMargin(Sheet.FooterMargin, cmAPulgadas(MARGEN_CM_PIE));</span>
+<span class="nc" id="L820">        sheet.setHorizontallyCenter(false);</span>
+<span class="nc" id="L821">        sheet.setVerticallyCenter(false);</span>
+<span class="nc" id="L822">        sheet.getHeader().setCenter(tituloCabecera);</span>
+<span class="nc" id="L823">        Footer footer = sheet.getFooter();</span>
+<span class="nc" id="L824">        footer.setCenter(formatearPieJornada(nombreJornada));</span>
+<span class="nc" id="L825">        footer.setRight(&quot;Página &amp;P de &amp;N&quot;);</span>
+<span class="nc" id="L826">    }</span>
+
+    /** Convierte centímetros del diálogo de Excel a pulgadas (unidad de {@link Sheet#setMargin}). */
+    static double cmAPulgadas(double cm) {
+<span class="nc" id="L830">        return cm * CM_A_PULGADAS;</span>
+    }
+
+    private String formatearPieJornada(String nombreJornada) {
+<span class="nc bnc" id="L834" title="All 4 branches missed.">        String nombre = (nombreJornada == null || nombreJornada.trim().isEmpty())</span>
+<span class="nc" id="L835">                ? &quot;Jornada&quot;</span>
+<span class="nc" id="L836">                : nombreJornada.trim().replace(&quot;&amp;&quot;, &quot;&amp;&amp;&quot;);</span>
+<span class="nc" id="L837">        return &quot;&amp;K808080&amp;09&quot; + nombre + &quot; - LSNLS&quot;;</span>
+    }
+
+    /** Los estilos se crean una vez por libro: Excel tiene un tope de 64.000. */
+    private static final class Estilos {
+        private final CellStyle cabecera;
+        private final CellStyle primeraColumna;
+        private final CellStyle primeraColumnaCentrada;
+        private final CellStyle valoracionGuionista;
+        private final CellStyle datoPlano;
+        private final CellStyle datoAjustado;
+        private final CellStyle datoCentrado;
+        private final CellStyle datoDerecha;
+
+<span class="nc" id="L851">        private Estilos(XSSFWorkbook workbook) {</span>
+<span class="nc" id="L852">            this.cabecera = crearCabecera(workbook);</span>
+<span class="nc" id="L853">            this.primeraColumna = crearPrimeraColumna(workbook, HorizontalAlignment.LEFT, IndexedColors.WHITE);</span>
+<span class="nc" id="L854">            this.primeraColumnaCentrada = crearPrimeraColumna(workbook, HorizontalAlignment.CENTER, IndexedColors.WHITE);</span>
+<span class="nc" id="L855">            this.valoracionGuionista = crearPrimeraColumna(workbook, HorizontalAlignment.CENTER, IndexedColors.RED);</span>
+<span class="nc" id="L856">            this.datoPlano = crearDato(workbook, false, HorizontalAlignment.LEFT);</span>
+<span class="nc" id="L857">            this.datoAjustado = crearDato(workbook, true, HorizontalAlignment.LEFT);</span>
+<span class="nc" id="L858">            this.datoCentrado = crearDato(workbook, true, HorizontalAlignment.CENTER);</span>
+<span class="nc" id="L859">            this.datoDerecha = crearDato(workbook, true, HorizontalAlignment.RIGHT);</span>
+<span class="nc" id="L860">        }</span>
+
+        private CellStyle dato(HorizontalAlignment alineacion) {
+<span class="nc bnc" id="L863" title="All 2 branches missed.">            if (alineacion == HorizontalAlignment.CENTER) {</span>
+<span class="nc" id="L864">                return datoCentrado;</span>
+            }
+<span class="nc bnc" id="L866" title="All 2 branches missed.">            if (alineacion == HorizontalAlignment.RIGHT) {</span>
+<span class="nc" id="L867">                return datoDerecha;</span>
+            }
+<span class="nc" id="L869">            return datoAjustado;</span>
+        }
+
+        private static CellStyle crearCabecera(Workbook workbook) {
+<span class="nc" id="L873">            CellStyle estilo = workbook.createCellStyle();</span>
+<span class="nc" id="L874">            Font fuente = workbook.createFont();</span>
+<span class="nc" id="L875">            fuente.setBold(true);</span>
+<span class="nc" id="L876">            fuente.setFontHeightInPoints((short) 10);</span>
+<span class="nc" id="L877">            fuente.setColor(IndexedColors.WHITE.getIndex());</span>
+<span class="nc" id="L878">            estilo.setFont(fuente);</span>
+<span class="nc" id="L879">            estilo.setAlignment(HorizontalAlignment.CENTER);</span>
+<span class="nc" id="L880">            estilo.setVerticalAlignment(VerticalAlignment.CENTER);</span>
+<span class="nc" id="L881">            estilo.setFillForegroundColor(IndexedColors.GREY_80_PERCENT.getIndex());</span>
+<span class="nc" id="L882">            estilo.setFillPattern(FillPatternType.SOLID_FOREGROUND);</span>
+<span class="nc" id="L883">            aplicarBordes(estilo);</span>
+<span class="nc" id="L884">            return estilo;</span>
+        }
+
+        private static CellStyle crearPrimeraColumna(Workbook workbook, HorizontalAlignment alineacion,
+                                                     IndexedColors colorTexto) {
+<span class="nc" id="L889">            CellStyle estilo = workbook.createCellStyle();</span>
+<span class="nc" id="L890">            Font fuente = workbook.createFont();</span>
+<span class="nc" id="L891">            fuente.setBold(true);</span>
+<span class="nc" id="L892">            fuente.setColor(colorTexto.getIndex());</span>
+<span class="nc" id="L893">            estilo.setFont(fuente);</span>
+<span class="nc" id="L894">            estilo.setAlignment(alineacion);</span>
+<span class="nc" id="L895">            estilo.setVerticalAlignment(VerticalAlignment.CENTER);</span>
+<span class="nc" id="L896">            estilo.setFillForegroundColor(IndexedColors.GREY_80_PERCENT.getIndex());</span>
+<span class="nc" id="L897">            estilo.setFillPattern(FillPatternType.SOLID_FOREGROUND);</span>
+<span class="nc" id="L898">            estilo.setWrapText(true);</span>
+<span class="nc" id="L899">            aplicarBordes(estilo);</span>
+<span class="nc" id="L900">            return estilo;</span>
+        }
+
+        private static CellStyle crearDato(Workbook workbook, boolean ajustar,
+                                           HorizontalAlignment horizontal) {
+<span class="nc" id="L905">            CellStyle estilo = workbook.createCellStyle();</span>
+<span class="nc" id="L906">            estilo.setAlignment(horizontal);</span>
+<span class="nc bnc" id="L907" title="All 2 branches missed.">            estilo.setVerticalAlignment(horizontal == HorizontalAlignment.CENTER</span>
+<span class="nc" id="L908">                    ? VerticalAlignment.CENTER : VerticalAlignment.TOP);</span>
+<span class="nc" id="L909">            estilo.setWrapText(ajustar);</span>
+<span class="nc" id="L910">            aplicarBordes(estilo);</span>
+<span class="nc" id="L911">            return estilo;</span>
+        }
+
+        private static void aplicarBordes(CellStyle estilo) {
+<span class="nc" id="L915">            estilo.setBorderTop(BorderStyle.THIN);</span>
+<span class="nc" id="L916">            estilo.setBorderBottom(BorderStyle.THIN);</span>
+<span class="nc" id="L917">            estilo.setBorderLeft(BorderStyle.THIN);</span>
+<span class="nc" id="L918">            estilo.setBorderRight(BorderStyle.THIN);</span>
+<span class="nc" id="L919">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

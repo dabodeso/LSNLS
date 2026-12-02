@@ -106,7 +106,7 @@
         .foto-concursante {
             display: block;
             width: 100%;
-            max-width: 240px;
+            height: auto;
             aspect-ratio: 16 / 9;
             object-fit: cover;
             border-radius: 4px;
@@ -114,7 +114,7 @@
         }
         .foto-concursante:hover {
             opacity: 0.8;
-            transform: scale(1.05);
+            transform: scale(1.03);
             transition: all 0.2s ease;
         }
         .campo-foto-vacio {
@@ -123,7 +123,6 @@
             align-items: center;
             justify-content: center;
             width: 100%;
-            max-width: 240px;
             aspect-ratio: 16 / 9;
             border: 2px dashed #ccc;
             border-radius: 4px;
@@ -221,12 +220,44 @@
         .concursantes-table .col-rrss { width: 100px; }
         .concursantes-table .col-resultado { width: 70px; }
         .concursantes-table .col-duracion { width: 70px; }
-        .concursantes-table .col-foto { width: 240px; }
+        .concursantes-table .col-foto {
+            width: 240px;
+            min-width: 80px;
+            vertical-align: middle;
+        }
+        .concursantes-table .table-excel tbody td.col-foto {
+            overflow: hidden !important;
+        }
         .concursantes-table .col-momentos { width: 260px; }
         .concursantes-table .col-xusoker { width: 110px; }
         .concursantes-table .col-factor-x { width: 50px; }
         .concursantes-table .col-valoracion { width: 70px; }
-        .concursantes-table .col-acciones { width: 50px; }
+        .concursantes-table .col-acciones {
+            width: 78px;
+            min-width: 78px;
+            white-space: nowrap;
+            overflow: visible !important;
+            vertical-align: middle;
+        }
+        .concursantes-table .acciones-concursante {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+        }
+        .concursantes-table .acciones-orden {
+            display: inline-flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .concursantes-table .acciones-orden .btn {
+            padding: 0.05rem 0.35rem;
+            line-height: 1;
+            font-size: 0.7rem;
+        }
+        .concursantes-table .acciones-concursante > .btn-danger {
+            padding: 0.2rem 0.4rem;
+        }
         
         /* Cabecera fija sin barra de scroll: solo el cuerpo tiene scroll horizontal */
         .concursantes-table-header-wrapper {
@@ -273,8 +304,9 @@
         }
         .concursantes-table-header-wrapper .tabla-header,
         .concursantes-table-body-wrapper .table-excel {
-            width: 100%;
-            min-width: 1480px;
+            width: max-content;
+            min-width: max-content;
+            max-width: none;
         }
         
         /* Créditos y notas: recuadros a la derecha del GAP */
@@ -365,6 +397,9 @@
            dentro de cada celda. La tabla ya tiene su barra horizontal abajo. */
         .concursantes-table .table-excel tbody td {
             overflow: hidden !important;
+        }
+        .concursantes-table .table-excel tbody td.col-acciones {
+            overflow: visible !important;
         }
         .concursantes-table .table-excel td textarea.campo-editable {
             overflow: hidden !important;
@@ -614,12 +649,14 @@
                             </select>
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label">Temporada</label>
-                            <input type="number" id="filtro-temporada" class="form-control form-control-sm" min="1" onchange="filtrarProgramas()" onkeyup="filtrarProgramas()">
+                            <label class="form-label" for="filtro-programa-id">Nº programa</label>
+                            <input type="text" id="filtro-programa-id" class="form-control form-control-sm" maxlength="32"
+                                   inputmode="numeric" autocomplete="off" placeholder="Nº programa"
+                                   onchange="filtrarProgramas()" oninput="filtrarProgramas()">
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label">Código programa</label>
-                            <input type="text" id="filtro-programa-id" class="form-control form-control-sm" maxlength="32" onchange="filtrarProgramas()" onkeyup="filtrarProgramas()">
+                            <label class="form-label">Temporada</label>
+                            <input type="number" id="filtro-temporada" class="form-control form-control-sm" min="1" onchange="filtrarProgramas()" onkeyup="filtrarProgramas()">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label">Fecha de Emisión</label>
@@ -905,9 +942,6 @@
                                 <label class="form-label">Repetir nueva contraseña</label>
                                 <input type="password" class="form-control" id="password-nueva2" required>
                             </div>
-                            <div id="password-help" class="form-text mb-2">
-                                Mínimo 8 caracteres, 1 mayúscula y 1 carácter especial.
-                            </div>
                         </form>
                     </div>
                     <div class="modal-footer">
@@ -1055,17 +1089,48 @@
     <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
     <script src="js/api.js?v=20261105-pagina1"></script>
     <script src="js/auth.js?v=20260915-verif-consulta"></script>
-    <script src="js/utils.js?v=20260915-verif-consulta"></script>
+    <script src="js/utils.js?v=20261123-solo-ver"></script>
     <script src="js/undo-manager.js?v=20261105-scroll-lugar"></script>
-    <script src="js/editLockManager.js"></script>
+    <script src="js/editLockManager.js?v=20261123-guardar-fuera"></script>
     <script src="js/syncMonitor.js?v=20261113-aviso-389"></script>
     <script src="js/table-resizer.js?v=20261113-ancho-ventana"></script>
-    <script src="js/programas.js?v=20261113-escape"></script>
+    <script src="js/programas.js?v=20261123-solo-ver"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             inicializarProgramas();
             mostrarBotonAdminNavbar();
         });
+
+        async function procesarCambioPassword() {
+            const actual = document.getElementById('password-actual').value;
+            const nueva = document.getElementById('password-nueva').value;
+            const nueva2 = document.getElementById('password-nueva2').value;
+            if (nueva !== nueva2) {
+                mostrarError('Las contraseñas nuevas no coinciden.');
+                return;
+            }
+            try {
+                const usuario = JSON.parse(localStorage.getItem('usuario'));
+                const token = localStorage.getItem('token');
+                const response = await fetch(`/api/usuarios/${usuario.id}/cambiar-password`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': token ? (token.startsWith('Bearer ') ? token : 'Bearer ' + token) : ''
+                    },
+                    body: JSON.stringify({ actual, nueva })
+                });
+                if (response.ok) {
+                    mostrarExito('Contraseña cambiada correctamente.');
+                    bootstrap.Modal.getInstance(document.getElementById('modal-cambiar-password')).hide();
+                } else {
+                    const errorText = await response.text();
+                    mostrarError('Error al cambiar contraseña: ' + errorText);
+                }
+            } catch (error) {
+                mostrarError('Error al cambiar contraseña: ' + error.message);
+            }
+        }
     </script>
 </body>
 </html> 

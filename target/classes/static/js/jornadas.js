@@ -161,6 +161,11 @@ const JornadasManager = {
         await this.refrescarManteniendoJornada();
     },
 
+    esAdmin() {
+        const usuario = JSON.parse(localStorage.getItem('usuario') || '{}');
+        return usuario.rol === 'ROLE_ADMIN';
+    },
+
     esAdminODireccion() {
         const usuario = JSON.parse(localStorage.getItem('usuario') || '{}');
         return usuario.rol === 'ROLE_ADMIN' || usuario.rol === 'ROLE_DIRECCION';
@@ -254,8 +259,13 @@ const JornadasManager = {
 
         await this.actualizarSlotsVisualAsync();
 
+        // Solo reabrir modalJornada si venimos del flujo de edición
+        // (p. ej. se ocultó para el selector). Añadir desde la card
+        // no debe abrir el menú/modal de edición.
         const modalEl = document.getElementById('modalJornada');
-        if (modalEl && !modalEl.classList.contains('show')) {
+        const debeReabrir = !!this.reabrirEditarTrasSeleccion;
+        this.reabrirEditarTrasSeleccion = false;
+        if (debeReabrir && modalEl && !modalEl.classList.contains('show')) {
             try {
                 await EditLockManager.tryAcquire('JORNADA', jid);
             } catch (error) {
@@ -271,7 +281,6 @@ const JornadasManager = {
                 onExpire: () => this.guardarJornada()
             });
         }
-        this.reabrirEditarTrasSeleccion = false;
     },
 
     encolarOperacionSlots(operacion) {
@@ -287,6 +296,9 @@ const JornadasManager = {
         if (!this.avisarSiNoPuedeEditar(this.jornadaEditando)) {
             return;
         }
+        // Desde la card: asignar al slot y refrescar lista, sin abrir modalJornada
+        this.reabrirEditarTrasSeleccion = false;
+        this.lastFocusJornadaId = jornadaId;
         this.slotDestinoCuestionario = Number.isInteger(slotIndex) ? slotIndex : 0;
         this.cuestionariosSeleccionados = this.normalizarSlots(this.jornadaEditando.cuestionarioIds);
         this.seleccionarCuestionarios();
@@ -297,6 +309,9 @@ const JornadasManager = {
         if (!this.avisarSiNoPuedeEditar(this.jornadaEditando)) {
             return;
         }
+        // Desde la card: asignar al slot y refrescar lista, sin abrir modalJornada
+        this.reabrirEditarTrasSeleccion = false;
+        this.lastFocusJornadaId = jornadaId;
         this.slotDestinoCombo = Number.isInteger(slotIndex) ? slotIndex : 0;
         this.combosSeleccionados = this.normalizarSlots(this.jornadaEditando.comboIds);
         this.seleccionarCombos();
@@ -604,9 +619,17 @@ const JornadasManager = {
             const c = cuestionarios[i];
             if (c && c.id) {
                 const esReutilizado = !!c.reutilizado;
-                const esGrabado = this.esCuestionarioGrabado(c);
+                const esAsignado = this.cuestionarioAsignadoAConcursante(c);
+                const estiloSlot = esAsignado
+                    ? 'asignado-concursante'
+                    : (esReutilizado ? 'bg-success bg-opacity-10' : '');
+                const estiloInline = esAsignado
+                    ? ''
+                    : (esReutilizado
+                        ? 'border-color:#28a745 !important;'
+                        : 'background-color:#ffffff; border-color:#e9ecef !important;');
                 cuestionariosHtml += `
-                    <div class="cuestionario-slot p-2 border rounded ${esReutilizado ? 'bg-success bg-opacity-10' : ''}" style="${esReutilizado ? 'border-color:#28a745 !important;' : 'background-color:#ffffff; border-color:#e9ecef !important;'}">
+                    <div class="cuestionario-slot p-2 border rounded ${estiloSlot}" style="${estiloInline}">
                         <div class="d-flex justify-content-between align-items-center">
                             <span style="font-weight: 500; color: #495057;">Cuestionario ${c.id}</span>
                             <div class="btn-group btn-group-sm">
@@ -620,7 +643,7 @@ const JornadasManager = {
                                 ${this.htmlBotonBorrarCuestionario(c, jornada)}
                             </div>
                         </div>
-                        <small style="${esReutilizado ? 'color:#198754; font-weight:600;' : 'color:#6c757d;'}">${esReutilizado ? 'Reutilizado' : (c.tematica || 'Sin temática')}${esGrabado && !esReutilizado ? ' · Grabado' : ''}</small>
+                        <small style="${esAsignado ? 'color:#c2410c; font-weight:600;' : (esReutilizado ? 'color:#198754; font-weight:600;' : 'color:#6c757d;')}">${esAsignado ? 'Asignado a concursante' : (esReutilizado ? 'Reutilizado' : (c.tematica || 'Sin temática'))}</small>
                     </div>
                 `;
             } else {
@@ -652,13 +675,23 @@ const JornadasManager = {
             const c = combos[i];
             if (c && c.id) {
                 const esReutilizado = !!c.reutilizado;
-                // Obtener el nombre completo del tipo o usar el valor original
+                const esAsignado = this.comboAsignadoAConcursante(c);
                 const tipoNombre = tipoComboNombres[c.tipo] || c.tipo || 'Sin tipo';
-                const detalleCombo = [esReutilizado ? 'Reutilizado' : tipoNombre, c.tematica, c.multiplicadorMaximo]
-                    .filter(Boolean).join(' · ');
+                const detalleCombo = esAsignado
+                    ? 'Asignado a concursante'
+                    : [esReutilizado ? 'Reutilizado' : tipoNombre, c.tematica, c.multiplicadorMaximo]
+                        .filter(Boolean).join(' · ');
+                const estiloSlot = esAsignado
+                    ? 'asignado-concursante'
+                    : (esReutilizado ? 'bg-success bg-opacity-10' : '');
+                const estiloInline = esAsignado
+                    ? ''
+                    : (esReutilizado
+                        ? 'border-color:#28a745 !important;'
+                        : 'background-color:#ffffff; border-color:#e9ecef !important;');
                 
                 combosHtml += `
-                    <div class="combo-slot p-2 border rounded ${esReutilizado ? 'bg-success bg-opacity-10' : ''}" style="${esReutilizado ? 'border-color:#28a745 !important;' : 'background-color:#ffffff; border-color:#e9ecef !important;'}">
+                    <div class="combo-slot p-2 border rounded ${estiloSlot}" style="${estiloInline}">
                         <div class="d-flex justify-content-between align-items-center">
                             <span style="font-weight: 500; color: #495057;">Combo ${c.id}</span>
                             <div class="btn-group btn-group-sm">
@@ -668,19 +701,11 @@ const JornadasManager = {
                                 <button class="btn btn-outline-secondary btn-sm" onclick="JornadasManager.mostrarHistorialCombo(${c.id})" title="Ver historial">
                                     <i class="fas fa-history"></i>
                                 </button>
-                                ${JornadasManager.puedeEditar(jornada) ? (esReutilizado ? `
-                                    <button class="btn btn-outline-danger btn-sm" onclick="JornadasManager.quitarReutilizacionCombo(${c.id}, ${jornada.id})" title="Quitar reutilización">
-                                        <i class="fas fa-undo"></i>
-                                    </button>
-                                ` : `
-                                    <button class="btn btn-outline-success btn-sm" onclick="JornadasManager.reutilizarCombo(${c.id}, ${jornada.id})" title="Reutilizar combo">
-                                        <i class="fas fa-recycle"></i>
-                                    </button>
-                                `) : ''}
+                                ${this.htmlBotonReciclarCombo(c, jornada)}
                                 ${this.htmlBotonBorrarCombo(c, jornada)}
                             </div>
                         </div>
-                        <small style="${esReutilizado ? 'color:#198754; font-weight:600;' : 'color:#6c757d;'}">${detalleCombo}</small>
+                        <small style="${esAsignado ? 'color:#c2410c; font-weight:600;' : (esReutilizado ? 'color:#198754; font-weight:600;' : 'color:#6c757d;')}">${detalleCombo}</small>
                         ${c.preguntaUsadaId ? `<div class="pregunta-combo-usada small mt-1">Pregunta usada #${c.preguntaUsadaId}</div>` : ''}
                     </div>
                 `;
@@ -871,20 +896,47 @@ const JornadasManager = {
         return html;
     },
     
-    async guardarNotasDireccionCuestionario(cuestionarioId, notas) {
+    async flushNotasDireccionPendientes(jornadaId) {
+        const activos = document.activeElement;
+        if (activos && typeof activos.blur === 'function') {
+            activos.blur();
+        }
+        const pendientes = [];
+        document.querySelectorAll(`textarea[id^="notas-direccion-cuestionario-${jornadaId}-"]`)
+            .forEach((ta) => {
+                const cuestId = Number(ta.id.split('-').pop());
+                if (cuestId) {
+                    pendientes.push(this.guardarNotasDireccionCuestionario(cuestId, ta.value, true));
+                }
+            });
+        document.querySelectorAll(`textarea[id^="notas-direccion-combo-${jornadaId}-"]`)
+            .forEach((ta) => {
+                const comboId = Number(ta.id.split('-').pop());
+                if (comboId) {
+                    pendientes.push(this.guardarNotasDireccionCombo(comboId, ta.value, true));
+                }
+            });
+        if (pendientes.length) {
+            await Promise.all(pendientes);
+        }
+    },
+
+    async guardarNotasDireccionCuestionario(cuestionarioId, notas, silencioso = false) {
         try {
             await apiManager.put(`/api/cuestionarios/${cuestionarioId}/notas-direccion`, {
                 notasDireccion: notas
             });
             
-            Toastify({
-                text: 'Notas de dirección actualizadas',
-                duration: 2000,
-                close: true,
-                gravity: 'top',
-                position: 'right',
-                style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' }
-            }).showToast();
+            if (!silencioso) {
+                Toastify({
+                    text: 'Notas de dirección actualizadas',
+                    duration: 2000,
+                    close: true,
+                    gravity: 'top',
+                    position: 'right',
+                    style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' }
+                }).showToast();
+            }
         } catch (error) {
             console.error('Error al guardar notas de dirección:', error);
             Toastify({
@@ -895,23 +947,26 @@ const JornadasManager = {
                 position: 'right',
                 style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' }
             }).showToast();
+            throw error;
         }
     },
     
-    async guardarNotasDireccionCombo(comboId, notas) {
+    async guardarNotasDireccionCombo(comboId, notas, silencioso = false) {
         try {
             await apiManager.put(`/api/combos/${comboId}`, {
                 notasDireccion: notas
             });
             
-            Toastify({
-                text: 'Notas de dirección actualizadas',
-                duration: 2000,
-                close: true,
-                gravity: 'top',
-                position: 'right',
-                style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' }
-            }).showToast();
+            if (!silencioso) {
+                Toastify({
+                    text: 'Notas de dirección actualizadas',
+                    duration: 2000,
+                    close: true,
+                    gravity: 'top',
+                    position: 'right',
+                    style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' }
+                }).showToast();
+            }
         } catch (error) {
             console.error('Error al guardar notas de dirección:', error);
             Toastify({
@@ -922,6 +977,7 @@ const JornadasManager = {
                 position: 'right',
                 style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' }
             }).showToast();
+            throw error;
         }
     },
 
@@ -1076,16 +1132,20 @@ const JornadasManager = {
     },
 
     puedeEditar(jornada) {
-        // Solo ADMIN / DIRECCION; bloqueado en completada / archivada (alineado con PUT /api/jornadas)
+        // Admin puede editar en cualquier estado. Dirección en todos salvo ciclo final.
+        if (this.esAdmin()) {
+            return true;
+        }
         if (!this.esAdminODireccion()) {
             return false;
         }
-        return jornada.estado !== 'completada' && jornada.estado !== 'archivada';
+        const estado = (jornada?.estado || '').toLowerCase();
+        return estado !== 'archivada' && estado !== 'completada';
     },
 
     avisarSiNoPuedeEditar(jornada) {
         if (!this.esAdminODireccion()) {
-            Utils.showAlert('No tienes permiso para editar esto.', 'error');
+            Utils.showAlert(Utils.avisoPermiso('No tienes permiso para editar esto.'), 'error');
             return false;
         }
         if (!this.puedeEditar(jornada)) {
@@ -1108,17 +1168,34 @@ const JornadasManager = {
         if (!this.puedeEditar(jornada) || !c || c.id == null) {
             return '';
         }
+        // Asignado a concursante: no se muestra reciclaje
+        if (this.cuestionarioAsignadoAConcursante(c)) {
+            return '';
+        }
         if (c.reutilizado) {
             return `<button class="btn btn-outline-danger btn-sm" onclick="JornadasManager.quitarReutilizacionCuestionario(${c.id}, ${jornada.id})" title="Quitar reutilización">
                                         <i class="fas fa-undo"></i>
                                     </button>`;
         }
-        if (this.esCuestionarioGrabado(c)) {
-            return `<button type="button" class="btn btn-outline-success btn-sm" disabled aria-disabled="true" title="No se puede reciclar: el cuestionario está grabado (asignado a un concursante)">
+        return `<button class="btn btn-outline-success btn-sm" onclick="JornadasManager.reutilizarCuestionario(${c.id}, ${jornada.id})" title="Reutilizar cuestionario">
                                         <i class="fas fa-recycle"></i>
                                     </button>`;
+    },
+
+    htmlBotonReciclarCombo(c, jornada) {
+        if (!this.puedeEditar(jornada) || !c || c.id == null) {
+            return '';
         }
-        return `<button class="btn btn-outline-success btn-sm" onclick="JornadasManager.reutilizarCuestionario(${c.id}, ${jornada.id})" title="Reutilizar cuestionario">
+        // Asignado a concursante: no se muestra reciclaje
+        if (this.comboAsignadoAConcursante(c)) {
+            return '';
+        }
+        if (c.reutilizado) {
+            return `<button class="btn btn-outline-danger btn-sm" onclick="JornadasManager.quitarReutilizacionCombo(${c.id}, ${jornada.id})" title="Quitar reutilización">
+                                        <i class="fas fa-undo"></i>
+                                    </button>`;
+        }
+        return `<button class="btn btn-outline-success btn-sm" onclick="JornadasManager.reutilizarCombo(${c.id}, ${jornada.id})" title="Reutilizar combo">
                                         <i class="fas fa-recycle"></i>
                                     </button>`;
     },
@@ -1161,11 +1238,15 @@ const JornadasManager = {
     },
 
     puedeEliminar(jornada) {
-        // Solo ADMIN / DIRECCION; bloqueado en completada / archivada (alineado con DELETE)
+        // Admin puede eliminar en cualquier estado. Dirección no en ciclo final.
+        if (this.esAdmin()) {
+            return true;
+        }
         if (!this.esAdminODireccion()) {
             return false;
         }
-        return jornada.estado !== 'completada' && jornada.estado !== 'archivada';
+        const estado = (jornada?.estado || '').toLowerCase();
+        return estado !== 'completada' && estado !== 'archivada';
     },
 
     puedeGestionarEstado(jornada) {
@@ -1221,8 +1302,54 @@ const JornadasManager = {
             
         } catch (error) {
             console.error('❌ [JORNADAS] Error al cargar jornada:', error);
-            Utils.showAlert(error.message || 'Error al cargar los datos de la jornada', 'error');
+            Utils.showAlert(Utils.textoVisible('', error.message || 'Error al cargar los datos de la jornada'), 'error');
         }
+    },
+
+    jornadaCabeEnFiltro(jornada) {
+        const estado = document.getElementById('filtroEstado')?.value || '';
+        const desde = document.getElementById('filtroFechaDesde')?.value || '';
+        const hasta = document.getElementById('filtroFechaHasta')?.value || '';
+        const buscar = (document.getElementById('filtroBuscar')?.value || '').trim().toLowerCase();
+        if (estado && jornada.estado !== estado) return false;
+        const fecha = jornada.fechaJornada || '';
+        if (desde && fecha && fecha < desde) return false;
+        if (hasta && fecha && fecha > hasta) return false;
+        if (buscar) {
+            const nombre = (jornada.nombre || '').toLowerCase();
+            const lugar = (jornada.lugar || '').toLowerCase();
+            if (!nombre.includes(buscar) && !lugar.includes(buscar) && !String(jornada.id).includes(buscar)) return false;
+        }
+        return true;
+    },
+
+    pintarJornadaGuardada(jornada, esNueva) {
+        if (!jornada || jornada.id == null) return;
+        const id = Number(jornada.id);
+        const fila = { ...jornada, id };
+        const idx = this.jornadas.findIndex(j => Number(j.id) === id);
+        if (!this.jornadaCabeEnFiltro(fila)) {
+            if (idx !== -1) {
+                this.jornadas.splice(idx, 1);
+                if (this.totalJornadas > 0) this.totalJornadas--;
+                this.totalPaginas = Math.max(1, Math.ceil(this.totalJornadas / this.tamanioPagina));
+            }
+            this.mostrarJornadas();
+            this.actualizarPaginacion();
+            return;
+        }
+        if (idx !== -1) {
+            this.jornadas[idx] = fila;
+        } else if (esNueva) {
+            this.jornadas.unshift(fila);
+            if (this.jornadas.length > this.tamanioPagina) this.jornadas.pop();
+            this.totalJornadas = (this.totalJornadas || 0) + 1;
+            this.totalPaginas = Math.max(1, Math.ceil(this.totalJornadas / this.tamanioPagina));
+        } else {
+            return;
+        }
+        this.mostrarJornadas();
+        this.actualizarPaginacion();
     },
 
     async guardarJornada() {
@@ -1253,6 +1380,7 @@ const JornadasManager = {
             }
 
             let response;
+            const esNueva = !this.jornadaEditando;
             if (this.jornadaEditando) {
                 response = await apiManager.putUndoable(`/api/jornadas/${this.jornadaEditando.id}`, datos, { label: `Actualizar jornada ${this.jornadaEditando.id}` });
             } else {
@@ -1261,9 +1389,9 @@ const JornadasManager = {
 
             Utils.showAlert('Jornada guardada exitosamente', 'success');
             bootstrap.Modal.getInstance(document.getElementById('modalJornada')).hide();
-            
-            await this.cargarDatos(true);
-            this.mostrarJornadas();
+
+            const guardada = response && response.datos ? response.datos : response;
+            this.pintarJornadaGuardada(guardada, esNueva);
             this.restoreScrollOrFocus();
             
         } catch (error) {
@@ -1360,7 +1488,7 @@ const JornadasManager = {
 
             const msg = (error.message || '').toLowerCase();
             if (msg.includes('403') || msg.includes('permiso') || msg.includes('forbidden')) {
-                Utils.showAlert('No tienes permiso para cambiar el estado', 'error');
+                Utils.showAlert(Utils.avisoPermiso('No tienes permiso para cambiar el estado'), 'error');
                 await this.cargarDatos(true);
                 this.mostrarJornadas();
                 return;
@@ -1377,6 +1505,10 @@ const JornadasManager = {
     async exportarExcel(id) {
         try {
             console.log('📊 [JORNADAS] Exportando Excel para jornada:', id);
+
+            // Las textareas solo guardan en blur; si se exporta con foco aún en la nota,
+            // la BBDD no tiene el texto y el Excel sale sin NOTAS DIRECCIÓN.
+            await this.flushNotasDireccionPendientes(id);
             
             const response = await fetch(`/api/jornadas/${id}/exportar-excel`, {
                 method: 'GET',
@@ -2641,7 +2773,7 @@ const JornadasManager = {
                 // Mostrar solo el nivel real de la pregunta
                 let nivel = Utils.formatearNivel(pregunta.nivel);
                 html += `
-                    <tr>
+                    <tr data-id="${pregunta.id}" style="cursor:pointer;" title="Abrir pregunta #${pregunta.id} en pestaña nueva">
                         <td class="col-nivel-jornada"><span class="${this.getNivelColor(pregunta.nivel)}">${nivel}</span></td>
                         <td class="col-pregunta-jornada">${pregunta.pregunta || 'Sin texto'}</td>
                         <td class="col-respuesta-jornada"><strong>${pregunta.respuesta || 'Sin respuesta'}</strong></td>
@@ -2653,6 +2785,7 @@ const JornadasManager = {
             html = '<tr><td colspan="4" class="text-center text-muted">No hay preguntas disponibles</td></tr>';
         }
         tbody.innerHTML = html;
+        this.engancharClickPreguntaNuevaPestana(tbody);
         const modalEl = document.getElementById('modalVerPreguntasCuestionario');
         const modal = new bootstrap.Modal(modalEl);
         this._mostrarModalSobreOtro(modalEl, modal);
@@ -2682,7 +2815,7 @@ const JornadasManager = {
                     
                     const usada = combo.preguntaUsadaId != null && Number(combo.preguntaUsadaId) === Number(pregunta.id);
                     html += `
-                        <tr class="${usada ? 'pregunta-combo-usada-fila' : ''}">
+                        <tr class="${usada ? 'pregunta-combo-usada-fila' : ''}" data-id="${pregunta.id}" style="cursor:pointer;" title="Abrir pregunta #${pregunta.id} en pestaña nueva">
                             <td class="col-mult-jornada">
                                 <input class="form-control form-control-sm" 
                                        value="${factorStr}"
@@ -2701,9 +2834,21 @@ const JornadasManager = {
             html = '<tr><td colspan="5" class="text-center text-muted">No hay preguntas disponibles</td></tr>';
         }
         tbody.innerHTML = html;
+        this.engancharClickPreguntaNuevaPestana(tbody);
         const modalEl = document.getElementById('modalVerPreguntasCombo');
         const modal = new bootstrap.Modal(modalEl);
         this._mostrarModalSobreOtro(modalEl, modal);
+    },
+
+    engancharClickPreguntaNuevaPestana(tbody) {
+        if (!tbody) return;
+        tbody.querySelectorAll('tr[data-id]').forEach(fila => {
+            fila.addEventListener('click', (e) => {
+                if (e.target.closest('button, input, select, textarea, a')) return;
+                const pid = fila.getAttribute('data-id');
+                if (pid) Utils.abrirEnNuevaPestana(`preguntas.html?id=${pid}`);
+            });
+        });
     },
 
     /** Abre un modal por encima de cualquier otro modal ya abierto, elevando su z-index y el backdrop */

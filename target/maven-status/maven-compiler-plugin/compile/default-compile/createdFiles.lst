@@ -107,6 +107,7 @@ com\lsnls\entity\SubtemaPregunta.class
 com\lsnls\service\ValidationService.class
 com\lsnls\entity\Pregunta.class
 com\lsnls\service\EditLockService$1.class
+com\lsnls\service\JornadaService$DatosListado.class
 com\lsnls\dto\JornadaDTO$ComboResumenDTO.class
 com\lsnls\controller\JornadaController.class
 com\lsnls\controller\EditLockController.class
@@ -148,6 +149,8 @@ com\lsnls\service\HistorialJornadaService.class
 com\lsnls\service\UserDetailsServiceImpl.class
 com\lsnls\dto\PreguntaCreateDTO.class
 com\lsnls\entity\Combo.class
+com\lsnls\service\EditLockInsercion.class
+com\lsnls\repository\JornadaRepository$JornadaFechaVista.class
 com\lsnls\service\DataTransformationService.class
 com\lsnls\controller\SyncController.class
 com\lsnls\service\ExcelExportService$Estilos.class
@@ -169,6 +172,7 @@ com\lsnls\controller\ValidationController.class
 com\lsnls\service\BackupService$BackupInfo.class
 com\lsnls\dto\EntityChangeDTO.class
 com\lsnls\entity\Concursante.class
+com\lsnls\service\ExcelExportService$DatosPieBloque.class
 com\lsnls\config\JwtAuthenticationFilter.class
 com\lsnls\config\CacheConfig.class
 com\lsnls\entity\Combo$NivelCombo.class

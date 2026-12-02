@@ -1,0 +1,581 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CuestionarioController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">LSNLS - Sistema de Gestión de Preguntas y Concursantes</a> &gt; <a href="index.source.html" class="el_package">com.lsnls.controller</a> &gt; <span class="el_source">CuestionarioController.java</span></div><h1>CuestionarioController.java</h1><pre class="source lang-java linenums">package com.lsnls.controller;
+
+import com.lsnls.config.MensajesUsuario;
+
+import com.lsnls.entity.Cuestionario;
+// import com.lsnls.entity.Cuestionario.EstadoCuestionario;
+// import com.lsnls.entity.Cuestionario.NivelCuestionario;
+import com.lsnls.entity.Usuario;
+// import com.lsnls.entity.PreguntaCuestionario;
+import com.lsnls.service.CuestionarioService;
+import com.lsnls.service.TematicaService;
+import com.lsnls.service.AuthorizationService;
+import javax.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import com.lsnls.dto.CrearCuestionarioDTO;
+import com.lsnls.entity.AuditLog;
+import com.lsnls.service.EditLockService;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.HashMap;
+import java.util.ArrayList;
+// import org.springframework.security.core.Authentication;
+// import org.springframework.security.core.context.SecurityContextHolder;
+
+@RestController
+@RequestMapping(&quot;/api/cuestionarios&quot;)
+@CrossOrigin(origins = &quot;*&quot;)
+<span class="nc" id="L37">public class CuestionarioController {</span>
+
+<span class="nc" id="L39">    private static final Logger log = LoggerFactory.getLogger(CuestionarioController.class);</span>
+
+    @Autowired
+    private CuestionarioService cuestionarioService;
+    
+    @Autowired
+    private TematicaService tematicaService;
+    
+    @Autowired
+    private AuthorizationService authorizationService;
+
+    @Autowired
+    private EditLockService editLockService;
+
+    @GetMapping
+    @PreAuthorize(&quot;@authorizationService.canRead()&quot;)
+    public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; obtenerTodos(
+            @RequestParam(defaultValue = &quot;0&quot;) int page,
+            @RequestParam(defaultValue = &quot;25&quot;) int size) {
+        try {
+<span class="nc" id="L59">            Map&lt;String, Object&gt; response = cuestionarioService.obtenerTodosPaginados(page, size);</span>
+<span class="nc" id="L60">            return ResponseEntity.ok(response);</span>
+<span class="nc" id="L61">        } catch (Exception e) {</span>
+<span class="nc" id="L62">            log.error(&quot;Error al obtener cuestionarios paginados: &quot;, e);</span>
+<span class="nc" id="L63">            return ResponseEntity.internalServerError().build();</span>
+        }
+    }
+
+    @GetMapping(&quot;/{id}&quot;)
+    @PreAuthorize(&quot;@authorizationService.canRead()&quot;)
+    public ResponseEntity&lt;Cuestionario&gt; obtenerPorId(@PathVariable Long id) {
+        try {
+<span class="nc" id="L71">            log.debug(&quot;🌐 CONTROLADOR: Solicitando cuestionario &quot; + id);</span>
+            
+<span class="nc" id="L73">            Optional&lt;Cuestionario&gt; cuestionario = cuestionarioService.obtenerConPreguntas(id);</span>
+            
+<span class="nc bnc" id="L75" title="All 2 branches missed.">            if (cuestionario.isPresent()) {</span>
+<span class="nc" id="L76">                Cuestionario c = cuestionario.get();</span>
+<span class="nc" id="L77">                log.debug(&quot;📤 ENVIANDO AL FRONTEND: Cuestionario &quot; + c.getId() + &quot; con &quot; + c.getPreguntas().size() + &quot; preguntas&quot;);</span>
+<span class="nc" id="L78">                return ResponseEntity.ok(c);</span>
+            } else {
+<span class="nc" id="L80">                log.debug(&quot;❌ CONTROLADOR: Cuestionario &quot; + id + &quot; no encontrado&quot;);</span>
+<span class="nc" id="L81">                return ResponseEntity.notFound().build();</span>
+            }
+<span class="nc" id="L83">        } catch (Exception e) {</span>
+<span class="nc" id="L84">            log.debug(&quot;💥 CONTROLADOR ERROR: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+<span class="nc" id="L85">            e.printStackTrace();</span>
+<span class="nc" id="L86">            return ResponseEntity.internalServerError().build();</span>
+        }
+    }
+
+    @PostMapping
+    @PreAuthorize(&quot;@authorizationService.canCreateCuestionario()&quot;)
+    public ResponseEntity&lt;?&gt; crear(@Valid @RequestBody Cuestionario cuestionario) {
+        try {
+<span class="nc" id="L94">            return authorizationService.getCurrentUser()</span>
+<span class="nc" id="L95">                .map(currentUser -&gt; {</span>
+<span class="nc bnc" id="L96" title="All 2 branches missed.">                    if (cuestionario.getNivel() == null) {</span>
+<span class="nc" id="L97">                        return ResponseEntity.badRequest().body(&quot;Indica el nivel del cuestionario.&quot;);</span>
+                    }
+<span class="nc" id="L99">                    cuestionario.setCreacionUsuario(currentUser);</span>
+<span class="nc" id="L100">                    cuestionario.setEstado(Cuestionario.EstadoCuestionario.borrador);</span>
+
+                    try {
+<span class="nc" id="L103">                        Cuestionario nuevoCuestionario = cuestionarioService.crear(cuestionario);</span>
+<span class="nc" id="L104">                        return ResponseEntity.ok(nuevoCuestionario);</span>
+<span class="nc" id="L105">                    } catch (Exception e) {</span>
+<span class="nc" id="L106">                        return ResponseEntity.badRequest().body(&quot;Error al crear cuestionario: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+                    }
+                })
+<span class="nc" id="L109">                .orElse(ResponseEntity.status(401).body(&quot;Usuario no autenticado&quot;));</span>
+<span class="nc" id="L110">        } catch (Exception e) {</span>
+<span class="nc" id="L111">            return ResponseEntity.badRequest().body(&quot;Error al crear cuestionario: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @PutMapping(&quot;/{id}/notas-direccion&quot;)
+    @PreAuthorize(&quot;hasAnyAuthority('ROLE_ADMIN', 'ROLE_DIRECCION')&quot;)
+    public ResponseEntity&lt;?&gt; actualizarNotasDireccion(@PathVariable Long id, @RequestBody Map&lt;String, String&gt; datos) {
+        try {
+<span class="nc" id="L119">            String notasDireccion = datos.get(&quot;notasDireccion&quot;);</span>
+<span class="nc" id="L120">            editLockService.assertCanEdit(AuditLog.EntityType.CUESTIONARIO, id);</span>
+<span class="nc" id="L121">            cuestionarioService.actualizarNotasDireccion(id, notasDireccion);</span>
+<span class="nc" id="L122">            editLockService.logEntityUpdate(AuditLog.EntityType.CUESTIONARIO, id, &quot;Actualización de notas de dirección&quot;);</span>
+<span class="nc" id="L123">            return ResponseEntity.ok(Map.of(&quot;success&quot;, true, &quot;message&quot;, &quot;Notas de dirección actualizadas correctamente&quot;));</span>
+<span class="nc" id="L124">        } catch (ObjectOptimisticLockingFailureException e) {</span>
+<span class="nc" id="L125">            return ResponseEntity.status(409).body(&quot;El cuestionario ha sido modificado por otro usuario. Por favor, recarga e intenta nuevamente.&quot;);</span>
+<span class="nc" id="L126">        } catch (Exception e) {</span>
+<span class="nc" id="L127">            return ResponseEntity.badRequest().body(&quot;Error al actualizar notas de dirección: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @GetMapping(&quot;/filtrar&quot;)
+    @PreAuthorize(&quot;@authorizationService.canRead()&quot;)
+    public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; filtrarCuestionarios(
+            @RequestParam(required = false) String estado,
+            @RequestParam(required = false) String tematica,
+            @RequestParam(required = false) String subtema,
+            @RequestParam(required = false) String id,
+            @RequestParam(required = false) String texto,
+            @RequestParam(defaultValue = &quot;0&quot;) int page,
+            @RequestParam(defaultValue = &quot;25&quot;) int size
+    ) {
+        try {
+            Map&lt;String, Object&gt; response;
+            
+            // Si se proporciona un ID, buscar por ID
+<span class="nc bnc" id="L146" title="All 4 branches missed.">            if (id != null &amp;&amp; !id.isEmpty()) {</span>
+<span class="nc" id="L147">                response = cuestionarioService.filtrarCuestionariosPorId(id, page, size);</span>
+            } else {
+<span class="nc" id="L149">                response = cuestionarioService.filtrarCuestionarios(estado, tematica, subtema, texto, page, size);</span>
+            }
+<span class="nc" id="L151">            return ResponseEntity.ok(response);</span>
+<span class="nc" id="L152">        } catch (Exception e) {</span>
+<span class="nc" id="L153">            log.error(&quot;Error al filtrar cuestionarios: &quot;, e);</span>
+<span class="nc" id="L154">            return ResponseEntity.internalServerError().build();</span>
+        }
+    }
+
+    @PutMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;?&gt; actualizar(@PathVariable Long id, @Valid @RequestBody CrearCuestionarioDTO dto) {
+<span class="nc" id="L160">        log.info(&quot;[ACTUALIZAR CUESTIONARIO] Inicio actualización ID: {} - DTO recibido: {}&quot;, id, dto);</span>
+        try {
+            // Verificar que el cuestionario existe
+<span class="nc" id="L163">            Optional&lt;Cuestionario&gt; cuestionarioExistente = cuestionarioService.obtenerPorId(id);</span>
+<span class="nc bnc" id="L164" title="All 2 branches missed.">            if (cuestionarioExistente.isEmpty()) {</span>
+<span class="nc" id="L165">                log.warn(&quot;[ACTUALIZAR CUESTIONARIO] Cuestionario no encontrado: {}&quot;, id);</span>
+<span class="nc" id="L166">                return ResponseEntity.status(404).body(&quot;Cuestionario con ID &quot; + id + &quot; no encontrado&quot;);</span>
+            }
+
+<span class="nc" id="L169">            Cuestionario cuestionarioActual = cuestionarioExistente.get();</span>
+<span class="nc" id="L170">            log.info(&quot;[ACTUALIZAR CUESTIONARIO] Cuestionario encontrado: {} - Estado: {} - Preguntas actuales: {}&quot;, </span>
+<span class="nc" id="L171">                    cuestionarioActual.getId(), cuestionarioActual.getEstado(), </span>
+<span class="nc bnc" id="L172" title="All 2 branches missed.">                    cuestionarioActual.getPreguntas() != null ? cuestionarioActual.getPreguntas().size() : 0);</span>
+
+            // Validaciones específicas de campos
+<span class="nc bnc" id="L175" title="All 4 branches missed.">            if (dto.getPreguntasNormales() == null || dto.getPreguntasNormales().isEmpty()) {</span>
+<span class="nc" id="L176">                log.warn(&quot;[ACTUALIZAR CUESTIONARIO] No hay preguntas seleccionadas&quot;);</span>
+<span class="nc" id="L177">                return ResponseEntity.badRequest().body(&quot;Debe seleccionar al menos una pregunta para el cuestionario&quot;);</span>
+            }
+            // REMOVIDO: Validación de exactamente 4 preguntas - ahora permite cualquier cantidad &gt;= 1
+<span class="nc" id="L180">            log.info(&quot;[ACTUALIZAR CUESTIONARIO] Preguntas recibidas: {} - IDs: {}&quot;, </span>
+<span class="nc" id="L181">                    dto.getPreguntasNormales().size(), dto.getPreguntasNormales());</span>
+
+            // Verificar permisos específicos según estado
+<span class="nc bnc" id="L184" title="All 2 branches missed.">            if (!authorizationService.canEditCuestionario(cuestionarioActual.getEstado())) {</span>
+<span class="nc" id="L185">                String estadoDescripcion = getCuestionarioEstadoDescripcion(cuestionarioActual.getEstado());</span>
+<span class="nc" id="L186">                log.warn(&quot;[ACTUALIZAR CUESTIONARIO] Sin permisos para editar en estado: {}&quot;, estadoDescripcion);</span>
+<span class="nc" id="L187">                return ResponseEntity.status(403).body(&quot;No tienes permisos para editar cuestionarios en estado '&quot; + </span>
+                    estadoDescripcion + &quot;'. Solo se pueden editar cuestionarios en borrador o creado.&quot;);
+            }
+
+            // ELIMINADO: Validación que impedía editar cuestionarios adjudicados o grabados
+            
+            try {
+<span class="nc" id="L194">                log.info(&quot;[ACTUALIZAR CUESTIONARIO] Llamando a servicio actualizarDesdeDTO&quot;);</span>
+<span class="nc" id="L195">                editLockService.assertCanEdit(AuditLog.EntityType.CUESTIONARIO, id);</span>
+<span class="nc" id="L196">                Cuestionario actualizado = cuestionarioService.actualizarDesdeDTO(id, dto);</span>
+<span class="nc bnc" id="L197" title="All 2 branches missed.">                if (actualizado != null) {</span>
+<span class="nc" id="L198">                    log.info(&quot;[ACTUALIZAR CUESTIONARIO] Actualización exitosa - ID: {} - Preguntas: {}&quot;, </span>
+<span class="nc" id="L199">                            actualizado.getId(), actualizado.getPreguntas().size());</span>
+<span class="nc" id="L200">                    editLockService.logEntityUpdate(AuditLog.EntityType.CUESTIONARIO, id, &quot;Actualización de cuestionario&quot;);</span>
+<span class="nc" id="L201">                    return ResponseEntity.ok(Map.of(</span>
+<span class="nc" id="L202">                        &quot;id&quot;, actualizado.getId(),</span>
+<span class="nc" id="L203">                        &quot;message&quot;, &quot;Cuestionario actualizado correctamente con &quot; + dto.getPreguntasNormales().size() + &quot; preguntas&quot;</span>
+                    ));
+                } else {
+<span class="nc" id="L206">                    log.warn(&quot;[ACTUALIZAR CUESTIONARIO] Actualización fallida - cuestionario no encontrado&quot;);</span>
+<span class="nc" id="L207">                    return ResponseEntity.status(404).body(&quot;Error al actualizar: cuestionario no encontrado&quot;);</span>
+                }
+<span class="nc" id="L209">            } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L210">                log.error(&quot;[ACTUALIZAR CUESTIONARIO] Error de validación: {}&quot;, e.getMessage());</span>
+<span class="nc" id="L211">                return ResponseEntity.badRequest().body(&quot;Error de validación: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+            }
+<span class="nc" id="L213">        } catch (ObjectOptimisticLockingFailureException e) {</span>
+<span class="nc" id="L214">            log.error(&quot;[ACTUALIZAR CUESTIONARIO] Error de concurrencia: {}&quot;, e.getMessage());</span>
+<span class="nc" id="L215">            return ResponseEntity.status(409).body(&quot;El cuestionario ha sido modificado por otro usuario. Por favor, recarga la página y vuelve a intentarlo.&quot;);</span>
+<span class="nc" id="L216">        } catch (Exception e) {</span>
+<span class="nc" id="L217">            log.error(&quot;[ACTUALIZAR CUESTIONARIO] Error inesperado: {}&quot;, e.getMessage(), e);</span>
+<span class="nc" id="L218">            return ResponseEntity.badRequest().body(&quot;Error interno al actualizar cuestionario: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    private String getCuestionarioEstadoDescripcion(Cuestionario.EstadoCuestionario estado) {
+<span class="nc bnc" id="L223" title="All 7 branches missed.">        switch (estado) {</span>
+<span class="nc" id="L224">            case borrador: return &quot;borrador&quot;;</span>
+<span class="nc" id="L225">            case revisar: return &quot;revisar&quot;;</span>
+<span class="nc" id="L226">            case corregir: return &quot;corregir&quot;;</span>
+<span class="nc" id="L227">            case aprobado: return &quot;aprobado&quot;;</span>
+<span class="nc" id="L228">            case adjudicado: return &quot;adjudicado&quot;;</span>
+<span class="nc" id="L229">            case grabado: return &quot;grabado&quot;;</span>
+<span class="nc" id="L230">            default: return estado.toString();</span>
+        }
+    }
+
+    @PutMapping(&quot;/{id}/estado&quot;)
+    public ResponseEntity&lt;?&gt; cambiarEstado(@PathVariable Long id, @RequestParam Cuestionario.EstadoCuestionario nuevoEstado) {
+        try {
+<span class="nc" id="L237">            Optional&lt;Cuestionario&gt; cuestionarioExistente = cuestionarioService.obtenerPorId(id);</span>
+<span class="nc bnc" id="L238" title="All 2 branches missed.">            if (cuestionarioExistente.isEmpty()) {</span>
+<span class="nc" id="L239">                return ResponseEntity.notFound().build();</span>
+            }
+
+<span class="nc" id="L242">            Cuestionario cuestionario = cuestionarioExistente.get();</span>
+
+            // Bloquear cambio si está asignado a una jornada (Admin puede cambiarlo)
+<span class="nc bnc" id="L245" title="All 4 branches missed.">            if (cuestionarioService.estaAsignadoAJornada(id) &amp;&amp; !authorizationService.isAdmin()) {</span>
+<span class="nc" id="L246">                return ResponseEntity.status(409).body(&quot;Este cuestionario está asignado a una jornada y su estado está bloqueado en 'adjudicado'.&quot;);</span>
+            }
+
+<span class="nc bnc" id="L249" title="All 2 branches missed.">            if (!authorizationService.canEditCuestionario(cuestionario.getEstado())) {</span>
+<span class="nc" id="L250">                String estadoDescripcion = getCuestionarioEstadoDescripcion(cuestionario.getEstado());</span>
+<span class="nc" id="L251">                return ResponseEntity.status(403).body(&quot;No tienes permisos para cambiar el estado de este cuestionario. Tu rol actual no permite editar cuestionarios en estado '&quot; + estadoDescripcion + &quot;'.&quot;);</span>
+            }
+
+<span class="nc" id="L254">            editLockService.assertCanEdit(AuditLog.EntityType.CUESTIONARIO, id);</span>
+            Cuestionario cuestionarioActualizado;
+            try {
+<span class="nc" id="L257">                cuestionarioActualizado = cuestionarioService.cambiarEstado(</span>
+<span class="nc" id="L258">                    id, nuevoEstado, authorizationService.isAdmin());</span>
+<span class="nc" id="L259">            } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L260">                return ResponseEntity.badRequest().body(MensajesUsuario.sanitizar(e.getMessage()));</span>
+<span class="nc" id="L261">            }</span>
+<span class="nc bnc" id="L262" title="All 2 branches missed.">            if (cuestionarioActualizado == null) {</span>
+<span class="nc" id="L263">                return ResponseEntity.notFound().build();</span>
+            }
+<span class="nc" id="L265">            editLockService.logEntityUpdate(AuditLog.EntityType.CUESTIONARIO, id, &quot;Cambio de estado de cuestionario&quot;);</span>
+            // Devolver payload ligero para evitar problemas de serialización con proxies LAZY
+<span class="nc" id="L267">            return ResponseEntity.ok(Map.of(</span>
+<span class="nc" id="L268">                &quot;id&quot;, cuestionarioActualizado.getId(),</span>
+<span class="nc" id="L269">                &quot;estado&quot;, cuestionarioActualizado.getEstado(),</span>
+                &quot;message&quot;, &quot;Estado actualizado correctamente&quot;
+            ));
+<span class="nc" id="L272">        } catch (Exception e) {</span>
+<span class="nc" id="L273">            return ResponseEntity.badRequest().body(&quot;Error al cambiar estado: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @PutMapping(&quot;/{id}/tematica&quot;)
+    public ResponseEntity&lt;?&gt; cambiarTematica(@PathVariable Long id, @RequestBody Map&lt;String, String&gt; datos) {
+        try {
+<span class="nc" id="L280">            Optional&lt;Cuestionario&gt; cuestionarioExistente = cuestionarioService.obtenerPorId(id);</span>
+<span class="nc bnc" id="L281" title="All 2 branches missed.">            if (cuestionarioExistente.isEmpty()) {</span>
+<span class="nc" id="L282">                return ResponseEntity.notFound().build();</span>
+            }
+
+<span class="nc" id="L285">            Cuestionario cuestionario = cuestionarioExistente.get();</span>
+
+<span class="nc bnc" id="L287" title="All 2 branches missed.">            if (!authorizationService.canEditCuestionario(cuestionario.getEstado())) {</span>
+<span class="nc" id="L288">                String estadoDescripcion = getCuestionarioEstadoDescripcion(cuestionario.getEstado());</span>
+<span class="nc" id="L289">                return ResponseEntity.status(403).body(&quot;No tienes permisos para cambiar la temática de este cuestionario. Tu rol actual no permite editar cuestionarios en estado '&quot; + estadoDescripcion + &quot;'.&quot;);</span>
+            }
+
+<span class="nc" id="L292">            String nuevaTematica = datos.get(&quot;tematica&quot;);</span>
+<span class="nc" id="L293">            editLockService.assertCanEdit(AuditLog.EntityType.CUESTIONARIO, id);</span>
+<span class="nc" id="L294">            Cuestionario cuestionarioActualizado = cuestionarioService.cambiarTematica(id, nuevaTematica);</span>
+<span class="nc" id="L295">            editLockService.logEntityUpdate(AuditLog.EntityType.CUESTIONARIO, id, &quot;Cambio de temática de cuestionario&quot;);</span>
+            // Devolver payload ligero para evitar problemas de serialización con proxies LAZY
+<span class="nc" id="L297">            return ResponseEntity.ok(Map.of(</span>
+<span class="nc" id="L298">                &quot;id&quot;, cuestionarioActualizado.getId(),</span>
+<span class="nc" id="L299">                &quot;tematica&quot;, cuestionarioActualizado.getTematica(),</span>
+                &quot;message&quot;, &quot;Temática actualizada correctamente&quot;
+            ));
+<span class="nc" id="L302">        } catch (Exception e) {</span>
+<span class="nc" id="L303">            return ResponseEntity.badRequest().body(&quot;Error al cambiar temática: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @PostMapping(&quot;/{cuestionarioId}/preguntas&quot;)
+    @PreAuthorize(&quot;@authorizationService.canCreateCuestionario()&quot;)
+    public ResponseEntity&lt;?&gt; agregarPregunta(
+            @PathVariable Long cuestionarioId,
+            @RequestBody Map&lt;String, Object&gt; request) {
+        try {
+<span class="nc bnc" id="L313" title="All 2 branches missed.">            if (!authorizationService.canCreateCuestionario()) {</span>
+<span class="nc" id="L314">                return ResponseEntity.status(403).body(&quot;No tienes permisos para agregar preguntas a cuestionarios. Solo usuarios con rol GUION o DIRECCION pueden agregar preguntas a cuestionarios.&quot;);</span>
+            }
+
+            // Bloquear si el cuestionario está asignado a una jornada (Admin puede modificar)
+<span class="nc bnc" id="L318" title="All 4 branches missed.">            if (cuestionarioService.estaAsignadoAJornada(cuestionarioId) &amp;&amp; !authorizationService.isAdmin()) {</span>
+<span class="nc" id="L319">                return ResponseEntity.status(409).body(&quot;Este cuestionario está asignado a una jornada y no se puede modificar.&quot;);</span>
+            }
+            
+<span class="nc" id="L322">            Long preguntaId = Long.valueOf(request.get(&quot;preguntaId&quot;).toString());</span>
+<span class="nc bnc" id="L323" title="All 2 branches missed.">            Integer factorMultiplicacion = request.get(&quot;factorMultiplicacion&quot;) != null ? </span>
+<span class="nc" id="L324">                Integer.valueOf(request.get(&quot;factorMultiplicacion&quot;).toString()) : 1;</span>
+            
+<span class="nc" id="L326">            boolean exito = cuestionarioService.agregarPregunta(cuestionarioId, preguntaId, factorMultiplicacion);</span>
+            
+<span class="nc bnc" id="L328" title="All 2 branches missed.">            if (exito) {</span>
+<span class="nc" id="L329">                return ResponseEntity.ok(Map.of(&quot;message&quot;, &quot;Pregunta agregada exitosamente&quot;));</span>
+            } else {
+<span class="nc" id="L331">                return ResponseEntity.badRequest().body(&quot;Error al agregar pregunta: No se pudo completar la operación&quot;);</span>
+            }
+<span class="nc" id="L333">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L334">            return ResponseEntity.badRequest().body(&quot;Error al agregar pregunta: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+<span class="nc" id="L335">        } catch (Exception e) {</span>
+<span class="nc" id="L336">            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(&quot;Error interno del servidor: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @GetMapping(&quot;/para-asignar&quot;)
+    @PreAuthorize(&quot;@authorizationService.canRead()&quot;)
+    public ResponseEntity&lt;List&lt;Map&lt;String, Object&gt;&gt;&gt; obtenerCuestionariosParaAsignar() {
+        try {
+<span class="nc" id="L344">            List&lt;Cuestionario&gt; cuestionarios = cuestionarioService.obtenerDisponiblesParaConcursantes();</span>
+<span class="nc" id="L345">            List&lt;Map&lt;String, Object&gt;&gt; resultado = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L346" title="All 2 branches missed.">            for (Cuestionario c : cuestionarios) {</span>
+<span class="nc" id="L347">                Map&lt;String, Object&gt; dto = new HashMap&lt;&gt;();</span>
+<span class="nc" id="L348">                dto.put(&quot;id&quot;, c.getId());</span>
+<span class="nc" id="L349">                dto.put(&quot;estado&quot;, c.getEstado());</span>
+<span class="nc" id="L350">                dto.put(&quot;fechaCreacion&quot;, c.getFechaCreacion());</span>
+<span class="nc" id="L351">                dto.put(&quot;nivel&quot;, c.getNivel());</span>
+<span class="nc" id="L352">                resultado.add(dto);</span>
+<span class="nc" id="L353">            }</span>
+<span class="nc" id="L354">            return ResponseEntity.ok(resultado);</span>
+<span class="nc" id="L355">        } catch (Exception e) {</span>
+<span class="nc" id="L356">            log.error(&quot;Error al obtener cuestionarios para asignar&quot;, e);</span>
+<span class="nc" id="L357">            return ResponseEntity.internalServerError().build();</span>
+        }
+    }
+
+    @GetMapping(&quot;/por-estado/{estado}&quot;)
+    @PreAuthorize(&quot;@authorizationService.canRead()&quot;)
+    public ResponseEntity&lt;List&lt;Cuestionario&gt;&gt; obtenerPorEstado(@PathVariable Cuestionario.EstadoCuestionario estado) {
+        try {
+<span class="nc" id="L365">            List&lt;Cuestionario&gt; cuestionarios = cuestionarioService.obtenerPorEstado(estado);</span>
+<span class="nc" id="L366">            return ResponseEntity.ok(cuestionarios);</span>
+<span class="nc" id="L367">        } catch (Exception e) {</span>
+<span class="nc" id="L368">            return ResponseEntity.internalServerError().build();</span>
+        }
+    }
+
+    @GetMapping(&quot;/por-nivel/{nivel}&quot;)
+    @PreAuthorize(&quot;@authorizationService.canRead()&quot;)
+    public ResponseEntity&lt;List&lt;Cuestionario&gt;&gt; obtenerPorNivel(@PathVariable Cuestionario.NivelCuestionario nivel) {
+        try {
+<span class="nc" id="L376">            List&lt;Cuestionario&gt; cuestionarios = cuestionarioService.obtenerPorNivel(nivel);</span>
+<span class="nc" id="L377">            return ResponseEntity.ok(cuestionarios);</span>
+<span class="nc" id="L378">        } catch (Exception e) {</span>
+<span class="nc" id="L379">            return ResponseEntity.internalServerError().build();</span>
+        }
+    }
+
+    @DeleteMapping(&quot;/{id}&quot;)
+    @PreAuthorize(&quot;@authorizationService.canDelete()&quot;)
+    public ResponseEntity&lt;?&gt; eliminar(@PathVariable Long id) {
+<span class="nc" id="L386">        log.info(&quot;[ELIMINAR CUESTIONARIO] Solicitud para eliminar cuestionario con id: {}&quot;, id);</span>
+        try {
+<span class="nc bnc" id="L388" title="All 2 branches missed.">            if (!authorizationService.canDelete()) {</span>
+<span class="nc" id="L389">                log.warn(&quot;[ELIMINAR CUESTIONARIO] Permiso denegado para eliminar cuestionario id: {}&quot;, id);</span>
+<span class="nc" id="L390">                return ResponseEntity.status(403).body(&quot;No tienes permisos para eliminar cuestionarios&quot;);</span>
+            }
+<span class="nc" id="L392">            authorizationService.getCurrentUser().ifPresent(user -&gt; log.info(&quot;[ELIMINAR CUESTIONARIO] Usuario actual: {} (ID: {})&quot;, user.getNombre(), user.getId()));</span>
+<span class="nc" id="L393">            cuestionarioService.eliminar(id);</span>
+<span class="nc" id="L394">            log.info(&quot;[ELIMINAR CUESTIONARIO] Cuestionario {} eliminado correctamente&quot;, id);</span>
+<span class="nc" id="L395">            return ResponseEntity.ok().build();</span>
+<span class="nc" id="L396">        } catch (IllegalArgumentException e) {</span>
+            // Mensajes específicos de validación
+<span class="nc" id="L398">            log.warn(&quot;[ELIMINAR CUESTIONARIO] Validación fallida para cuestionario {}: {}&quot;, id, e.getMessage());</span>
+<span class="nc" id="L399">            return ResponseEntity.badRequest().body(MensajesUsuario.sanitizar(e.getMessage()));</span>
+<span class="nc" id="L400">        } catch (Exception e) {</span>
+<span class="nc" id="L401">            log.error(&quot;[ELIMINAR CUESTIONARIO] Error al eliminar cuestionario {}: {}&quot;, id, e.getMessage(), e);</span>
+<span class="nc bnc" id="L402" title="All 2 branches missed.">            String msg = e.getMessage() != null ? e.getMessage().toLowerCase() : &quot;&quot;;</span>
+<span class="nc bnc" id="L403" title="All 4 branches missed.">            if (msg.contains(&quot;foreign key&quot;) || msg.contains(&quot;constraint fails&quot;)) {</span>
+<span class="nc" id="L404">                return ResponseEntity.badRequest().body(&quot;No se puede eliminar el cuestionario porque está siendo usado por uno o más concursantes.&quot;);</span>
+            }
+<span class="nc bnc" id="L406" title="All 2 branches missed.">            if (msg.contains(&quot;jornada&quot;)) {</span>
+<span class="nc" id="L407">                return ResponseEntity.badRequest().body(&quot;No se puede eliminar el cuestionario porque está asignado a una jornada.&quot;);</span>
+            }
+<span class="nc bnc" id="L409" title="All 2 branches missed.">            if (msg.contains(&quot;concursante&quot;)) {</span>
+<span class="nc" id="L410">                return ResponseEntity.badRequest().body(&quot;No se puede eliminar el cuestionario porque está asignado a concursantes.&quot;);</span>
+            }
+            // Mensaje genérico para errores internos
+<span class="nc" id="L413">            return ResponseEntity.badRequest().body(&quot;No se pudo eliminar el cuestionario. Verifica que no esté siendo usado por otros elementos del sistema.&quot;);</span>
+        }
+    }
+
+    @DeleteMapping(&quot;/{cuestionarioId}/preguntas/{preguntaId}&quot;)
+    @PreAuthorize(&quot;@authorizationService.canCreateCuestionario()&quot;)
+    public ResponseEntity&lt;?&gt; quitarPregunta(
+            @PathVariable Long cuestionarioId,
+            @PathVariable Long preguntaId) {
+        try {
+<span class="nc bnc" id="L423" title="All 2 branches missed.">            if (!authorizationService.canCreateCuestionario()) {</span>
+<span class="nc" id="L424">                return ResponseEntity.status(403).body(&quot;No tienes permisos para quitar preguntas de cuestionarios. Solo usuarios con rol GUION o DIRECCION pueden quitar preguntas de cuestionarios.&quot;);</span>
+            }
+
+            // Bloquear si el cuestionario está asignado a una jornada (Admin puede modificar)
+<span class="nc bnc" id="L428" title="All 4 branches missed.">            if (cuestionarioService.estaAsignadoAJornada(cuestionarioId) &amp;&amp; !authorizationService.isAdmin()) {</span>
+<span class="nc" id="L429">                return ResponseEntity.status(409).body(&quot;Este cuestionario está asignado a una jornada y no se puede modificar.&quot;);</span>
+            }
+            
+<span class="nc" id="L432">            boolean exito = cuestionarioService.quitarPregunta(cuestionarioId, preguntaId);</span>
+            
+<span class="nc bnc" id="L434" title="All 2 branches missed.">            if (exito) {</span>
+<span class="nc" id="L435">                return ResponseEntity.ok(Map.of(&quot;message&quot;, &quot;Pregunta quitada exitosamente&quot;));</span>
+            } else {
+<span class="nc" id="L437">                return ResponseEntity.badRequest().body(&quot;Error al quitar pregunta: No se pudo completar la operación&quot;);</span>
+            }
+<span class="nc" id="L439">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L440">            return ResponseEntity.badRequest().body(&quot;Error al quitar pregunta: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+<span class="nc" id="L441">        } catch (Exception e) {</span>
+<span class="nc" id="L442">            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(&quot;Error interno del servidor: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @DeleteMapping(&quot;/{cuestionarioId}/preguntas/slot/{slot}&quot;)
+    @PreAuthorize(&quot;@authorizationService.canCreateCuestionario()&quot;)
+    public ResponseEntity&lt;?&gt; quitarPreguntaPorSlot(
+            @PathVariable Long cuestionarioId,
+            @PathVariable String slot) {
+        try {
+<span class="nc bnc" id="L452" title="All 2 branches missed.">            if (!authorizationService.canCreateCuestionario()) {</span>
+<span class="nc" id="L453">                return ResponseEntity.status(403).body(&quot;No tienes permisos para quitar preguntas de cuestionarios. Solo usuarios con rol GUION o DIRECCION pueden quitar preguntas de cuestionarios.&quot;);</span>
+            }
+
+            // Bloquear si el cuestionario está asignado a una jornada (Admin puede modificar)
+<span class="nc bnc" id="L457" title="All 4 branches missed.">            if (cuestionarioService.estaAsignadoAJornada(cuestionarioId) &amp;&amp; !authorizationService.isAdmin()) {</span>
+<span class="nc" id="L458">                return ResponseEntity.status(409).body(&quot;Este cuestionario está asignado a una jornada y no se puede modificar.&quot;);</span>
+            }
+            
+<span class="nc" id="L461">            boolean exito = cuestionarioService.quitarPreguntaPorSlot(cuestionarioId, slot);</span>
+            
+<span class="nc bnc" id="L463" title="All 2 branches missed.">            if (exito) {</span>
+<span class="nc" id="L464">                return ResponseEntity.ok(Map.of(&quot;message&quot;, &quot;Pregunta quitada exitosamente del slot &quot; + slot));</span>
+            } else {
+<span class="nc" id="L466">                return ResponseEntity.badRequest().body(&quot;Error al quitar pregunta: No se encontró pregunta en el slot &quot; + slot);</span>
+            }
+<span class="nc" id="L468">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L469">            return ResponseEntity.badRequest().body(&quot;Error al quitar pregunta: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+<span class="nc" id="L470">        } catch (Exception e) {</span>
+<span class="nc" id="L471">            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(&quot;Error interno del servidor: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @PostMapping(&quot;/nuevo&quot;)
+    @PreAuthorize(&quot;@authorizationService.canCreateCuestionario()&quot;)
+    public ResponseEntity&lt;?&gt; crearDesdeDTO(@Valid @RequestBody CrearCuestionarioDTO dto) {
+<span class="nc" id="L478">        log.info(&quot;[CREAR CUESTIONARIO] DTO recibido: {}&quot;, dto);</span>
+        try {
+            // Validaciones específicas de campos
+<span class="nc bnc" id="L481" title="All 4 branches missed.">            if (dto.getPreguntasNormales() == null || dto.getPreguntasNormales().isEmpty()) {</span>
+<span class="nc" id="L482">                return ResponseEntity.badRequest().body(&quot;Debe seleccionar al menos una pregunta para el cuestionario&quot;);</span>
+            }
+            // REMOVIDO: Validación de exactamente 4 preguntas - ahora permite cualquier cantidad &gt;= 1
+
+            // Verificar permisos específicos
+<span class="nc bnc" id="L487" title="All 2 branches missed.">            if (!authorizationService.canCreateCuestionario()) {</span>
+<span class="nc" id="L488">                return ResponseEntity.status(403).body(&quot;Solo usuarios con rol GUION o DIRECCION pueden crear cuestionarios&quot;);</span>
+            }
+
+            // Verificar autenticación
+<span class="nc" id="L492">            Optional&lt;Usuario&gt; currentUserOpt = authorizationService.getCurrentUser();</span>
+<span class="nc bnc" id="L493" title="All 2 branches missed.">            if (currentUserOpt.isEmpty()) {</span>
+<span class="nc" id="L494">                return ResponseEntity.status(401).body(&quot;Usuario no autenticado&quot;);</span>
+            }
+
+<span class="nc" id="L497">            Usuario currentUser = currentUserOpt.get();</span>
+<span class="nc" id="L498">            log.info(&quot;[CREAR CUESTIONARIO] Usuario actual: {} (ID: {})&quot;, currentUser.getNombre(), currentUser.getId());</span>
+
+            try {
+<span class="nc" id="L501">                Cuestionario nuevo = cuestionarioService.crearDesdeDTO(dto, currentUser);</span>
+<span class="nc" id="L502">                log.info(&quot;[CREAR CUESTIONARIO] Cuestionario creado con ID: {}&quot;, nuevo.getId());</span>
+<span class="nc" id="L503">                return ResponseEntity.ok(Map.of(</span>
+<span class="nc" id="L504">                    &quot;id&quot;, nuevo.getId(),</span>
+<span class="nc" id="L505">                    &quot;message&quot;, &quot;Cuestionario creado correctamente con &quot; + dto.getPreguntasNormales().size() + &quot; preguntas&quot;</span>
+                ));
+<span class="nc" id="L507">            } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L508">                log.error(&quot;[CREAR CUESTIONARIO] Error de validación: {}&quot;, e.getMessage());</span>
+<span class="nc" id="L509">                return ResponseEntity.badRequest().body(&quot;Error de validación: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+<span class="nc" id="L510">            } catch (Exception e) {</span>
+<span class="nc" id="L511">                log.error(&quot;[CREAR CUESTIONARIO] Error al crear cuestionario: {}&quot;, e.getMessage(), e);</span>
+<span class="nc" id="L512">                return ResponseEntity.badRequest().body(&quot;Error interno al crear cuestionario: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+            }
+<span class="nc" id="L514">        } catch (Exception e) {</span>
+<span class="nc" id="L515">            log.error(&quot;[CREAR CUESTIONARIO] Error inesperado: {}&quot;, e.getMessage(), e);</span>
+<span class="nc" id="L516">            return ResponseEntity.badRequest().body(&quot;Error interno al crear cuestionario: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    // Endpoints para gestión de temáticas de cuestionarios
+    @GetMapping(&quot;/tematicas&quot;)
+    @PreAuthorize(&quot;@authorizationService.canRead()&quot;)
+    public ResponseEntity&lt;List&lt;String&gt;&gt; obtenerTematicas() {
+        try {
+<span class="nc" id="L525">            List&lt;String&gt; tematicas = tematicaService.obtenerNombresTematicas();</span>
+<span class="nc" id="L526">            return ResponseEntity.ok(tematicas);</span>
+<span class="nc" id="L527">        } catch (Exception e) {</span>
+<span class="nc" id="L528">            return ResponseEntity.internalServerError().build();</span>
+        }
+    }
+
+    @PostMapping(&quot;/tematicas&quot;)
+    @PreAuthorize(&quot;@authorizationService.canCreateCuestionario()&quot;)
+    public ResponseEntity&lt;?&gt; añadirTematica(@RequestBody Map&lt;String, String&gt; datos) {
+        try {
+<span class="nc" id="L536">            String tematica = datos.get(&quot;tematica&quot;);</span>
+<span class="nc bnc" id="L537" title="All 4 branches missed.">            if (tematica == null || tematica.trim().isEmpty()) {</span>
+<span class="nc" id="L538">                return ResponseEntity.badRequest().body(&quot;La temática no puede estar vacía&quot;);</span>
+            }
+            
+            // Obtener el usuario actual
+            // Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+<span class="nc" id="L543">            Optional&lt;Usuario&gt; currentUserOpt = authorizationService.getCurrentUser();</span>
+            
+<span class="nc bnc" id="L545" title="All 2 branches missed.">            if (currentUserOpt.isEmpty()) {</span>
+<span class="nc" id="L546">                return ResponseEntity.status(401).body(&quot;Usuario no autenticado&quot;);</span>
+            }
+            
+<span class="nc" id="L549">            tematicaService.añadirTematica(tematica.trim(), currentUserOpt.get());</span>
+<span class="nc" id="L550">            return ResponseEntity.ok(Map.of(&quot;mensaje&quot;, &quot;Temática añadida correctamente&quot;));</span>
+<span class="nc" id="L551">        } catch (Exception e) {</span>
+<span class="nc" id="L552">            return ResponseEntity.badRequest().body(&quot;Error al añadir temática: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @DeleteMapping(&quot;/tematicas/{tematica}&quot;)
+    @PreAuthorize(&quot;@authorizationService.canCreateCuestionario()&quot;)
+    public ResponseEntity&lt;?&gt; eliminarTematica(@PathVariable String tematica) {
+        try {
+<span class="nc" id="L560">            tematicaService.eliminarTematica(tematica);</span>
+<span class="nc" id="L561">            return ResponseEntity.ok(Map.of(&quot;mensaje&quot;, &quot;Temática eliminada correctamente&quot;));</span>
+<span class="nc" id="L562">        } catch (IllegalStateException e) {</span>
+            // Validación de uso en cuestionarios/combos
+<span class="nc" id="L564">            return ResponseEntity.badRequest().body(MensajesUsuario.sanitizar(e.getMessage()));</span>
+<span class="nc" id="L565">        } catch (Exception e) {</span>
+<span class="nc" id="L566">            return ResponseEntity.badRequest().body(&quot;Error al eliminar temática: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
+        }
+    }
+
+    @GetMapping(&quot;/tematicas/estadisticas&quot;)
+    @PreAuthorize(&quot;@authorizationService.canRead()&quot;)
+    public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; obtenerEstadisticasTematicas() {
+        try {
+<span class="nc" id="L574">            Map&lt;String, Object&gt; stats = tematicaService.obtenerEstadisticas();</span>
+<span class="nc" id="L575">            return ResponseEntity.ok(stats);</span>
+<span class="nc" id="L576">        } catch (Exception e) {</span>
+<span class="nc" id="L577">            return ResponseEntity.internalServerError().build();</span>
+        }
+    }
+} 
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

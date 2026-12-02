@@ -139,6 +139,15 @@ const CombosManager = {
     
     async cargarCombos(resetear = true, mantenerPagina = false) {
         try {
+            // Vista directa (?id=): no sustituir por el listado paginado completo
+            if (this.modoDestacado) {
+                const idDestacado = this.obtenerIdDesdeUrl?.() || (this.combos[0] && this.combos[0].id);
+                if (idDestacado != null) {
+                    await this.cargarDestacado(idDestacado);
+                    return;
+                }
+            }
+
             if (!authManager.isAuthenticated()) {
                 console.error('Usuario no autenticado');
                 return;
@@ -392,6 +401,13 @@ const CombosManager = {
     },
 
     async recargarConFiltros() {
+        if (this.modoDestacado) {
+            const idDestacado = this.obtenerIdDesdeUrl?.() || (this.combos[0] && this.combos[0].id);
+            if (idDestacado != null) {
+                await this.cargarDestacado(idDestacado);
+                return;
+            }
+        }
         const filtros = this.obtenerFiltrosActivos();
         if (filtros.hayFiltros) {
             this.combos = [];
