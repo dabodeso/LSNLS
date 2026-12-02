@@ -681,6 +681,7 @@ public class ConcursanteService {
 
         concursante.setNumeroPrograma(numeroPrograma);
         concursante.setOrdenEscaleta(posicionAsignada);
+        // No cambiar estado al asignar: grabado/editado/emitido se conservan tal cual.
         concursante = concursanteRepository.save(concursante);
         upsertEnlacePrograma(programaId, concursanteId, posicionAsignada);
         return convertToDTO(concursante);
@@ -1063,8 +1064,15 @@ public class ConcursanteService {
         }
     }
 
+    /**
+     * Al quitar del programa solo se degrada programado → editado.
+     * grabado (y el resto) se deja igual: no se promociona a editado.
+     */
     private void aplicarEstadoAlDesasignarDePrograma(Concursante concursante) {
-        concursante.setEstado("editado");
+        String estado = normalizarEstadoConcursante(concursante.getEstado());
+        if ("programado".equals(estado)) {
+            concursante.setEstado("editado");
+        }
     }
 
     private String normalizarEstadoConcursante(String estado) {

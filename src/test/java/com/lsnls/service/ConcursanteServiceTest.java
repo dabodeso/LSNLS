@@ -352,6 +352,7 @@ class ConcursanteServiceTest {
         assertEquals(8, result.getNumeroPrograma());
         assertEquals(7, result.getNumeroConcursante());
         assertEquals(1, result.getOrdenEscaleta());
+        // grabado no se promociona a editado/programado al asignar
         assertEquals("grabado", result.getEstado());
     }
 
@@ -504,7 +505,7 @@ class ConcursanteServiceTest {
 
         assertNull(result.getNumeroPrograma());
         assertNull(result.getOrdenEscaleta());
-        assertEquals("editado", result.getEstado());
+        assertEquals("grabado", result.getEstado());
         verify(programaConcursanteRepository).deleteByProgramaIdAndConcursanteId(8L, 1L);
     }
 
@@ -743,7 +744,7 @@ class ConcursanteServiceTest {
     }
 
     @Test
-    void desasignarDePrograma_sinDuracionPasaAEditado() {
+    void desasignarDePrograma_programadoPasaAEditado() {
         Concursante c = concursanteBase();
         c.setNumeroPrograma(8);
         c.setOrdenEscaleta(2);
@@ -751,6 +752,22 @@ class ConcursanteServiceTest {
         c.setDuracion(null);
         c.setDuracionDireccion(null);
         c.setDuracionFinal(null);
+        when(concursanteRepository.findById(1L)).thenReturn(Optional.of(c));
+
+        ConcursanteDTO result = concursanteService.desasignarDePrograma(1L);
+
+        assertNull(result.getNumeroPrograma());
+        assertNull(result.getOrdenEscaleta());
+        assertEquals("editado", result.getEstado());
+    }
+
+    @Test
+    void desasignarDePrograma_editadoSeMantiene() {
+        Concursante c = concursanteBase();
+        c.setNumeroPrograma(8);
+        c.setOrdenEscaleta(1);
+        c.setEstado("editado");
+        c.setDuracion("10:00");
         when(concursanteRepository.findById(1L)).thenReturn(Optional.of(c));
 
         ConcursanteDTO result = concursanteService.desasignarDePrograma(1L);
