@@ -53,6 +53,9 @@ public class CuestionarioService {
     @Autowired
     private AuthorizationService authorizationService;
 
+    @Autowired
+    private PreguntaService preguntaService;
+
     public boolean estaAsignadoAJornada(Long cuestionarioId) {
         Long count = entityManager.createQuery(
             "SELECT COUNT(a) FROM JornadaCuestionarioAsignacion a WHERE a.cuestionario.id = :id", Long.class)
@@ -279,6 +282,11 @@ public class CuestionarioService {
             pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.liberada) {
             throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
         }
+
+        if (preguntaService.estaAsignadaEnComboOCuestionario(preguntaId)) {
+            throw new RuntimeException(
+                "La pregunta " + preguntaId + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
+        }
         
         // Verificar que la pregunta no esté ya en este cuestionario
         PreguntaCuestionario.PreguntaCuestionarioId checkId = new PreguntaCuestionario.PreguntaCuestionarioId();
@@ -346,13 +354,7 @@ public class CuestionarioService {
                 .setParameter(2, preguntaId)
                 .executeUpdate();
             
-            // Liberar la pregunta usando consulta SQL directa
-            if (pregunta.getEstadoDisponibilidad() == Pregunta.EstadoDisponibilidad.usada) {
-                entityManager.createNativeQuery(
-                    "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?")
-                    .setParameter(1, preguntaId)
-                    .executeUpdate();
-            }
+            preguntaService.liberarSiQuedaSinAsignacion(preguntaId);
             
             return filasEliminadas > 0;
         }
@@ -450,17 +452,18 @@ public class CuestionarioService {
             log.warn("Advertencia: No se pudieron eliminar algunos registros del historial para el cuestionario " + id + ": " + e.getMessage());
         }
 
-        // Si llegamos aquí, es seguro eliminar - liberar las preguntas asociadas
-        Set<PreguntaCuestionario> preguntas = cuestionario.getPreguntas();
-        for (PreguntaCuestionario pc : preguntas) {
-            // Devolver a aprobada y marcar como liberada para poder reutilizar
-            entityManager.createNativeQuery(
-                "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?")
-                .setParameter(1, pc.getPregunta().getId())
-                .executeUpdate();
+        List<Long> preguntaIds = new ArrayList<>();
+        if (cuestionario.getPreguntas() != null) {
+            for (PreguntaCuestionario pc : cuestionario.getPreguntas()) {
+                if (pc.getPregunta() != null && pc.getPregunta().getId() != null) {
+                    preguntaIds.add(pc.getPregunta().getId());
+                }
+            }
         }
-        
+
         cuestionarioRepository.deleteById(id);
+        entityManager.flush();
+        preguntaService.liberarSiQuedanSinAsignacion(preguntaIds);
 
         // UNDO: registrar el borrado como operación deshacible (reinserta con el mismo id)
         undoService.registrar("eliminar_cuestionario", "Eliminar cuestionario " + id, accionesUndo);
@@ -751,6 +754,10 @@ public class CuestionarioService {
                 pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.disponible && 
                 pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.liberada) {
                 throw new IllegalArgumentException(mensajePreguntaNoAsignable(pregunta));
+            }
+            if (preguntaService.estaAsignadaEnComboOCuestionario(pregunta.getId())) {
+                throw new IllegalArgumentException(
+                    "La pregunta " + pregunta.getId() + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
             }
             
             // Verificar que sea pregunta de nivel 1-4 para cuestionarios

@@ -76,6 +76,7 @@ class JornadaServiceTest {
     @Mock private UndoService undoService;
     @Mock private ConcursanteRepository concursanteRepository;
     @Mock private AuthorizationService authorizationService;
+    @Mock private PreguntaService preguntaService;
     @Mock private TypedQuery<Object> typedQuery;
     @Mock private Query nativeQuery;
 
@@ -1047,6 +1048,17 @@ class JornadaServiceTest {
         histPadre.put("notas", "RECICLAJE_PARCIAL_COMBO_PADRE:3");
         Map<String, Object> filaCombo = new HashMap<>();
         filaCombo.put("id", 9L);
+        Combo hijo = new Combo();
+        hijo.setId(9L);
+        Pregunta exclusiva = new Pregunta();
+        exclusiva.setId(77L);
+        exclusiva.setEstado(Pregunta.EstadoPregunta.usada);
+        exclusiva.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
+        hijo.setPreguntas(new HashSet<>(Collections.singletonList(
+            preguntaCombo(hijo, exclusiva, 3, "1"))));
+        Combo padre = new Combo();
+        padre.setId(3L);
+        padre.setPreguntaUsadaId(10L);
         when(undoService.snapshotFilas(eq("historial_jornadas"), eq("combo_id"), eq(9L)))
                 .thenReturn(Collections.singletonList(histHijo));
         when(undoService.snapshotFilas(eq("historial_jornadas"), eq("combo_id"), eq(3L)))
@@ -1054,11 +1066,15 @@ class JornadaServiceTest {
         when(undoService.snapshotFila(eq("combos"), eq(9L))).thenReturn(filaCombo);
         when(undoService.snapshotFilas(eq("combos_preguntas"), eq("combo_id"), eq(9L)))
                 .thenReturn(Collections.emptyList());
+        when(comboRepository.findById(9L)).thenReturn(Optional.of(hijo));
+        when(comboRepository.findById(3L)).thenReturn(Optional.of(padre));
         when(nativeQuery.executeUpdate()).thenReturn(1);
 
         jornadaService.cancelarReciclajeCombo(1L, 9L);
 
         verify(comboRepository).deleteById(9L);
+        verify(preguntaService).liberarSiQuedanSinAsignacion(Collections.singletonList(77L));
+        assertNull(padre.getPreguntaUsadaId());
         verify(undoService).registrar(eq("cancelar_reciclaje_combo"), anyString(), any());
     }
 

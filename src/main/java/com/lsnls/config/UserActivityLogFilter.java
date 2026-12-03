@@ -2,6 +2,7 @@ package com.lsnls.config;
 
 import com.lsnls.service.UserActivityLogService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -15,11 +16,16 @@ import javax.servlet.ServletException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.Set;
 
 /**
  * Registra llamadas API autenticadas en un fichero por usuario.
  * Debe ejecutarse después del JwtAuthenticationFilter para conocer el username.
+ *
+ * Importante: no envuelve el body de peticiones multipart. ContentCachingRequestWrapper
+ * mantiene abierto el stream y en Windows bloquea los temporales DiskFileItem de Tomcat
+ * ("Cannot delete ... upload_....tmp" / "Failed to deleted temporary file used for part").
  */
 @Component
 @RequiredArgsConstructor
@@ -31,14 +37,18 @@ public class UserActivityLogFilter extends OncePerRequestFilter {
             "/images/",
             "/uploads/",
             "/.well-known/",
-            "/actuator/"
+            "/actuator/",
+            // Polling de sincronización: muy frecuente y poco útil en el log por usuario
+            "/api/sync/"
     );
 
     private static final Set<String> SKIP_EXACT = Set.of(
             "/",
             "/favicon.ico",
             "/error",
-            "/api/auth/login"
+            "/api/auth/login",
+            // Renovación periódica del candado de edición (heartbeat)
+            "/api/edit-locks/renew"
     );
 
     private final UserActivityLogService userActivityLogService;
@@ -72,13 +82,16 @@ public class UserActivityLogFilter extends OncePerRequestFilter {
             @NonNull HttpServletResponse response,
             @NonNull FilterChain filterChain
     ) throws ServletException, IOException {
-        ContentCachingRequestWrapper requestWrapper = new ContentCachingRequestWrapper(request, 4096);
+        boolean skipRequestBody = isMultipartOrFileUpload(request);
+        HttpServletRequest requestToUse = skipRequestBody
+                ? request
+                : new ContentCachingRequestWrapper(request, 4096);
         ContentCachingResponseWrapper responseWrapper = new ContentCachingResponseWrapper(response);
 
         long start = System.currentTimeMillis();
         Exception error = null;
         try {
-            filterChain.doFilter(requestWrapper, responseWrapper);
+            filterChain.doFilter(requestToUse, responseWrapper);
         } catch (IOException | ServletException e) {
             error = e;
             throw e;
@@ -87,17 +100,34 @@ public class UserActivityLogFilter extends OncePerRequestFilter {
             throw e;
         } finally {
             try {
-                writeLog(requestWrapper, responseWrapper, start, error);
+                writeLog(requestToUse, responseWrapper, start, error, skipRequestBody);
             } finally {
                 responseWrapper.copyBodyToResponse();
             }
         }
     }
 
-    private void writeLog(ContentCachingRequestWrapper request,
+    /**
+     * Multipart o rutas de subida de fichero: no cachear el body de la request.
+     */
+    static boolean isMultipartOrFileUpload(HttpServletRequest request) {
+        String contentType = request.getContentType();
+        if (contentType != null) {
+            String normalized = contentType.toLowerCase(Locale.ROOT).trim();
+            if (normalized.startsWith(MediaType.MULTIPART_FORM_DATA_VALUE)
+                    || normalized.startsWith("multipart/")) {
+                return true;
+            }
+        }
+        String path = pathOf(request);
+        return path.endsWith("/foto");
+    }
+
+    private void writeLog(HttpServletRequest request,
                           ContentCachingResponseWrapper response,
                           long startMs,
-                          Exception error) {
+                          Exception error,
+                          boolean skipRequestBody) {
         String username = currentUsername();
         if (username == null) {
             return;
@@ -123,14 +153,20 @@ public class UserActivityLogFilter extends OncePerRequestFilter {
             errorMessage = "HTTP " + status;
         }
 
-        // Params clave del body solo en métodos de escritura y de forma resumida/redactada
+        // Params clave del body solo en métodos de escritura y de forma resumida/redactada.
+        // Nunca leer el body multipart: bloquea temporales en Windows.
         if (isWriteMethod(method)) {
-            String reqBody = userActivityLogService.summarizeBody(
-                    request.getContentAsByteArray(),
-                    request.getContentType()
-            );
-            if (reqBody != null && !reqBody.isBlank()) {
-                pathWithQuery = pathWithQuery + " | body=" + reqBody;
+            if (skipRequestBody) {
+                pathWithQuery = pathWithQuery + " | body=[multipart]";
+            } else if (request instanceof ContentCachingRequestWrapper) {
+                ContentCachingRequestWrapper cachingRequest = (ContentCachingRequestWrapper) request;
+                String reqBody = userActivityLogService.summarizeBody(
+                        cachingRequest.getContentAsByteArray(),
+                        cachingRequest.getContentType()
+                );
+                if (reqBody != null && !reqBody.isBlank()) {
+                    pathWithQuery = pathWithQuery + " | body=" + reqBody;
+                }
             }
         }
 

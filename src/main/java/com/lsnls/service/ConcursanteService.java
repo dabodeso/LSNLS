@@ -488,21 +488,9 @@ public class ConcursanteService {
         if (jornada == null || !jornadaService.esComboDerivadoDeJornada(jornada.getId(), comboAnterior.getId())) {
             return;
         }
-        entityManager.flush();
-        Long asignaciones = ((Number) entityManager.createQuery(
-                "SELECT COUNT(c) FROM Concursante c WHERE c.combo.id = :comboId")
-            .setParameter("comboId", comboAnterior.getId())
-            .getSingleResult()).longValue();
-        if (asignaciones > 0) {
-            throw new IllegalStateException("No se puede eliminar el combo reciclado porque sigue asignado.");
-        }
-        entityManager.createNativeQuery(
-                "DELETE FROM historial_jornadas WHERE jornada_id = ? AND combo_id = ? "
-                    + "AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_HIJO;%'")
-            .setParameter(1, jornada.getId())
-            .setParameter(2, comboAnterior.getId())
-            .executeUpdate();
-        comboRepository.delete(comboAnterior);
+        // Reutiliza cancelarReciclaje: limpia historial HIJO/PADRE, pregunta_usada_id del padre
+        // y libera preguntas que solo estaban en el hijo.
+        jornadaService.cancelarReciclajeCombo(jornada.getId(), comboAnterior.getId());
     }
 
     @Transactional
@@ -1199,15 +1187,29 @@ public class ConcursanteService {
                 .orElseThrow(() -> new RuntimeException("Concursante no encontrado"));
         exigirPuedeEditarConcursante(concursante);
         
-        // Crear directorio si no existe
-        Path uploadPath = Paths.get(uploadDirectory);
+        // Crear directorio si no existe (ruta absoluta/normalizada para evitar cwd ambiguo)
+        Path uploadPath = Paths.get(uploadDirectory).toAbsolutePath().normalize();
         if (!Files.exists(uploadPath)) {
             Files.createDirectories(uploadPath);
         }
+        if (!Files.isDirectory(uploadPath) || !Files.isWritable(uploadPath)) {
+            throw new IOException("Directorio de uploads no escribible: " + uploadPath);
+        }
         
-        // Generar nombre único para el archivo
-        String fileName = UUID.randomUUID().toString() + "_" + file.getOriginalFilename();
-        Path filePath = uploadPath.resolve(fileName);
+        // Nombre único sin path traversal (solo el basename del original)
+        String original = file.getOriginalFilename();
+        String safeOriginal = "foto";
+        if (original != null && !original.isBlank()) {
+            String base = Paths.get(original).getFileName().toString().replaceAll("[\\\\/]+", "_");
+            if (!base.isBlank()) {
+                safeOriginal = base;
+            }
+        }
+        String fileName = UUID.randomUUID() + "_" + safeOriginal;
+        Path filePath = uploadPath.resolve(fileName).normalize();
+        if (!filePath.startsWith(uploadPath)) {
+            throw new IOException("Nombre de archivo no válido");
+        }
         
         String fotoAnterior = concursante.getFoto();
 

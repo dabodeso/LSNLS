@@ -28,6 +28,8 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import javax.persistence.EntityManager;
 import javax.persistence.Query;
@@ -38,6 +40,7 @@ import javax.persistence.criteria.Path;
 import javax.persistence.criteria.Predicate;
 import javax.persistence.criteria.Root;
 import java.math.BigDecimal;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -46,6 +49,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1099,5 +1103,80 @@ class ConcursanteServiceTest {
 
         IllegalStateException ex = assertThrows(IllegalStateException.class, () -> concursanteService.create(dto));
         assertTrue(ex.getMessage().contains("no pertenece a la jornada"));
+    }
+
+    @Test
+    void update_desasignaComboDerivadoCancelaReciclaje() {
+        Concursante existente = concursanteBase();
+        Jornada jornada = new Jornada();
+        jornada.setId(7L);
+        existente.setJornada(jornada);
+        Combo hijo = new Combo();
+        hijo.setId(28L);
+        hijo.setEstado(Combo.EstadoCombo.grabado);
+        existente.setCombo(hijo);
+        when(concursanteRepository.findById(1L)).thenReturn(Optional.of(existente));
+        when(jornadaService.esComboDerivadoDeJornada(7L, 28L)).thenReturn(true);
+        when(typedQuery.getResultList()).thenReturn(Collections.emptyList());
+
+        ConcursanteDTO dto = dtoMinimo();
+        dto.setVersion(2L);
+        dto.setComboId(null);
+
+        concursanteService.update(1L, dto);
+
+        verify(jornadaService).cancelarReciclajeCombo(7L, 28L);
+    }
+
+    @Test
+    void subirFoto_guardaEnUploadsYActualizaConcursante() throws Exception {
+        java.nio.file.Path uploadDir = Files.createTempDirectory("lsnls-uploads-test");
+        ReflectionTestUtils.setField(concursanteService, "uploadDirectory", uploadDir.toString());
+
+        Concursante c = concursanteBase();
+        c.setFoto("antigua.jpg");
+        when(concursanteRepository.findById(1L)).thenReturn(Optional.of(c));
+
+        MockMultipartFile file = new MockMultipartFile(
+                "foto",
+                "cara.jpg",
+                "image/jpeg",
+                new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF});
+
+        String saved = concursanteService.subirFoto(1L, file);
+
+        assertTrue(saved.endsWith("_cara.jpg"));
+        assertTrue(Files.exists(uploadDir.resolve(saved)));
+        assertEquals(saved, c.getFoto());
+        verify(undoService).registrar(eq("cambiar_foto_concursante"), anyString(), any());
+    }
+
+    @Test
+    void subirFoto_sanitizaNombreConPathTraversal() throws Exception {
+        java.nio.file.Path uploadDir = Files.createTempDirectory("lsnls-uploads-test");
+        ReflectionTestUtils.setField(concursanteService, "uploadDirectory", uploadDir.toString());
+
+        Concursante c = concursanteBase();
+        when(concursanteRepository.findById(1L)).thenReturn(Optional.of(c));
+
+        MockMultipartFile file = new MockMultipartFile(
+                "foto",
+                "../evil.jpg",
+                "image/jpeg",
+                new byte[]{1, 2, 3});
+
+        String saved = concursanteService.subirFoto(1L, file);
+
+        assertFalse(saved.contains(".."));
+        assertTrue(Files.exists(uploadDir.resolve(saved)));
+        assertTrue(saved.endsWith("_evil.jpg"));
+    }
+
+    @Test
+    void subirFoto_archivoVacioLanzaError() {
+        MockMultipartFile file = new MockMultipartFile("foto", "x.jpg", "image/jpeg", new byte[0]);
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> concursanteService.subirFoto(1L, file));
+        assertTrue(ex.getMessage().contains("vacío"));
     }
 }

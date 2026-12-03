@@ -98,6 +98,74 @@ class UserActivityLogFilterTest {
     }
 
     @Test
+    void syncPolling_noRegistra() throws Exception {
+        when(userActivityLogService.isEnabled()).thenReturn(true);
+        authenticateAs("maria");
+
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/sync/visible-changes");
+        req.setServletPath("/api/sync/visible-changes");
+        MockHttpServletResponse res = new MockHttpServletResponse();
+
+        filter.doFilter(req, res, new MockFilterChain());
+
+        verifyNeverAppend();
+    }
+
+    @Test
+    void editLockRenew_noRegistra() throws Exception {
+        when(userActivityLogService.isEnabled()).thenReturn(true);
+        authenticateAs("maria");
+
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/edit-locks/renew");
+        req.setServletPath("/api/edit-locks/renew");
+        MockHttpServletResponse res = new MockHttpServletResponse();
+
+        filter.doFilter(req, res, new MockFilterChain());
+
+        verifyNeverAppend();
+    }
+
+    @Test
+    void editLockAcquire_siRegistra() throws Exception {
+        when(userActivityLogService.isEnabled()).thenReturn(true);
+        when(userActivityLogService.summarizeBody(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn("{\"ok\":true}");
+        authenticateAs("maria");
+
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/edit-locks/acquire");
+        req.setServletPath("/api/edit-locks/acquire");
+        req.setContentType("application/json");
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        res.setStatus(200);
+        res.setContentType("application/json");
+
+        filter.doFilter(req, res, new MockFilterChain());
+
+        verify(userActivityLogService).append(
+                eq("maria"),
+                eq("POST"),
+                org.mockito.ArgumentMatchers.contains("/api/edit-locks/acquire"),
+                eq(200),
+                anyLong(),
+                eq("{\"ok\":true}"),
+                isNull()
+        );
+    }
+
+    @Test
+    void options_noRegistra() throws Exception {
+        when(userActivityLogService.isEnabled()).thenReturn(true);
+
+        MockHttpServletRequest req = new MockHttpServletRequest("OPTIONS", "/api/preguntas");
+        req.setServletPath("/api/preguntas");
+        MockHttpServletResponse res = new MockHttpServletResponse();
+
+        filter.doFilter(req, res, new MockFilterChain());
+
+        verifyNeverAppend();
+    }
+
+    @Test
     void sinAutenticacion_noRegistra() throws Exception {
         when(userActivityLogService.isEnabled()).thenReturn(true);
 
@@ -116,5 +184,71 @@ class UserActivityLogFilterTest {
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any());
         assertEquals(200, res.getStatus());
+    }
+
+    @Test
+    void multipartFoto_registraSinLeerBody() throws Exception {
+        when(userActivityLogService.isEnabled()).thenReturn(true);
+        when(userActivityLogService.summarizeBody(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn("{\"url\":\"x.jpg\"}");
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("maria", null, Collections.emptyList()));
+
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/concursantes/1243/foto");
+        req.setServletPath("/api/concursantes/1243/foto");
+        req.setContentType("multipart/form-data; boundary=----WebKitFormBoundary");
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        res.setStatus(200);
+        res.setContentType("application/json");
+
+        filter.doFilter(req, res, new MockFilterChain());
+
+        ArgumentCaptor<String> pathCaptor = ArgumentCaptor.forClass(String.class);
+        verify(userActivityLogService).append(
+                eq("maria"),
+                eq("POST"),
+                pathCaptor.capture(),
+                eq(200),
+                anyLong(),
+                eq("{\"url\":\"x.jpg\"}"),
+                isNull()
+        );
+        assertTrue(pathCaptor.getValue().contains("/api/concursantes/1243/foto"));
+        assertTrue(pathCaptor.getValue().contains("body=[multipart]"));
+        // No debe intentar resumir el body de la request multipart
+        verify(userActivityLogService, org.mockito.Mockito.atMostOnce())
+                .summarizeBody(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void rutaFotoSinContentType_seTrataComoUpload() {
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/concursantes/1/foto");
+        req.setServletPath("/api/concursantes/1/foto");
+        assertTrue(UserActivityLogFilter.isMultipartOrFileUpload(req));
+    }
+
+    @Test
+    void jsonApi_noEsMultipart() {
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/concursantes");
+        req.setServletPath("/api/concursantes");
+        req.setContentType("application/json");
+        assertTrue(!UserActivityLogFilter.isMultipartOrFileUpload(req));
+    }
+
+    private void authenticateAs(String username) {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(username, null, Collections.emptyList()));
+    }
+
+    private void verifyNeverAppend() {
+        verify(userActivityLogService, never()).append(
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                anyInt(),
+                anyLong(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
     }
 }

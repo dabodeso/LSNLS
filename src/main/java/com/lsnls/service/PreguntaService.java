@@ -260,8 +260,9 @@ public class PreguntaService {
     }
 
     public List<Pregunta> obtenerDisponibles() {
-        return preguntaRepository.findByEstadoAndEstadoDisponibilidad(
-            EstadoPregunta.aprobada, EstadoDisponibilidad.disponible);
+        return preguntaRepository.findByEstadoAndEstadoDisponibilidadIn(
+            EstadoPregunta.aprobada,
+            Arrays.asList(EstadoDisponibilidad.disponible, EstadoDisponibilidad.liberada));
     }
 
     public List<Pregunta> buscarPorTematica(String tematica) {
@@ -649,6 +650,58 @@ public class PreguntaService {
             }
             preguntaRepository.save(pregunta);
         });
+    }
+
+    /**
+     * Libera preguntas que ya no están en ningún combo ni cuestionario.
+     * Usa {@code liberada} (equivalente a disponible para reasignar).
+     */
+    public void liberarSiQuedanSinAsignacion(Iterable<Long> preguntaIds) {
+        if (preguntaIds == null) {
+            return;
+        }
+        for (Long preguntaId : preguntaIds) {
+            liberarSiQuedaSinAsignacion(preguntaId);
+        }
+    }
+
+    public void liberarSiQuedaSinAsignacion(Long preguntaId) {
+        if (preguntaId == null) {
+            return;
+        }
+        Long enCombos = entityManager.createQuery(
+                "SELECT COUNT(pc) FROM PreguntaCombo pc WHERE pc.pregunta.id = :preguntaId", Long.class)
+            .setParameter("preguntaId", preguntaId)
+            .getSingleResult();
+        Long enCuestionarios = entityManager.createQuery(
+                "SELECT COUNT(pc) FROM PreguntaCuestionario pc WHERE pc.pregunta.id = :preguntaId", Long.class)
+            .setParameter("preguntaId", preguntaId)
+            .getSingleResult();
+        if ((enCombos == null || enCombos == 0L) && (enCuestionarios == null || enCuestionarios == 0L)) {
+            entityManager.createNativeQuery(
+                    "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' "
+                        + "WHERE id = ? AND (estado_disponibilidad = 'usada' OR estado = 'usada')")
+                .setParameter(1, preguntaId)
+                .executeUpdate();
+        }
+    }
+
+    public boolean estaAsignadaEnComboOCuestionario(Long preguntaId) {
+        if (preguntaId == null) {
+            return false;
+        }
+        Long enCombos = entityManager.createQuery(
+                "SELECT COUNT(pc) FROM PreguntaCombo pc WHERE pc.pregunta.id = :preguntaId", Long.class)
+            .setParameter("preguntaId", preguntaId)
+            .getSingleResult();
+        if (enCombos != null && enCombos > 0L) {
+            return true;
+        }
+        Long enCuestionarios = entityManager.createQuery(
+                "SELECT COUNT(pc) FROM PreguntaCuestionario pc WHERE pc.pregunta.id = :preguntaId", Long.class)
+            .setParameter("preguntaId", preguntaId)
+            .getSingleResult();
+        return enCuestionarios != null && enCuestionarios > 0L;
     }
 
     public void eliminar(Long id) {

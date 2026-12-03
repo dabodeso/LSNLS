@@ -54,6 +54,7 @@ class CuestionarioServiceTest {
     @Mock private UndoService undoService;
     @Mock private AuthorizationService authorizationService;
     @Mock private TematicaService tematicaService;
+    @Mock private PreguntaService preguntaService;
     @Mock private TypedQuery<Object> typedQuery;
     @Mock private Query nativeQuery;
 
@@ -78,6 +79,7 @@ class CuestionarioServiceTest {
         when(nativeQuery.getResultList()).thenReturn(Collections.emptyList());
         when(nativeQuery.executeUpdate()).thenReturn(1);
 
+        when(preguntaService.estaAsignadaEnComboOCuestionario(nullable(Long.class))).thenReturn(false);
         when(undoService.snapshotFila(anyString(), any())).thenReturn(Collections.singletonMap("id", 1L));
         when(undoService.snapshotFilas(anyString(), anyString(), any())).thenReturn(Collections.emptyList());
         when(cuestionarioRepository.save(any(Cuestionario.class))).thenAnswer(inv -> {
@@ -249,11 +251,15 @@ class CuestionarioServiceTest {
     }
 
     @Test
-    void quitarPregunta_sinRelacion() {
+    void agregarPregunta_aceptaLiberada() {
+        Pregunta p = preguntaAprobada(5L, Pregunta.NivelPregunta._1LS);
+        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
         when(cuestionarioRepository.findById(1L)).thenReturn(Optional.of(cuestionarioBase()));
-        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(preguntaAprobada(5L, Pregunta.NivelPregunta._1LS)));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
         when(preguntaCuestionarioRepository.existsById(any())).thenReturn(false);
-        assertFalse(cuestionarioService.quitarPregunta(1L, 5L));
+
+        assertTrue(cuestionarioService.agregarPregunta(1L, 5L, 1));
+        verify(preguntaCuestionarioRepository).save(any(PreguntaCuestionario.class));
     }
 
     @Test
@@ -266,6 +272,15 @@ class CuestionarioServiceTest {
         when(nativeQuery.executeUpdate()).thenReturn(1);
 
         assertTrue(cuestionarioService.quitarPregunta(1L, 5L));
+        verify(preguntaService).liberarSiQuedaSinAsignacion(5L);
+    }
+
+    @Test
+    void quitarPregunta_sinRelacion() {
+        when(cuestionarioRepository.findById(1L)).thenReturn(Optional.of(cuestionarioBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(preguntaAprobada(5L, Pregunta.NivelPregunta._1LS)));
+        when(preguntaCuestionarioRepository.existsById(any())).thenReturn(false);
+        assertFalse(cuestionarioService.quitarPregunta(1L, 5L));
     }
 
     @Test

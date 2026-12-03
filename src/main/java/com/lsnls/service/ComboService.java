@@ -55,6 +55,9 @@ public class ComboService {
     @Autowired
     private AuthorizationService authorizationService;
 
+    @Autowired
+    private PreguntaService preguntaService;
+
     public Combo crear(Combo combo) {
         combo.setFechaCreacion(LocalDateTime.now());
         combo.setEstado(EstadoCombo.borrador);
@@ -451,6 +454,12 @@ public class ComboService {
                 pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.liberada) {
                 throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
             }
+
+            // Aunque esté liberada/disponible, no reutilizar si sigue en un junction
+            if (preguntaService.estaAsignadaEnComboOCuestionario(preguntaId)) {
+                throw new RuntimeException(
+                    "La pregunta " + preguntaId + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
+            }
             
             // Verificar que la pregunta no est? ya en este combo
             PreguntaCombo.PreguntaComboId checkId = new PreguntaCombo.PreguntaComboId();
@@ -511,18 +520,8 @@ public class ComboService {
                 .setParameter(2, preguntaId)
                 .executeUpdate();
             
-            // Liberar la pregunta solo si no est? en otros combos
-            long otrosCombos = entityManager.createQuery(
-                "SELECT COUNT(pc) FROM PreguntaCombo pc WHERE pc.pregunta.id = :preguntaId", Long.class)
-                .setParameter("preguntaId", preguntaId)
-                .getSingleResult();
-                
-            if (otrosCombos == 0 && pregunta.getEstadoDisponibilidad() == Pregunta.EstadoDisponibilidad.usada) {
-                entityManager.createNativeQuery(
-                    "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?")
-                    .setParameter(1, preguntaId)
-                    .executeUpdate();
-            }
+            // Liberar solo si ya no queda en ningún combo/cuestionario
+            preguntaService.liberarSiQuedaSinAsignacion(preguntaId);
             
             return relacionesEliminadas > 0;
         }
@@ -730,17 +729,19 @@ public class ComboService {
             log.warn("Advertencia: No se pudieron eliminar algunos registros del historial para el combo " + id + ": " + e.getMessage());
         }
 
-        // Si llegamos aqu?, es seguro eliminar - liberar las preguntas asociadas
-        Set<PreguntaCombo> preguntas = combo.getPreguntas();
-        for (PreguntaCombo pc : preguntas) {
-            // Devolver a aprobada y marcar como liberada para poder reutilizar
-            entityManager.createNativeQuery(
-                "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?")
-                .setParameter(1, pc.getPregunta().getId())
-                .executeUpdate();
+        // Recoger IDs antes de borrar; liberar solo las que queden huérfanas
+        List<Long> preguntaIds = new ArrayList<>();
+        if (combo.getPreguntas() != null) {
+            for (PreguntaCombo pc : combo.getPreguntas()) {
+                if (pc.getPregunta() != null && pc.getPregunta().getId() != null) {
+                    preguntaIds.add(pc.getPregunta().getId());
+                }
+            }
         }
-        
+
         comboRepository.deleteById(id);
+        entityManager.flush();
+        preguntaService.liberarSiQuedanSinAsignacion(preguntaIds);
 
         // UNDO: registrar el borrado como operación deshacible (reinserta con el mismo id)
         undoService.registrar("eliminar_combo", "Eliminar combo " + id, accionesUndo);
@@ -1143,9 +1144,14 @@ public class ComboService {
                 }
             }
             
-            if (pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.disponible && 
+            if (pregunta.getEstadoDisponibilidad() != null &&
+                pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.disponible && 
                 pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.liberada) {
                 throw new IllegalArgumentException(mensajePreguntaNoAsignable(pregunta));
+            }
+            if (preguntaService.estaAsignadaEnComboOCuestionario(pregunta.getId())) {
+                throw new IllegalArgumentException(
+                    "La pregunta " + pregunta.getId() + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
             }
             
         }
@@ -1159,7 +1165,7 @@ public class ComboService {
         int preguntasReservadas = entityManager.createNativeQuery(
             "UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' " +
             "WHERE id IN (" + preguntaIdsStr + ") " +
-            "AND estado_disponibilidad IN ('disponible', 'liberada') " +
+            "AND (estado_disponibilidad IN ('disponible', 'liberada') OR estado_disponibilidad IS NULL) " +
             "AND estado = 'aprobada'"
         ).executeUpdate();
         

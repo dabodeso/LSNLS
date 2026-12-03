@@ -54,6 +54,7 @@ class CuestionarioServiceCoverageTest {
     @Mock private EntityManager entityManager;
     @Mock private UndoService undoService;
     @Mock private TematicaService tematicaService;
+    @Mock private PreguntaService preguntaService;
     @Mock private TypedQuery<Object> typedQuery;
     @Mock private Query nativeQuery;
 
@@ -78,6 +79,7 @@ class CuestionarioServiceCoverageTest {
         when(nativeQuery.getSingleResult()).thenReturn(0L);
         when(nativeQuery.getResultList()).thenReturn(Collections.emptyList());
         when(nativeQuery.executeUpdate()).thenReturn(1);
+        when(preguntaService.estaAsignadaEnComboOCuestionario(nullable(Long.class))).thenReturn(false);
         when(cuestionarioRepository.save(any(Cuestionario.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 

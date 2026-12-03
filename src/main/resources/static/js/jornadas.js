@@ -3205,8 +3205,15 @@ const JornadasManager = {
     // Cargar preguntas disponibles para el nuevo combo
     async cargarPreguntasDisponibles() {
         try {
-            const response = await apiManager.get('/api/preguntas?estado=aprobada&estadoDisponibilidad=disponible&nivel=_5LS,_5NLS');
-            const preguntas = response.datos?.content || [];
+            // /disponibles incluye disponible + liberada (reasignables)
+            const response = await apiManager.get('/api/preguntas/disponibles');
+            const raw = Array.isArray(response)
+                ? response
+                : (response?.datos || response?.content || []);
+            const preguntas = (raw || []).filter(p => {
+                const nivel = typeof p.nivel === 'string' ? p.nivel : (p.nivel?.name || '');
+                return nivel.includes('_5') || nivel.includes('5');
+            });
             
             const select = document.getElementById('selectNuevaPregunta');
             select.innerHTML = '<option value="">Selecciona una nueva pregunta...</option>';
@@ -3214,7 +3221,8 @@ const JornadasManager = {
             preguntas.forEach(pregunta => {
                 const option = document.createElement('option');
                 option.value = pregunta.id;
-                option.textContent = `#${pregunta.id}: ${pregunta.pregunta.substring(0, 60)}...`;
+                const texto = pregunta.pregunta || '';
+                option.textContent = `#${pregunta.id}: ${texto.substring(0, 60)}${texto.length > 60 ? '...' : ''}`;
                 select.appendChild(option);
             });
             

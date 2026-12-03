@@ -63,6 +63,9 @@ public class JornadaService {
     @Autowired
     private AuthorizationService authorizationService;
 
+    @Autowired
+    private PreguntaService preguntaService;
+
     public List<JornadaDTO> obtenerTodas() {
         return mapearListado(jornadaRepository.findAllOrderByFechaCreacionDesc());
     }
@@ -1604,6 +1607,27 @@ public class JornadaService {
             accionesUndo.add(UndoService.accionInsertarFila("historial_jornadas", fila));
         }
 
+        List<Long> preguntaIds = new ArrayList<>();
+        comboRepository.findById(comboHijoId).ifPresent(hijo -> {
+            if (hijo.getPreguntas() == null) {
+                return;
+            }
+            for (PreguntaCombo pc : hijo.getPreguntas()) {
+                if (pc.getPregunta() == null || pc.getPregunta().getId() == null) {
+                    continue;
+                }
+                Long preguntaId = pc.getPregunta().getId();
+                preguntaIds.add(preguntaId);
+                Map<String, Object> camposPrevios = new LinkedHashMap<>();
+                camposPrevios.put("estado",
+                    pc.getPregunta().getEstado() != null ? pc.getPregunta().getEstado().name() : null);
+                camposPrevios.put("estado_disponibilidad",
+                    pc.getPregunta().getEstadoDisponibilidad() != null
+                        ? pc.getPregunta().getEstadoDisponibilidad().name() : null);
+                accionesUndo.add(UndoService.accionActualizarCampos("preguntas", preguntaId, camposPrevios));
+            }
+        });
+
         entityManager.createNativeQuery(
                 "DELETE FROM historial_jornadas WHERE jornada_id = ? AND combo_id = ? "
                     + "AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_HIJO;%'")
@@ -1619,6 +1643,9 @@ public class JornadaService {
                 .executeUpdate();
         }
         comboRepository.deleteById(comboHijoId);
+        entityManager.flush();
+        // Solo las preguntas exclusivas del hijo quedan liberadas; las compartidas con el padre siguen usadas
+        preguntaService.liberarSiQuedanSinAsignacion(preguntaIds);
         if (comboPadreId != null) {
             final Long padreId = comboPadreId;
             comboRepository.findById(padreId).ifPresent(padre -> {

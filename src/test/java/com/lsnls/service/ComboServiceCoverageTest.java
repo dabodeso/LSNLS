@@ -58,6 +58,7 @@ class ComboServiceCoverageTest {
     @Mock private EntityManager entityManager;
     @Mock private UndoService undoService;
     @Mock private AuthorizationService authorizationService;
+    @Mock private PreguntaService preguntaService;
     @Mock private TypedQuery<Object> typedQuery;
     @Mock private Query nativeQuery;
 
@@ -83,6 +84,7 @@ class ComboServiceCoverageTest {
         when(nativeQuery.getSingleResult()).thenReturn(0L);
         when(nativeQuery.getResultList()).thenReturn(Collections.emptyList());
         when(nativeQuery.executeUpdate()).thenReturn(1);
+        when(preguntaService.estaAsignadaEnComboOCuestionario(nullable(Long.class))).thenReturn(false);
     }
 
     private Combo comboConSlots() {

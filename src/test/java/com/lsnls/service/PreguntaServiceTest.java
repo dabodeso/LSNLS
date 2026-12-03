@@ -176,8 +176,8 @@ class PreguntaServiceTest {
         Pregunta p = preguntaBase();
         when(preguntaRepository.findByEstado(EstadoPregunta.aprobada)).thenReturn(Collections.singletonList(p));
         when(preguntaRepository.findByNivel(NivelPregunta._1LS)).thenReturn(Collections.singletonList(p));
-        when(preguntaRepository.findByEstadoAndEstadoDisponibilidad(
-            EstadoPregunta.aprobada, EstadoDisponibilidad.disponible)).thenReturn(Collections.singletonList(p));
+        when(preguntaRepository.findByEstadoAndEstadoDisponibilidadIn(
+            eq(EstadoPregunta.aprobada), any())).thenReturn(Collections.singletonList(p));
 
         assertEquals(1, preguntaService.obtenerPorEstado(EstadoPregunta.aprobada).size());
         assertEquals(1, preguntaService.obtenerPorNivel(NivelPregunta._1LS).size());
@@ -265,6 +265,29 @@ class PreguntaServiceTest {
 
         assertEquals(EstadoDisponibilidad.liberada, p.getEstadoDisponibilidad());
         assertEquals(EstadoPregunta.aprobada, p.getEstado());
+    }
+
+    @Test
+    void liberarSiQuedaSinAsignacion_liberaCuandoNoHayJunctions() {
+        when(typedQuery.getSingleResult()).thenReturn(0L, 0L);
+        preguntaService.liberarSiQuedaSinAsignacion(42L);
+        verify(nativeQuery).executeUpdate();
+    }
+
+    @Test
+    void liberarSiQuedaSinAsignacion_noLiberaSiSigueEnCombo() {
+        when(typedQuery.getSingleResult()).thenReturn(1L);
+        preguntaService.liberarSiQuedaSinAsignacion(42L);
+        verify(nativeQuery, never()).executeUpdate();
+    }
+
+    @Test
+    void obtenerDisponibles_incluyeLiberada() {
+        when(preguntaRepository.findByEstadoAndEstadoDisponibilidadIn(
+                eq(EstadoPregunta.aprobada), any())).thenReturn(Collections.emptyList());
+        preguntaService.obtenerDisponibles();
+        verify(preguntaRepository).findByEstadoAndEstadoDisponibilidadIn(
+                eq(EstadoPregunta.aprobada), any());
     }
 
     @Test

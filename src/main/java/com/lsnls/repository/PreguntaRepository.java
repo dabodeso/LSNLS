@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -25,6 +26,8 @@ public interface PreguntaRepository extends JpaRepository<Pregunta, Long>, JpaSp
     List<Pregunta> findByTematicaContainingIgnoreCase(String tematica);
     
     List<Pregunta> findByEstadoAndEstadoDisponibilidad(EstadoPregunta estado, EstadoDisponibilidad estadoDisponibilidad);
+
+    List<Pregunta> findByEstadoAndEstadoDisponibilidadIn(EstadoPregunta estado, Collection<EstadoDisponibilidad> estadosDisponibilidad);
     
     @Query("SELECT p FROM Pregunta p WHERE p.estado = :estado AND p.nivel = :nivel")
     List<Pregunta> findByEstadoAndNivel(EstadoPregunta estado, NivelPregunta nivel);

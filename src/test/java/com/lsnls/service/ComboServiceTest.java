@@ -55,6 +55,7 @@ class ComboServiceTest {
     @Mock private EntityManager entityManager;
     @Mock private UndoService undoService;
     @Mock private AuthorizationService authorizationService;
+    @Mock private PreguntaService preguntaService;
     @Mock private TypedQuery<Object> typedQuery;
     @Mock private Query nativeQuery;
 
@@ -79,6 +80,7 @@ class ComboServiceTest {
         when(nativeQuery.getResultList()).thenReturn(Collections.emptyList());
         when(nativeQuery.executeUpdate()).thenReturn(1);
 
+        when(preguntaService.estaAsignadaEnComboOCuestionario(nullable(Long.class))).thenReturn(false);
         when(undoService.snapshotFila(anyString(), any())).thenReturn(Collections.singletonMap("id", 1L));
         when(undoService.snapshotFilas(anyString(), anyString(), any())).thenReturn(Collections.emptyList());
         when(comboRepository.save(any(Combo.class))).thenAnswer(inv -> {
@@ -251,6 +253,43 @@ class ComboServiceTest {
         assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
         verify(preguntaComboRepository).save(any(PreguntaCombo.class));
         verify(nativeQuery, atLeastOnce()).executeUpdate();
+    }
+
+    @Test
+    void agregarPregunta_aceptaLiberada() {
+        Pregunta p = preguntaNivel5(5L);
+        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+
+        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
+        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
+    }
+
+    @Test
+    void agregarPregunta_usadaBloquea() {
+        Pregunta p = preguntaNivel5(5L);
+        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+            () -> comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertTrue(ex.getMessage().contains("ya está asignada"));
+    }
+
+    @Test
+    void agregarPregunta_liberadaPeroAunEnJunctionBloquea() {
+        Pregunta p = preguntaNivel5(5L);
+        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
+        when(preguntaService.estaAsignadaEnComboOCuestionario(5L)).thenReturn(true);
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+            () -> comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertTrue(ex.getMessage().contains("ya está asignada"));
     }
 
     @Test
