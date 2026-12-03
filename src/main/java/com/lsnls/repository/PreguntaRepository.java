@@ -60,7 +60,7 @@ public interface PreguntaRepository extends JpaRepository<Pregunta, Long>, JpaSp
            "  AND (:pregunta IS NULL OR LOWER(p.pregunta) LIKE LOWER(CONCAT('%', :pregunta, '%'))) " +
            "  AND (:respuesta IS NULL OR LOWER(p.respuesta) LIKE LOWER(CONCAT('%', :respuesta, '%'))) " +
            "  AND (:tematica IS NULL OR LOWER(p.tematica) LIKE LOWER(CONCAT('%', :tematica, '%'))) " +
-           "  AND p.estado = :estado")
+           "  AND (:estado IS NULL OR p.estado = :estado)")
     Page<Pregunta> buscarPreguntasSinFiltroDisponibilidad(
         @Param("nivel") com.lsnls.entity.Pregunta.NivelPregunta nivel,
         @Param("factor") com.lsnls.entity.Pregunta.FactorPregunta factor,

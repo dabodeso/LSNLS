@@ -897,25 +897,27 @@ public class PreguntaService {
             if (factor != null && !factor.isBlank()) factorEnum = Pregunta.FactorPregunta.valueOf(factor);
         } catch (Exception ignored) {}
         
-        log.info("[BUSCAR] Parámetros de búsqueda - Nivel: {}, Factor: {}, ID: {}, Pregunta: {}, Respuesta: {}, Temática: {}", 
+        log.debug("[BUSCAR] Parámetros de búsqueda - Nivel: {}, Factor: {}, ID: {}, Pregunta: {}, Respuesta: {}, Temática: {}",
             nivel, factor, id, pregunta, respuesta, tematica);
-        log.info("[BUSCAR] Enums convertidos - NivelEnum: {}, FactorEnum: {}", nivelEnum, factorEnum);
-        
-        // TEMPORAL: Usar el método sin filtro de disponibilidad para debug
+        log.debug("[BUSCAR] Enums convertidos - NivelEnum: {}, FactorEnum: {}", nivelEnum, factorEnum);
+
+        // ID exacto: devolver la pregunta sea cual sea su estado (usada/verificada/…).
+        // Sin ID: mantener el catálogo de asignables típicas (aprobada).
+        boolean exactId = id != null && !id.isBlank();
         Page<Pregunta> resultado = preguntaRepository.buscarPreguntasSinFiltroDisponibilidad(
-            nivelEnum,
+            exactId ? null : nivelEnum,
             factorEnum,
-            (id != null && !id.isBlank()) ? id : null,
+            exactId ? id.trim() : null,
             (pregunta != null && !pregunta.isBlank()) ? pregunta : null,
             (respuesta != null && !respuesta.isBlank()) ? respuesta : null,
-            (tematica != null && !tematica.isBlank()) ? tematica : null,
-            Pregunta.EstadoPregunta.aprobada,
+            exactId ? null : ((tematica != null && !tematica.isBlank()) ? tematica : null),
+            exactId ? null : Pregunta.EstadoPregunta.aprobada,
             pageable
         );
-        
-        log.info("[BUSCAR] Resultado - Total elementos: {}, Total páginas: {}, Elementos en esta página: {}", 
+
+        log.debug("[BUSCAR] Resultado - Total elementos: {}, Total páginas: {}, Elementos en esta página: {}",
             resultado.getTotalElements(), resultado.getTotalPages(), resultado.getContent().size());
-        
+
         return resultado;
     }
 
@@ -1027,7 +1029,7 @@ public class PreguntaService {
     public Page<PreguntaDTO> filtrarPreguntasCompletoPaginado(String nivel, String factor, String estado, 
                                                              String tematica, String subtema, String pregunta, String respuesta, 
                                                              String autoria, String texto, Pageable pageable) {
-        log.info("[FILTRAR] Filtros recibidos - estado: {}, tematica: {}, subtema: {}, autoria: {}, nivel: {}, texto: {}",
+        log.debug("[FILTRAR] Filtros recibidos - estado: {}, tematica: {}, subtema: {}, autoria: {}, nivel: {}, texto: {}",
             estado, tematica, subtema, autoria, nivel, texto);
 
         Specification<Pregunta> spec = buildFiltrarSpecification(
@@ -1035,7 +1037,7 @@ public class PreguntaService {
             tematica, subtema, pregunta, respuesta, autoria, texto);
 
         Page<Pregunta> page = preguntaRepository.findAll(spec, pageable);
-        log.info("[FILTRAR] Resultado tras filtrar - total: {}, pagina: {}, tamPagina: {}",
+        log.debug("[FILTRAR] Resultado tras filtrar - total: {}, pagina: {}, tamPagina: {}",
             page.getTotalElements(), pageable.getPageNumber(), pageable.getPageSize());
 
         return page.map(this::mapPreguntaToDTO);
@@ -1188,12 +1190,12 @@ public class PreguntaService {
     // Método para obtener preguntas paginadas como DTOs
     public Page<PreguntaDTO> obtenerPaginadasDTO(Pageable pageable) {
         try {
-            log.info("[PAGINADAS] Iniciando consulta paginada - Page: {}, Size: {}", 
+            log.debug("[PAGINADAS] Iniciando consulta paginada - Page: {}, Size: {}",
                 pageable.getPageNumber(), pageable.getPageSize());
-            
+
             Page<Pregunta> preguntasPage = preguntaRepository.findAll(pageable);
-            
-            log.info("[PAGINADAS] Consulta exitosa - Total elementos: {}, Total páginas: {}", 
+
+            log.debug("[PAGINADAS] Consulta exitosa - Total elementos: {}, Total páginas: {}",
                 preguntasPage.getTotalElements(), preguntasPage.getTotalPages());
             
             return preguntasPage.map(this::mapPreguntaToDTO);

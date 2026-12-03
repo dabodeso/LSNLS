@@ -38,6 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -203,6 +205,8 @@ class PreguntaServiceCoverageTest {
 
         Pageable pageable = PageRequest.of(0, 10);
         assertEquals(1, preguntaService.buscarPreguntasPaginadas("1LS", "X", "1", "cap", "par", "geo", pageable).getTotalElements());
+        verify(preguntaRepository).buscarPreguntasSinFiltroDisponibilidad(
+            isNull(), any(), eq("1"), any(), any(), isNull(), isNull(), any(Pageable.class));
         assertEquals(1, preguntaService.filtrarPreguntasCompletoPaginado("_1LS", "X", "borrador,aprobada",
             "geo", "sub", "p", "r", "guion", "texto", pageable).getTotalElements());
         assertEquals(1, preguntaService.obtenerPaginadasDTO(pageable).getTotalElements());

@@ -673,14 +673,12 @@ public class PreguntaController {
             Pageable pageable = PageRequest.of(page, size);
             Page<Pregunta> preguntas = preguntaService.buscarPreguntasPaginadas(nivel, factor, id, pregunta, respuesta, tematica, pageable);
             
-            // Log para debug de preguntas problemáticas
-            if (preguntas.getContent().size() > 0) {
-                log.info("[BUSCAR] Encontradas {} preguntas", preguntas.getContent().size());
-                // Log de las primeras 3 preguntas para verificar codificación
+            if (!preguntas.getContent().isEmpty() && log.isDebugEnabled()) {
+                log.debug("[BUSCAR] Encontradas {} preguntas", preguntas.getContent().size());
                 for (int i = 0; i < Math.min(3, preguntas.getContent().size()); i++) {
                     Pregunta p = preguntas.getContent().get(i);
-                    log.info("[BUSCAR] Pregunta {} - ID: {}, Pregunta: '{}', Respuesta: '{}'", 
-                        i+1, p.getId(), p.getPregunta(), p.getRespuesta());
+                    log.debug("[BUSCAR] Pregunta {} - ID: {}, Pregunta: '{}', Respuesta: '{}'",
+                        i + 1, p.getId(), p.getPregunta(), p.getRespuesta());
                 }
             }
             
@@ -712,15 +710,15 @@ public class PreguntaController {
             @RequestParam(defaultValue = "desc") String sortDir
     ) {
         try {
-            log.info("[FILTRAR] Parámetros recibidos - page: {}, size: {}, sortBy: {}, sortDir: {}, estado: {}, tematica: {}, autoria: {}, nivel: {}, texto: {}", 
+            log.debug("[FILTRAR] Parámetros recibidos - page: {}, size: {}, sortBy: {}, sortDir: {}, estado: {}, tematica: {}, autoria: {}, nivel: {}, texto: {}",
                 page, size, sortBy, sortDir, estado, tematica, autoria, nivel, texto);
-            
-            Pageable pageable = PageRequest.of(page, size, 
-                sortDir.equalsIgnoreCase("desc") ? 
+
+            Pageable pageable = PageRequest.of(page, size,
+                sortDir.equalsIgnoreCase("desc") ?
                 org.springframework.data.domain.Sort.by(sortBy).descending() :
                 org.springframework.data.domain.Sort.by(sortBy).ascending());
-            
-            log.info("[FILTRAR] Pageable creado - sort: {}", pageable.getSort());
+
+            log.debug("[FILTRAR] Pageable creado - sort: {}", pageable.getSort());
             // Nuevo: si llega 'texto', buscarlo tanto en pregunta como en respuesta
             String preguntaFiltro = pregunta;
             String respuestaFiltro = respuesta;
@@ -734,8 +732,8 @@ public class PreguntaController {
             // Soporte de multi-estado via CSV en 'estado' (ej: 'aprobada,verificada')
             Page<PreguntaDTO> preguntas = preguntaService.filtrarPreguntasCompletoPaginado(
                 nivel, factor, estado, tematica, subtema, preguntaFiltro, respuestaFiltro, autoria, texto, pageable);
-            
-            log.info("[FILTRAR] Preguntas encontradas - total: {}, página: {}", 
+
+            log.debug("[FILTRAR] Preguntas encontradas - total: {}, página: {}",
                 preguntas.getTotalElements(), preguntas.getNumber());
             
             return ResponseEntity.ok(preguntas);

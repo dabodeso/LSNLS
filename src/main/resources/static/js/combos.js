@@ -1598,20 +1598,19 @@ function inicializarBuscadorPreguntasModal() {
     ids.forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
-        const handler = () => buscarPreguntasModal(0);
+        const inmediato = () => buscarPreguntasModal(0);
+        const handler = (id === 'buscador-id' || id === 'buscador-texto')
+            ? Utils.debounce(inmediato, 350)
+            : inmediato;
         if (el.tagName === 'SELECT') {
             el.removeEventListener('change', el._buscadorHandler || (()=>{}));
             el._buscadorHandler = handler;
             el.addEventListener('change', handler);
         } else {
+            el.removeEventListener('input', el._buscadorHandler || (()=>{}));
             el.removeEventListener('keyup', el._buscadorHandler || (()=>{}));
             el._buscadorHandler = handler;
-            el.addEventListener('keyup', handler);
-            if (id === 'buscador-id') {
-                el.removeEventListener('change', el._buscadorHandlerChange || (()=>{}));
-                el._buscadorHandlerChange = handler;
-                el.addEventListener('change', handler);
-            }
+            el.addEventListener('input', handler);
         }
     });
 }
@@ -1640,7 +1639,8 @@ function abrirSelectorPregunta(nivel, factor = null) {
         nivelSelect.value = '';
     }
     const estadoSelect = document.getElementById('buscador-estado');
-    if (estadoSelect) estadoSelect.value = 'aprobada';
+    // aprobada + verificada (incluye liberadas reasignables)
+    if (estadoSelect) estadoSelect.value = 'todos';
     const autoriaSelect = document.getElementById('buscador-autoria');
     if (autoriaSelect) autoriaSelect.value = '';
     inicializarBuscadorPreguntasModal();
@@ -1665,15 +1665,13 @@ async function buscarPreguntasModal(page = 0) {
         const params = new URLSearchParams();
         params.set('page', page);
         params.set('size', 20);
-        if (filtroNivel) params.set('nivel', filtroNivel);
         let url = '';
         if (id) {
-            // id exacto -> usar /buscar
+            // ID exacto: sin nivel/estado/temática (el backend ya ignora estado)
             params.set('id', id.trim());
-            if (tematica) params.set('tematica', tematica);
-            if (subtema) params.set('subtema', subtema);
             url = `/api/preguntas/buscar?${params.toString()}`;
         } else {
+            if (filtroNivel) params.set('nivel', filtroNivel);
             if (texto) params.set('texto', texto);
             if (tematica) params.set('tematica', tematica);
             if (subtema) params.set('subtema', subtema);
@@ -1692,19 +1690,13 @@ async function buscarPreguntasModal(page = 0) {
         if (!resp.ok) throw new Error('Error al buscar preguntas');
         const data = await resp.json();
         let lista = data.content || [];
-        // Filtro por estado en cliente si el usuario pide 'todos'
-        if (estadoSel === 'todos') {
-            lista = lista.filter(p => p.estado === 'aprobada' || p.estado === 'verificada');
-        } else if (estadoSel === 'aprobada' || estadoSel === 'verificada') {
-            lista = lista.filter(p => p.estado === estadoSel);
-        }
-        // /buscar no admite autoría: filtrar en cliente cuando hay ID
-        if (id && autoria) {
-            const autoriaLower = autoria.toLowerCase();
-            lista = lista.filter(p => {
-                const autor = (p.autor || p.creacionUsuarioNombre || '').toLowerCase();
-                return autor.includes(autoriaLower);
-            });
+        // Por ID no filtrar estado en cliente (p. ej. usada o liberada tras reciclaje)
+        if (!id) {
+            if (estadoSel === 'todos') {
+                lista = lista.filter(p => p.estado === 'aprobada' || p.estado === 'verificada');
+            } else if (estadoSel === 'aprobada' || estadoSel === 'verificada') {
+                lista = lista.filter(p => p.estado === estadoSel);
+            }
         }
         preguntas = lista;
         totalPages = data.totalPages || 1;

@@ -994,20 +994,19 @@ function inicializarBuscadorPreguntasModal() {
     ['buscador-id', 'buscador-texto', 'buscador-nivel-cuestionario', 'buscador-estado', 'buscador-autoria'].forEach(id => {
         const input = document.getElementById(id);
         if (!input) return;
-        const handler = () => buscarPreguntasModal(0);
+        const inmediato = () => buscarPreguntasModal(0);
+        const handler = (id === 'buscador-id' || id === 'buscador-texto')
+            ? Utils.debounce(inmediato, 350)
+            : inmediato;
         if (input.tagName === 'SELECT') {
             input.removeEventListener('change', input._buscadorHandler || (()=>{}));
             input._buscadorHandler = handler;
             input.addEventListener('change', handler);
         } else {
+            input.removeEventListener('input', input._buscadorHandler || (()=>{}));
             input.removeEventListener('keyup', input._buscadorHandler || (()=>{}));
             input._buscadorHandler = handler;
-            input.addEventListener('keyup', handler);
-            if (id === 'buscador-id') {
-                input.removeEventListener('change', input._buscadorHandlerChange || (()=>{}));
-                input._buscadorHandlerChange = handler;
-                input.addEventListener('change', handler);
-            }
+            input.addEventListener('input', handler);
         }
     });
 }
@@ -1041,7 +1040,8 @@ function abrirSelectorPregunta(nivel, factor = null) {
         nivelSelect.value = existeOpcion ? valorNivel : '';
     }
     const estadoSelect = document.getElementById('buscador-estado');
-    if (estadoSelect) estadoSelect.value = 'aprobada';
+    // aprobada + verificada (incluye liberadas reasignables)
+    if (estadoSelect) estadoSelect.value = 'todos';
     const autoriaSelect = document.getElementById('buscador-autoria');
     if (autoriaSelect) autoriaSelect.value = '';
     inicializarBuscadorPreguntasModal();
@@ -1067,11 +1067,8 @@ async function buscarPreguntasModal(page = 0) {
         params.set('size', 20);
 
         if (id) {
-            // Búsqueda exacta por ID
+            // ID exacto: sin nivel/estado/temática (el backend ya ignora estado)
             params.set('id', id);
-            if (tematica) params.set('tematica', tematica);
-            if (subtema) params.set('subtema', subtema);
-            if (filtroNivel) params.set('nivel', filtroNivel);
             url = `/api/preguntas/buscar?${params.toString()}`;
         } else {
             if (texto) params.set('texto', texto); // OR pregunta/respuesta
@@ -1094,19 +1091,13 @@ async function buscarPreguntasModal(page = 0) {
         if (!resp.ok) throw new Error('Error al buscar preguntas');
         const data = await resp.json();
         let preguntas = data.content || [];
-        // Filtro por estado en cliente si se pide 'todos'
-        if (estadoSel === 'todos') {
-            preguntas = preguntas.filter(p => p.estado === 'aprobada' || p.estado === 'verificada');
-        } else if (estadoSel === 'aprobada' || estadoSel === 'verificada') {
-            preguntas = preguntas.filter(p => p.estado === estadoSel);
-        }
-        // /buscar no admite autoría: filtrar en cliente cuando hay ID
-        if (id && autoria) {
-            const autoriaLower = autoria.toLowerCase();
-            preguntas = preguntas.filter(p => {
-                const autor = (p.autor || p.creacionUsuarioNombre || '').toLowerCase();
-                return autor.includes(autoriaLower);
-            });
+        // Por ID no filtrar estado en cliente (p. ej. usada o liberada tras reciclaje)
+        if (!id) {
+            if (estadoSel === 'todos') {
+                preguntas = preguntas.filter(p => p.estado === 'aprobada' || p.estado === 'verificada');
+            } else if (estadoSel === 'aprobada' || estadoSel === 'verificada') {
+                preguntas = preguntas.filter(p => p.estado === estadoSel);
+            }
         }
 
         console.log('[FRONT][CUEST] Preguntas encontradas:', preguntas.length);

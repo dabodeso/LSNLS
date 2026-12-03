@@ -17,6 +17,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -41,6 +45,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -333,6 +338,40 @@ class PreguntaServiceTest {
         preguntaService.obtenerDisponibles();
         verify(preguntaRepository).findByEstadoAndEstadoDisponibilidadIn(
                 eq(EstadoPregunta.aprobada), any());
+    }
+
+    @Test
+    void buscarPreguntasPaginadas_porIdExacto_noFiltraEstadoNiNivel() {
+        Pregunta usada = preguntaBase();
+        usada.setId(3709L);
+        usada.setEstado(EstadoPregunta.usada);
+        Page<Pregunta> page = new PageImpl<>(Collections.singletonList(usada));
+        when(preguntaRepository.buscarPreguntasSinFiltroDisponibilidad(
+            isNull(), any(), eq("3709"), isNull(), isNull(), isNull(), isNull(), any(Pageable.class)))
+            .thenReturn(page);
+
+        Page<Pregunta> resultado = preguntaService.buscarPreguntasPaginadas(
+            "_1LS", null, "3709", null, null, "GEO", PageRequest.of(0, 20));
+
+        assertEquals(1, resultado.getTotalElements());
+        assertEquals(EstadoPregunta.usada, resultado.getContent().get(0).getEstado());
+        verify(preguntaRepository).buscarPreguntasSinFiltroDisponibilidad(
+            isNull(), isNull(), eq("3709"), isNull(), isNull(), isNull(), isNull(), any(Pageable.class));
+    }
+
+    @Test
+    void buscarPreguntasPaginadas_sinId_mantieneFiltroAprobada() {
+        Page<Pregunta> page = new PageImpl<>(Collections.emptyList());
+        when(preguntaRepository.buscarPreguntasSinFiltroDisponibilidad(
+            any(), any(), isNull(), any(), any(), any(), eq(EstadoPregunta.aprobada), any(Pageable.class)))
+            .thenReturn(page);
+
+        preguntaService.buscarPreguntasPaginadas(
+            "_1LS", "X", null, "cap", "par", "geo", PageRequest.of(0, 10));
+
+        verify(preguntaRepository).buscarPreguntasSinFiltroDisponibilidad(
+            eq(NivelPregunta._1LS), eq(FactorPregunta.X), isNull(), eq("cap"), eq("par"), eq("geo"),
+            eq(EstadoPregunta.aprobada), any(Pageable.class));
     }
 
     @Test
