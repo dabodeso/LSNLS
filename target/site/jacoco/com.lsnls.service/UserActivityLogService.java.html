@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserActivityLogService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">LSNLS - Sistema de Gestión de Preguntas y Concursantes</a> &gt; <a href="index.source.html" class="el_package">com.lsnls.service</a> &gt; <span class="el_source">UserActivityLogService.java</span></div><h1>UserActivityLogService.java</h1><pre class="source lang-java linenums">package com.lsnls.service;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import javax.annotation.PostConstruct;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Escribe un fichero de actividad por usuario ({username}.log) con peticiones API,
+ * respuestas resumidas y errores. No registra contraseñas ni tokens en claro.
+ */
+<span class="fc" id="L24">@Slf4j</span>
+@Service
+<span class="fc" id="L26">public class UserActivityLogService {</span>
+
+<span class="fc" id="L28">    private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern(&quot;yyyy-MM-dd HH:mm:ss.SSS&quot;);</span>
+<span class="fc" id="L29">    private static final Pattern SENSITIVE_JSON = Pattern.compile(</span>
+            &quot;(?i)(\&quot;(?:password|passwordActual|passwordNueva|passwordNueva2|passwordConfirm|&quot;
+                    + &quot;currentPassword|newPassword|token|accessToken|refreshToken|secret|&quot;
+                    + &quot;authorization|jwt)\&quot;\\s*:\\s*)(\&quot;(?:\\\\.|[^\&quot;\\\\])*\&quot;|[^,}\\]]+)&quot;
+    );
+<span class="fc" id="L34">    private static final Pattern SENSITIVE_QUERY = Pattern.compile(</span>
+            &quot;(?i)([?&amp;])(password|token|access_token|refresh_token|secret|authorization)=([^&amp;]*)&quot;
+    );
+<span class="fc" id="L37">    private static final Pattern UNSAFE_FILENAME = Pattern.compile(&quot;[^a-zA-Z0-9._-]+&quot;);</span>
+
+    @Value(&quot;${app.user-activity-log.enabled:true}&quot;)
+    private boolean enabled;
+
+    @Value(&quot;${app.user-activity-log.directory:logs/users}&quot;)
+    private String directory;
+
+    @Value(&quot;${app.user-activity-log.max-body-chars:500}&quot;)
+    private int maxBodyChars;
+
+    private Path logDir;
+
+    @PostConstruct
+    void init() {
+<span class="pc bpc" id="L52" title="1 of 2 branches missed.">        if (!enabled) {</span>
+<span class="nc" id="L53">            log.info(&quot;Log de actividad por usuario desactivado&quot;);</span>
+<span class="nc" id="L54">            return;</span>
+        }
+        try {
+<span class="fc" id="L57">            logDir = Paths.get(directory).toAbsolutePath().normalize();</span>
+<span class="fc" id="L58">            Files.createDirectories(logDir);</span>
+<span class="fc" id="L59">            log.info(&quot;Log de actividad por usuario en: {}&quot;, logDir);</span>
+<span class="nc" id="L60">        } catch (IOException e) {</span>
+<span class="nc" id="L61">            log.error(&quot;No se pudo crear el directorio de logs de usuario {}: {}&quot;, directory, e.getMessage());</span>
+<span class="nc" id="L62">            enabled = false;</span>
+<span class="fc" id="L63">        }</span>
+<span class="fc" id="L64">    }</span>
+
+    public boolean isEnabled() {
+<span class="pc bpc" id="L67" title="2 of 4 branches missed.">        return enabled &amp;&amp; logDir != null;</span>
+    }
+
+    public void append(String username, String method, String pathWithQuery, int status,
+                       long durationMs, String responseSummary, String errorMessage) {
+<span class="pc bpc" id="L72" title="3 of 6 branches missed.">        if (!isEnabled() || username == null || username.isBlank()) {</span>
+<span class="nc" id="L73">            return;</span>
+        }
+
+<span class="fc" id="L76">        String safeUser = sanitizeUsername(username);</span>
+<span class="fc" id="L77">        String line = String.format(Locale.ROOT,</span>
+                &quot;%s | %s %s | status=%d | duration=%dms%s%s%n&quot;,
+<span class="fc" id="L79">                LocalDateTime.now().format(TS),</span>
+                method,
+<span class="fc" id="L81">                redactSensitive(pathWithQuery),</span>
+<span class="fc" id="L82">                status,</span>
+<span class="fc" id="L83">                durationMs,</span>
+<span class="pc bpc" id="L84" title="3 of 4 branches missed.">                errorMessage != null &amp;&amp; !errorMessage.isBlank()</span>
+<span class="nc" id="L85">                        ? &quot; | error=&quot; + truncate(redactSensitive(errorMessage), maxBodyChars)</span>
+<span class="fc" id="L86">                        : &quot;&quot;,</span>
+<span class="pc bpc" id="L87" title="2 of 4 branches missed.">                responseSummary != null &amp;&amp; !responseSummary.isBlank()</span>
+<span class="fc" id="L88">                        ? &quot; | response=&quot; + truncate(redactSensitive(responseSummary), maxBodyChars)</span>
+<span class="pc" id="L89">                        : &quot;&quot;</span>
+        );
+
+<span class="fc" id="L92">        Path file = resolveUserFile(safeUser);</span>
+<span class="pc bpc" id="L93" title="1 of 2 branches missed.">        if (file == null) {</span>
+<span class="nc" id="L94">            return;</span>
+        }
+
+        try {
+<span class="fc" id="L98">            Files.writeString(file, line, StandardCharsets.UTF_8,</span>
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+<span class="nc" id="L100">        } catch (IOException e) {</span>
+<span class="nc" id="L101">            log.warn(&quot;No se pudo escribir log de actividad para {}: {}&quot;, safeUser, e.getMessage());</span>
+<span class="fc" id="L102">        }</span>
+<span class="fc" id="L103">    }</span>
+
+    public String summarizeBody(byte[] body, String contentType) {
+<span class="nc bnc" id="L106" title="All 4 branches missed.">        if (body == null || body.length == 0) {</span>
+<span class="nc" id="L107">            return &quot;&quot;;</span>
+        }
+<span class="nc bnc" id="L109" title="All 2 branches missed.">        if (contentType != null) {</span>
+<span class="nc" id="L110">            String ct = contentType.toLowerCase(Locale.ROOT);</span>
+<span class="nc bnc" id="L111" title="All 8 branches missed.">            if (!(ct.contains(&quot;json&quot;) || ct.contains(&quot;text&quot;) || ct.contains(&quot;xml&quot;) || ct.contains(&quot;javascript&quot;))) {</span>
+<span class="nc" id="L112">                return &quot;[binario &quot; + body.length + &quot; bytes, type=&quot; + contentType + &quot;]&quot;;</span>
+            }
+        }
+<span class="nc" id="L115">        String text = new String(body, StandardCharsets.UTF_8).replaceAll(&quot;\\s+&quot;, &quot; &quot;).trim();</span>
+<span class="nc" id="L116">        return truncate(redactSensitive(text), maxBodyChars);</span>
+    }
+
+    public String redactSensitive(String input) {
+<span class="pc bpc" id="L120" title="2 of 4 branches missed.">        if (input == null || input.isEmpty()) {</span>
+<span class="nc" id="L121">            return input;</span>
+        }
+<span class="fc" id="L123">        String redacted = SENSITIVE_JSON.matcher(input).replaceAll(&quot;$1\&quot;***\&quot;&quot;);</span>
+<span class="fc" id="L124">        Matcher q = SENSITIVE_QUERY.matcher(redacted);</span>
+<span class="fc" id="L125">        StringBuffer sb = new StringBuffer();</span>
+<span class="pc bpc" id="L126" title="1 of 2 branches missed.">        while (q.find()) {</span>
+<span class="nc" id="L127">            q.appendReplacement(sb, Matcher.quoteReplacement(q.group(1) + q.group(2) + &quot;=***&quot;));</span>
+        }
+<span class="fc" id="L129">        q.appendTail(sb);</span>
+<span class="fc" id="L130">        return sb.toString();</span>
+    }
+
+    String sanitizeUsername(String username) {
+<span class="fc" id="L134">        String cleaned = UNSAFE_FILENAME.matcher(username.trim()).replaceAll(&quot;_&quot;)</span>
+<span class="fc" id="L135">                .replace(&quot;..&quot;, &quot;_&quot;);</span>
+<span class="pc bpc" id="L136" title="1 of 2 branches missed.">        while (cleaned.contains(&quot;..&quot;)) {</span>
+<span class="nc" id="L137">            cleaned = cleaned.replace(&quot;..&quot;, &quot;_&quot;);</span>
+        }
+<span class="pc bpc" id="L139" title="3 of 6 branches missed.">        if (cleaned.isBlank() || cleaned.equals(&quot;.&quot;) || cleaned.equals(&quot;..&quot;)) {</span>
+<span class="nc" id="L140">            return &quot;unknown&quot;;</span>
+        }
+<span class="fc" id="L142">        return cleaned;</span>
+    }
+
+    private Path resolveUserFile(String safeUser) {
+<span class="fc" id="L146">        Path file = logDir.resolve(safeUser + &quot;.log&quot;).normalize();</span>
+<span class="pc bpc" id="L147" title="1 of 2 branches missed.">        if (!file.startsWith(logDir)) {</span>
+<span class="nc" id="L148">            log.warn(&quot;Intento de path traversal en log de usuario: {}&quot;, safeUser);</span>
+<span class="nc" id="L149">            return null;</span>
+        }
+<span class="fc" id="L151">        return file;</span>
+    }
+
+    private String truncate(String value, int max) {
+<span class="pc bpc" id="L155" title="1 of 2 branches missed.">        if (value == null) {</span>
+<span class="nc" id="L156">            return &quot;&quot;;</span>
+        }
+<span class="pc bpc" id="L158" title="1 of 2 branches missed.">        if (value.length() &lt;= max) {</span>
+<span class="fc" id="L159">            return value;</span>
+        }
+<span class="nc" id="L161">        return value.substring(0, Math.max(0, max)) + &quot;...&quot;;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

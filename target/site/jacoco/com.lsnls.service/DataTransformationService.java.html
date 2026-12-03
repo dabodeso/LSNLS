@@ -122,17 +122,17 @@ import org.springframework.stereotype.Service;
     /**
      * Clase para manejar resultados de validación
      */
-<span class="nc" id="L125">    public static class ValidationResult {</span>
-<span class="nc" id="L126">        private boolean valid = true;</span>
-<span class="nc" id="L127">        private java.util.Map&lt;String, String&gt; errors = new java.util.HashMap&lt;&gt;();</span>
+<span class="fc" id="L125">    public static class ValidationResult {</span>
+<span class="fc" id="L126">        private boolean valid = true;</span>
+<span class="fc" id="L127">        private java.util.Map&lt;String, String&gt; errors = new java.util.HashMap&lt;&gt;();</span>
         
         public void addError(String field, String message) {
-<span class="nc" id="L130">            valid = false;</span>
-<span class="nc" id="L131">            errors.put(field, message);</span>
-<span class="nc" id="L132">        }</span>
+<span class="fc" id="L130">            valid = false;</span>
+<span class="fc" id="L131">            errors.put(field, message);</span>
+<span class="fc" id="L132">        }</span>
         
         public boolean isValid() {
-<span class="nc" id="L135">            return valid;</span>
+<span class="fc" id="L135">            return valid;</span>
         }
         
         public java.util.Map&lt;String, String&gt; getErrors() {
@@ -140,7 +140,7 @@ import org.springframework.stereotype.Service;
         }
         
         public String getErrorsAsString() {
-<span class="nc" id="L143">            return String.join(&quot;; &quot;, errors.values());</span>
+<span class="fc" id="L143">            return String.join(&quot;; &quot;, errors.values());</span>
         }
     }
 } 

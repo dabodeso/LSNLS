@@ -966,7 +966,16 @@
                             <input type="text" class="form-control" id="buscar-concursante-disponible" placeholder="Buscar por nombre, lugar, ocupación..." onkeyup="debounceFiltrarConcursantes()">
                         </div>
                         <div class="row g-2 mb-2">
-                            <div class="col-md-4">
+                            <div class="col-md-3">
+                                <label class="form-label form-label-sm">Nº concursante</label>
+                                <input type="text"
+                                       class="form-control form-control-sm"
+                                       id="filtro-numero-concursante-disponible"
+                                       placeholder="Número exacto..."
+                                       inputmode="numeric"
+                                       onkeyup="onCambioFiltrosConcursantesDisponibles()">
+                            </div>
+                            <div class="col-md-3">
                                 <label class="form-label form-label-sm">Lugar</label>
                                 <input type="text"
                                        class="form-control form-control-sm"
@@ -974,7 +983,7 @@
                                        placeholder="Filtrar por lugar..."
                                        onkeyup="onCambioFiltrosConcursantesDisponibles()">
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-md-3">
                                 <label class="form-label form-label-sm">Valoración final</label>
                                 <select class="form-select form-select-sm"
                                         id="filtro-valoracion-final-concursante-disponible"
@@ -990,7 +999,7 @@
                                     <option value="3+">3+</option>
                                 </select>
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-md-3">
                                 <label class="form-label form-label-sm">Estado</label>
                                 <select class="form-select form-select-sm"
                                         id="filtro-estado-concursante-disponible"

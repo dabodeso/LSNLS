@@ -157,14 +157,14 @@ import java.util.Optional;
 <span class="nc" id="L157">                    result.addError(&quot;Pregunta con nivel inválido para cuestionario: &quot; + nivel.replaceFirst(&quot;^_&quot;, &quot;&quot;) + </span>
                                   &quot;. Solo se permiten niveles 1LS, 2NLS, 3LS, 4NLS&quot;);
                 }
-<span class="nc" id="L160">            }</span>
+            }
         }
         
         // Validar consistencia de estados
 <span class="nc bnc" id="L164" title="All 2 branches missed.">        if (cuestionario.getEstado() == Cuestionario.EstadoCuestionario.adjudicado) {</span>
             // Verificar que realmente esté asignado a una jornada
 <span class="nc" id="L166">            Long jornadasCount = entityManager.createQuery(</span>
-                &quot;SELECT COUNT(a) FROM JornadaCuestionarioAsignacion a WHERE a.cuestionario.id = :cuestionarioId&quot;, Long.class)
+<span class="nc" id="L167">                &quot;SELECT COUNT(a) FROM JornadaCuestionarioAsignacion a WHERE a.cuestionario.id = :cuestionarioId&quot;, Long.class)</span>
 <span class="nc" id="L168">                .setParameter(&quot;cuestionarioId&quot;, cuestionario.getId())</span>
 <span class="nc" id="L169">                .getSingleResult();</span>
             
@@ -212,7 +212,7 @@ import java.util.Optional;
                 } else {
                     // No validamos otros valores ya que ahora el factor es texto libre
                 }
-<span class="nc" id="L215">            }</span>
+            }
         }
         
 <span class="nc" id="L218">        return result;</span>
@@ -237,7 +237,7 @@ import java.util.Optional;
 <span class="nc bnc" id="L237" title="All 2 branches missed.">            } else if (concursante.getId() != null) {</span>
                 // Para actualizaciones, excluir el propio concursante
 <span class="nc" id="L239">                Long duplicadosExcluyendo = entityManager.createQuery(</span>
-                    &quot;SELECT COUNT(c) FROM Concursante c WHERE c.numeroConcursante = :numero AND c.id != :id&quot;, Long.class)
+<span class="nc" id="L240">                    &quot;SELECT COUNT(c) FROM Concursante c WHERE c.numeroConcursante = :numero AND c.id != :id&quot;, Long.class)</span>
 <span class="nc" id="L241">                    .setParameter(&quot;numero&quot;, concursante.getNumeroConcursante())</span>
 <span class="nc" id="L242">                    .setParameter(&quot;id&quot;, concursante.getId())</span>
 <span class="nc" id="L243">                    .getSingleResult();</span>
@@ -303,7 +303,7 @@ import java.util.Optional;
 <span class="nc bnc" id="L303" title="All 2 branches missed.">                if (cuestionario.getEstado() != Cuestionario.EstadoCuestionario.adjudicado) {</span>
 <span class="nc" id="L304">                    result.addWarning(&quot;Cuestionario &quot; + cuestionario.getId() + &quot; asignado a jornada pero no está en estado 'adjudicado'&quot;);</span>
                 }
-<span class="nc" id="L306">            }</span>
+            }
         }
         
 <span class="nc bnc" id="L309" title="All 2 branches missed.">        if (jornada.getCombos() != null) {</span>
@@ -311,7 +311,7 @@ import java.util.Optional;
 <span class="nc bnc" id="L311" title="All 2 branches missed.">                if (combo.getEstado() != Combo.EstadoCombo.adjudicado) {</span>
 <span class="nc" id="L312">                    result.addWarning(&quot;Combo &quot; + combo.getId() + &quot; asignado a jornada pero no está en estado 'adjudicado'&quot;);</span>
                 }
-<span class="nc" id="L314">            }</span>
+            }
         }
         
 <span class="nc" id="L317">        return result;</span>
@@ -330,7 +330,7 @@ import java.util.Optional;
 <span class="nc" id="L330">                result.addError(&quot;Ya existe un programa para la temporada &quot; + programa.getTemporada());</span>
 <span class="nc bnc" id="L331" title="All 2 branches missed.">            } else if (programa.getId() != null) {</span>
 <span class="nc" id="L332">                Long duplicadosExcluyendo = entityManager.createQuery(</span>
-                    &quot;SELECT COUNT(p) FROM Programa p WHERE p.temporada = :temporada AND p.id != :id&quot;, Long.class)
+<span class="nc" id="L333">                    &quot;SELECT COUNT(p) FROM Programa p WHERE p.temporada = :temporada AND p.id != :id&quot;, Long.class)</span>
 <span class="nc" id="L334">                    .setParameter(&quot;temporada&quot;, programa.getTemporada())</span>
 <span class="nc" id="L335">                    .setParameter(&quot;id&quot;, programa.getId())</span>
 <span class="nc" id="L336">                    .getSingleResult();</span>
@@ -383,14 +383,14 @@ import java.util.Optional;
             
             // Contar inconsistencias
 <span class="nc" id="L385">            Long preguntasOrfanas = entityManager.createQuery(</span>
-                &quot;SELECT COUNT(pc) FROM PreguntaCuestionario pc WHERE pc.pregunta IS NULL OR pc.cuestionario IS NULL&quot;, Long.class)
+<span class="nc" id="L386">                &quot;SELECT COUNT(pc) FROM PreguntaCuestionario pc WHERE pc.pregunta IS NULL OR pc.cuestionario IS NULL&quot;, Long.class)</span>
 <span class="nc" id="L387">                .getSingleResult();</span>
 <span class="nc bnc" id="L388" title="All 2 branches missed.">            if (preguntasOrfanas &gt; 0) {</span>
 <span class="nc" id="L389">                result.addError(&quot;Existen &quot; + preguntasOrfanas + &quot; relaciones pregunta-cuestionario con referencias nulas&quot;);</span>
             }
             
 <span class="nc" id="L392">            Long combosOrfanos = entityManager.createQuery(</span>
-                &quot;SELECT COUNT(pc) FROM PreguntaCombo pc WHERE pc.pregunta IS NULL OR pc.combo IS NULL&quot;, Long.class)
+<span class="nc" id="L393">                &quot;SELECT COUNT(pc) FROM PreguntaCombo pc WHERE pc.pregunta IS NULL OR pc.combo IS NULL&quot;, Long.class)</span>
 <span class="nc" id="L394">                .getSingleResult();</span>
 <span class="nc bnc" id="L395" title="All 2 branches missed.">            if (combosOrfanos &gt; 0) {</span>
 <span class="nc" id="L396">                result.addError(&quot;Existen &quot; + combosOrfanos + &quot; relaciones pregunta-combo con referencias nulas&quot;);</span>
@@ -398,8 +398,8 @@ import java.util.Optional;
             
             // Validar estados inconsistentes
 <span class="nc" id="L400">            Long cuestionariosInconsistentes = entityManager.createQuery(</span>
-                &quot;SELECT COUNT(c) FROM Cuestionario c WHERE c.estado = 'adjudicado' AND &quot; +
-                &quot;c.id NOT IN (SELECT a.cuestionario.id FROM JornadaCuestionarioAsignacion a)&quot;, Long.class)
+<span class="nc" id="L401">                &quot;SELECT COUNT(c) FROM Cuestionario c WHERE c.estado = 'adjudicado' AND &quot; +</span>
+<span class="nc" id="L402">                &quot;c.id NOT IN (SELECT a.cuestionario.id FROM JornadaCuestionarioAsignacion a)&quot;, Long.class)</span>
 <span class="nc" id="L403">                .getSingleResult();</span>
 <span class="nc bnc" id="L404" title="All 2 branches missed.">            if (cuestionariosInconsistentes &gt; 0) {</span>
 <span class="nc" id="L405">                result.addError(&quot;Existen &quot; + cuestionariosInconsistentes + &quot; cuestionarios marcados como 'adjudicado' pero no asignados a ninguna jornada&quot;);</span>
@@ -409,7 +409,7 @@ import java.util.Optional;
             
 <span class="nc" id="L410">        } catch (Exception e) {</span>
 <span class="nc" id="L411">            result.addError(&quot;Error durante la validación del sistema: &quot; + e.getMessage());</span>
-<span class="nc" id="L412">        }</span>
+        }
         
 <span class="nc" id="L414">        return result;</span>
     }

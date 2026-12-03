@@ -699,7 +699,10 @@ window.refrescarPaginaActual = async function refrescarPaginaActual() {
     const path = (window.location.pathname || '').toLowerCase();
     try {
         if (path.includes('pregunta')) {
-            if (window.PreguntasManager?.recargarConFiltros) {
+            if (window.PreguntasManager?.modoDestacado && typeof PreguntasManager.irAPreguntaPorId === 'function') {
+                const idDest = PreguntasManager.obtenerIdDesdeUrl?.() || PreguntasManager.preguntas?.[0]?.id;
+                if (idDest != null) await PreguntasManager.irAPreguntaPorId(idDest);
+            } else if (window.PreguntasManager?.recargarConFiltros) {
                 await PreguntasManager.recargarConFiltros();
             }
             if (window.TemasManager?.cargarTemas) {
@@ -708,7 +711,10 @@ window.refrescarPaginaActual = async function refrescarPaginaActual() {
                 if (window.TemasManager.cargarEstadisticas) await TemasManager.cargarEstadisticas();
             }
         } else if (path.includes('cuestionario')) {
-            if (window.CuestionariosManager?.recargarConFiltros) {
+            if (window.CuestionariosManager?.modoDestacado && typeof CuestionariosManager.cargarDestacado === 'function') {
+                const idDest = CuestionariosManager.obtenerIdDesdeUrl?.() || CuestionariosManager.cuestionarios?.[0]?.id;
+                if (idDest != null) await CuestionariosManager.cargarDestacado(idDest);
+            } else if (window.CuestionariosManager?.recargarConFiltros) {
                 await CuestionariosManager.recargarConFiltros();
             }
             if (window.TematicasManager?.cargarTematicas) {
@@ -716,11 +722,16 @@ window.refrescarPaginaActual = async function refrescarPaginaActual() {
                 if (window.TematicasManager.cargarEstadisticas) await TematicasManager.cargarEstadisticas();
             }
         } else if (path.includes('combo')) {
-            if (window.CombosManager?.recargarConFiltros) {
+            if (window.CombosManager?.modoDestacado && typeof CombosManager.cargarDestacado === 'function') {
+                const idDest = CombosManager.obtenerIdDesdeUrl?.() || CombosManager.combos?.[0]?.id;
+                if (idDest != null) await CombosManager.cargarDestacado(idDest);
+            } else if (window.CombosManager?.recargarConFiltros) {
                 await CombosManager.recargarConFiltros();
             }
         } else if (path.includes('concursante')) {
-            if (typeof cargarConcursantes === 'function') {
+            if (typeof refrescarVistaConcursantes === 'function') {
+                await refrescarVistaConcursantes();
+            } else if (typeof cargarConcursantes === 'function') {
                 await cargarConcursantes(false);
             }
         } else if (path.includes('programa')) {

@@ -60,7 +60,7 @@ import java.util.Optional;
 <span class="nc" id="L60">            Pageable pageable = PageRequest.of(page, size, sort);</span>
             
 <span class="nc" id="L62">            Page&lt;JornadaDTO&gt; jornadas = jornadaService.obtenerTodasPaginadasConFiltros(</span>
-                pageable, estado, fechaDesde, fechaHasta, buscar);
+<span class="nc" id="L63">                pageable, estado, fechaDesde, fechaHasta, buscar);</span>
 <span class="nc" id="L64">            return ResponseEntity.ok(ApiResponse.exitoso(&quot;Jornadas obtenidas exitosamente&quot;, jornadas));</span>
 <span class="nc" id="L65">        } catch (Exception e) {</span>
 <span class="nc" id="L66">            return ResponseEntity.internalServerError()</span>
@@ -324,8 +324,8 @@ import java.util.Optional;
 <span class="nc" id="L324">            jornadaService.reutilizarCuestionario(jornadaId, cuestionarioId, currentUser.getId());</span>
             
 <span class="nc" id="L326">            return ResponseEntity.ok(ApiResponse.exitoso(</span>
-                &quot;Cuestionario &quot; + cuestionarioId + &quot; reutilizado correctamente. Ahora está disponible para usar en otras jornadas.&quot;, 
-                &quot;Cuestionario reutilizado&quot;));
+<span class="nc" id="L327">                &quot;Cuestionario &quot; + cuestionarioId + &quot; reutilizado correctamente. Ahora está disponible para usar en otras jornadas.&quot;, </span>
+<span class="nc" id="L328">                &quot;Cuestionario reutilizado&quot;));</span>
                 
 <span class="nc" id="L330">        } catch (IllegalArgumentException e) {</span>
 <span class="nc" id="L331">            return ResponseEntity.badRequest()</span>
@@ -368,8 +368,8 @@ import java.util.Optional;
 <span class="nc" id="L368">            jornadaService.reutilizarCombo(jornadaId, comboId, currentUser.getId());</span>
             
 <span class="nc" id="L370">            return ResponseEntity.ok(ApiResponse.exitoso(</span>
-                &quot;Combo &quot; + comboId + &quot; reutilizado correctamente. Ahora está disponible para usar en otras jornadas.&quot;, 
-                &quot;Combo reutilizado&quot;));
+<span class="nc" id="L371">                &quot;Combo &quot; + comboId + &quot; reutilizado correctamente. Ahora está disponible para usar en otras jornadas.&quot;, </span>
+<span class="nc" id="L372">                &quot;Combo reutilizado&quot;));</span>
                 
 <span class="nc" id="L374">        } catch (IllegalArgumentException e) {</span>
 <span class="nc" id="L375">            return ResponseEntity.badRequest()</span>
@@ -412,8 +412,8 @@ import java.util.Optional;
 <span class="nc" id="L412">            jornadaService.reciclarComboEntero(jornadaId, comboId, currentUser.getId());</span>
             
 <span class="nc" id="L414">            return ResponseEntity.ok(ApiResponse.exitoso(</span>
-                &quot;Combo &quot; + comboId + &quot; reciclado completamente. Queda aprobado y marcado como reutilizado.&quot;,
-                &quot;Combo reciclado&quot;));
+<span class="nc" id="L415">                &quot;Combo &quot; + comboId + &quot; reciclado completamente. Queda aprobado y marcado como reutilizado.&quot;,</span>
+<span class="nc" id="L416">                &quot;Combo reciclado&quot;));</span>
                 
 <span class="nc" id="L418">        } catch (IllegalArgumentException e) {</span>
 <span class="nc" id="L419">            return ResponseEntity.badRequest()</span>
@@ -459,8 +459,8 @@ import java.util.Optional;
 <span class="nc" id="L459">                jornadaId, comboId, preguntaUsadaId, currentUser.getId());</span>
             
 <span class="nc" id="L461">            return ResponseEntity.ok(ApiResponse.exitoso(</span>
-                &quot;Combo reciclado parcialmente. Se creó un nuevo combo con las preguntas restantes.&quot;, 
-                reciclaje));
+<span class="nc" id="L462">                &quot;Combo reciclado parcialmente. Se creó un nuevo combo con las preguntas restantes.&quot;, </span>
+<span class="nc" id="L463">                reciclaje));</span>
                 
 <span class="nc" id="L465">        } catch (IllegalArgumentException e) {</span>
 <span class="nc" id="L466">            return ResponseEntity.badRequest()</span>

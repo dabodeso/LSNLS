@@ -44,14 +44,14 @@ public class JornadaCuestionarioAsignacion {
     private Integer slot;
 
     public void vincular(Jornada jornada, Cuestionario cuestionario, int slot) {
-<span class="nc" id="L47">        this.jornada = jornada;</span>
-<span class="nc" id="L48">        this.cuestionario = cuestionario;</span>
-<span class="nc" id="L49">        this.slot = slot;</span>
-<span class="nc" id="L50">        Id clave = new Id();</span>
-<span class="nc" id="L51">        clave.setJornadaId(jornada.getId());</span>
-<span class="nc" id="L52">        clave.setCuestionarioId(cuestionario.getId());</span>
-<span class="nc" id="L53">        this.id = clave;</span>
-<span class="nc" id="L54">    }</span>
+<span class="fc" id="L47">        this.jornada = jornada;</span>
+<span class="fc" id="L48">        this.cuestionario = cuestionario;</span>
+<span class="fc" id="L49">        this.slot = slot;</span>
+<span class="fc" id="L50">        Id clave = new Id();</span>
+<span class="fc" id="L51">        clave.setJornadaId(jornada.getId());</span>
+<span class="fc" id="L52">        clave.setCuestionarioId(cuestionario.getId());</span>
+<span class="fc" id="L53">        this.id = clave;</span>
+<span class="fc" id="L54">    }</span>
 
     @Override
     public boolean equals(Object o) {
@@ -63,7 +63,7 @@ public class JornadaCuestionarioAsignacion {
 
     @Override
     public int hashCode() {
-<span class="nc bnc" id="L66" title="All 2 branches missed.">        return id != null ? id.hashCode() : 0;</span>
+<span class="pc bpc" id="L66" title="1 of 2 branches missed.">        return id != null ? id.hashCode() : 0;</span>
     }
 
     @Embeddable
@@ -87,7 +87,7 @@ public class JornadaCuestionarioAsignacion {
 
         @Override
         public int hashCode() {
-<span class="nc" id="L90">            return Objects.hash(jornadaId, cuestionarioId);</span>
+<span class="fc" id="L90">            return Objects.hash(jornadaId, cuestionarioId);</span>
         }
     }
 }

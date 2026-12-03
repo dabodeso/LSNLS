@@ -48,6 +48,8 @@ const SyncMonitor = {
 
     start() {
         if (this.intervalId || this.items.size === 0) return;
+        // No poll mientras la pestaña está oculta (visibilitychange lo reanuda).
+        if (typeof document !== 'undefined' && document.hidden) return;
         this.intervalId = setInterval(() => this.check(), this.pollMs);
     },
 
@@ -59,6 +61,7 @@ const SyncMonitor = {
     },
 
     async check() {
+        if (typeof document !== 'undefined' && document.hidden) return;
         if (!authManager?.isAuthenticated?.() || this.items.size === 0) return;
         try {
             const payload = Array.from(this.items.values()).map(i => ({
@@ -121,7 +124,12 @@ const SyncMonitor = {
 };
 
 document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && SyncMonitor.items.size > 0) {
+    if (document.hidden) {
+        SyncMonitor.stop();
+        return;
+    }
+    if (SyncMonitor.items.size > 0) {
+        SyncMonitor.start();
         SyncMonitor.check();
     }
 });

@@ -96,24 +96,24 @@ import java.util.Set;
 
         public DatosPieBloque(String concursante, String resultado, String grabacion,
                               String notasGuion, String notasDireccion, String valoracionGuionista,
-<span class="nc" id="L99">                              String nombreHoja, Pregunta preguntaMultiplicadora, Long idCombo) {</span>
-<span class="nc" id="L100">            this.concursante = concursante;</span>
-<span class="nc" id="L101">            this.resultado = resultado;</span>
-<span class="nc" id="L102">            this.grabacion = grabacion;</span>
-<span class="nc" id="L103">            this.notasGuion = notasGuion;</span>
-<span class="nc" id="L104">            this.notasDireccion = notasDireccion;</span>
-<span class="nc" id="L105">            this.valoracionGuionista = valoracionGuionista;</span>
-<span class="nc" id="L106">            this.nombreHoja = nombreHoja;</span>
-<span class="nc" id="L107">            this.preguntaMultiplicadora = preguntaMultiplicadora;</span>
-<span class="nc" id="L108">            this.idCombo = idCombo;</span>
-<span class="nc" id="L109">        }</span>
+<span class="fc" id="L99">                              String nombreHoja, Pregunta preguntaMultiplicadora, Long idCombo) {</span>
+<span class="fc" id="L100">            this.concursante = concursante;</span>
+<span class="fc" id="L101">            this.resultado = resultado;</span>
+<span class="fc" id="L102">            this.grabacion = grabacion;</span>
+<span class="fc" id="L103">            this.notasGuion = notasGuion;</span>
+<span class="fc" id="L104">            this.notasDireccion = notasDireccion;</span>
+<span class="fc" id="L105">            this.valoracionGuionista = valoracionGuionista;</span>
+<span class="fc" id="L106">            this.nombreHoja = nombreHoja;</span>
+<span class="fc" id="L107">            this.preguntaMultiplicadora = preguntaMultiplicadora;</span>
+<span class="fc" id="L108">            this.idCombo = idCombo;</span>
+<span class="fc" id="L109">        }</span>
     }
 
     // ---- Layout post-grabación (una pestaña por concursante) ----
-<span class="nc" id="L113">    private static final String[] CABECERA_CUESTIONARIOS_POST =</span>
+<span class="fc" id="L113">    private static final String[] CABECERA_CUESTIONARIOS_POST =</span>
             {&quot;CUEST&quot;, &quot;NIVEL&quot;, &quot;PREGUNTA&quot;, &quot;RESPUESTA&quot;, &quot;DATOS EXTRA&quot;, &quot;REC&quot;};
-<span class="nc" id="L115">    private static final double[] ANCHOS_CUESTIONARIOS_POST = {6.9, 6.7, 50.6, 19.6, 44.3, 8.4};</span>
-<span class="nc" id="L116">    private static final int ULTIMA_COL_CUEST_POST = CABECERA_CUESTIONARIOS_POST.length - 1;</span>
+<span class="fc" id="L115">    private static final double[] ANCHOS_CUESTIONARIOS_POST = {6.9, 6.7, 50.6, 19.6, 44.3, 8.4};</span>
+<span class="fc" id="L116">    private static final int ULTIMA_COL_CUEST_POST = CABECERA_CUESTIONARIOS_POST.length - 1;</span>
     private static final int ULTIMA_COL_ETIQUETA_PIE_CUEST_POST = 1;
 
     private static final int FILAS_PREGUNTA_CUESTIONARIO_POST = 5;
@@ -275,13 +275,13 @@ import java.util.Set;
 
     /** Resuelve la pregunta marcada como usada en un combo, o null si no hay. */
     static Pregunta preguntaUsadaDelCombo(Combo combo) {
-<span class="nc bnc" id="L278" title="All 6 branches missed.">        if (combo == null || combo.getPreguntaUsadaId() == null || combo.getPreguntas() == null) {</span>
+<span class="pc bpc" id="L278" title="3 of 6 branches missed.">        if (combo == null || combo.getPreguntaUsadaId() == null || combo.getPreguntas() == null) {</span>
 <span class="nc" id="L279">            return null;</span>
         }
-<span class="nc" id="L281">        Long usadaId = combo.getPreguntaUsadaId();</span>
-<span class="nc bnc" id="L282" title="All 2 branches missed.">        for (PreguntaCombo pc : combo.getPreguntas()) {</span>
-<span class="nc bnc" id="L283" title="All 4 branches missed.">            if (pc.getPregunta() != null &amp;&amp; usadaId.equals(pc.getPregunta().getId())) {</span>
-<span class="nc" id="L284">                return pc.getPregunta();</span>
+<span class="fc" id="L281">        Long usadaId = combo.getPreguntaUsadaId();</span>
+<span class="pc bpc" id="L282" title="1 of 2 branches missed.">        for (PreguntaCombo pc : combo.getPreguntas()) {</span>
+<span class="pc bpc" id="L283" title="2 of 4 branches missed.">            if (pc.getPregunta() != null &amp;&amp; usadaId.equals(pc.getPregunta().getId())) {</span>
+<span class="fc" id="L284">                return pc.getPregunta();</span>
             }
 <span class="nc" id="L286">        }</span>
 <span class="nc" id="L287">        return null;</span>
@@ -352,34 +352,34 @@ import java.util.Set;
      * NOLOSABELOTODO solo si aparece en momentos destacados (sin mirar mayúsculas).
      */
     public static String textoConcursantePie(Concursante c) {
-<span class="nc bnc" id="L355" title="All 2 branches missed.">        if (c == null) {</span>
+<span class="pc bpc" id="L355" title="1 of 2 branches missed.">        if (c == null) {</span>
 <span class="nc" id="L356">            return &quot;&quot;;</span>
         }
-<span class="nc bnc" id="L358" title="All 2 branches missed.">        String numero = c.getNumeroConcursante() != null ? String.valueOf(c.getNumeroConcursante()) : &quot;&quot;;</span>
-<span class="nc" id="L359">        String nombre = textoOVacio(c.getNombre());</span>
-<span class="nc" id="L360">        String edad = textoOVacio(c.getEdad());</span>
-<span class="nc" id="L361">        String lugar = textoOVacio(c.getLugar());</span>
-<span class="nc" id="L362">        String profesion = textoOVacio(c.getOcupacion());</span>
-<span class="nc" id="L363">        String redes = textoOVacio(c.getRedesSociales());</span>
-<span class="nc" id="L364">        StringBuilder sb = new StringBuilder();</span>
-<span class="nc bnc" id="L365" title="All 2 branches missed.">        if (!numero.isEmpty()) {</span>
-<span class="nc" id="L366">            sb.append(numero);</span>
-<span class="nc bnc" id="L367" title="All 2 branches missed.">            if (!nombre.isEmpty()) {</span>
-<span class="nc" id="L368">                sb.append(' ');</span>
+<span class="pc bpc" id="L358" title="1 of 2 branches missed.">        String numero = c.getNumeroConcursante() != null ? String.valueOf(c.getNumeroConcursante()) : &quot;&quot;;</span>
+<span class="fc" id="L359">        String nombre = textoOVacio(c.getNombre());</span>
+<span class="fc" id="L360">        String edad = textoOVacio(c.getEdad());</span>
+<span class="fc" id="L361">        String lugar = textoOVacio(c.getLugar());</span>
+<span class="fc" id="L362">        String profesion = textoOVacio(c.getOcupacion());</span>
+<span class="fc" id="L363">        String redes = textoOVacio(c.getRedesSociales());</span>
+<span class="fc" id="L364">        StringBuilder sb = new StringBuilder();</span>
+<span class="pc bpc" id="L365" title="1 of 2 branches missed.">        if (!numero.isEmpty()) {</span>
+<span class="fc" id="L366">            sb.append(numero);</span>
+<span class="pc bpc" id="L367" title="1 of 2 branches missed.">            if (!nombre.isEmpty()) {</span>
+<span class="fc" id="L368">                sb.append(' ');</span>
             }
         }
-<span class="nc" id="L371">        sb.append(nombre).append(&quot;, &quot;).append(edad)</span>
-<span class="nc" id="L372">                .append(&quot;, (&quot;).append(lugar).append(&quot;) - &quot;).append(profesion)</span>
-<span class="nc" id="L373">                .append(&quot; |&quot;).append(redes).append(&quot;|&quot;);</span>
-<span class="nc" id="L374">        String momentos = c.getMomentosDestacados();</span>
-<span class="nc bnc" id="L375" title="All 4 branches missed.">        if (momentos != null &amp;&amp; momentos.toLowerCase(Locale.ROOT).contains(&quot;nolosabelotodo&quot;)) {</span>
-<span class="nc" id="L376">            sb.append(&quot; NOLOSABELOTODO&quot;);</span>
+<span class="fc" id="L371">        sb.append(nombre).append(&quot;, &quot;).append(edad)</span>
+<span class="fc" id="L372">                .append(&quot;, (&quot;).append(lugar).append(&quot;) - &quot;).append(profesion)</span>
+<span class="fc" id="L373">                .append(&quot; |&quot;).append(redes).append(&quot;|&quot;);</span>
+<span class="fc" id="L374">        String momentos = c.getMomentosDestacados();</span>
+<span class="pc bpc" id="L375" title="2 of 4 branches missed.">        if (momentos != null &amp;&amp; momentos.toLowerCase(Locale.ROOT).contains(&quot;nolosabelotodo&quot;)) {</span>
+<span class="fc" id="L376">            sb.append(&quot; NOLOSABELOTODO&quot;);</span>
         }
-<span class="nc" id="L378">        return sb.toString();</span>
+<span class="fc" id="L378">        return sb.toString();</span>
     }
 
     private static String textoOVacio(String valor) {
-<span class="nc bnc" id="L382" title="All 2 branches missed.">        return valor != null ? valor.trim() : &quot;&quot;;</span>
+<span class="pc bpc" id="L382" title="1 of 2 branches missed.">        return valor != null ? valor.trim() : &quot;&quot;;</span>
     }
 
     // ---------------------------------------------------------- PLANTILLA BBDD

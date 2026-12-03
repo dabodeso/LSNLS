@@ -1561,9 +1561,6 @@ async function actualizarCampoConcursante(concursanteId, campo, valor) {
                         }
                     }
 
-                    if (campo === 'resultado' || campo === 'duracion' || campo === 'duracionDireccion' || campo === 'duracionFinal') {
-                        await actualizarEstadoProgramaAutomatico(programaId, { registrarUndo: false, refrescar: false });
-                    }
                 }
             }
         };
@@ -2195,46 +2192,6 @@ function mostrarMensaje(mensaje, tipo = 'info') {
     Utils.showAlert(mensaje, 'info', 3000);
 }
 
-// Función para actualizar el estado del programa automáticamente
-async function actualizarEstadoProgramaAutomatico(programaId, opciones = {}) {
-    const { registrarUndo = true, refrescar = true } = opciones;
-    try {
-        const snapshot = registrarUndo ? await apiManager.get(`/api/programas/${programaId}`) : null;
-        const actualizado = await apiManager.put(`/api/programas/${programaId}/actualizar-estado`, {});
-
-        if (actualizado && typeof actualizado === 'object') {
-            const idx = programas.findIndex(p => p.id === programaId);
-            if (idx !== -1) {
-                programas[idx] = { ...programas[idx], ...actualizado };
-            }
-            actualizarEstadoProgramaEnDom(programaId, actualizado.estado);
-        }
-
-        if (registrarUndo && snapshot && window.UndoManager) {
-            const doAction = async () => {
-                await apiManager.put(`/api/programas/${programaId}/actualizar-estado`, {});
-                await refrescarVistaProgramas();
-            };
-            const undoAction = async () => {
-                await apiManager.put(`/api/programas/${programaId}`, snapshot);
-                await refrescarVistaProgramas();
-            };
-            window.UndoManager.record({
-                do: doAction,
-                undo: undoAction,
-                label: `Actualizar estado programa ${programaId}`,
-                scrollSelectors: selectoresCampoPrograma(programaId, 'estado')
-            });
-        }
-
-        if (refrescar) {
-            await refrescarVistaProgramas();
-        }
-    } catch (error) {
-        console.error('Error al actualizar estado del programa:', error);
-    }
-}
-
 function mensajeConcursantesSinEditar(programaId, repetido) {
     const clave = `${esFlagRepetido(repetido) ? 'r' : 'n'}:${programaId}`;
     const lista = concursantesPorPrograma[clave] || concursantesPorPrograma[programaId] || concursantesPorPrograma[String(programaId)];
@@ -2462,15 +2419,17 @@ function aplicarPaginaConcursantesDisponibles(response, { acumular = false, pagi
     totalPaginasConcursantesDisponibles = paginaResp.totalPages || 1;
 }
 
-// Lugar, valoración y tiempo se aplican sobre la página cargada.
+// Nº, lugar, valoración y tiempo se aplican sobre la página cargada.
 // Grabado y editado también, porque el servidor ya los acotó por la columna estado.
 // Emitido y repetido los resuelve el servidor por número de programas: no se vuelven a comparar con el texto del estado.
 function aplicarFiltrosConcursantesDisponiblesEnMemoria() {
+    const numeroInput = document.getElementById('filtro-numero-concursante-disponible');
     const lugarInput = document.getElementById('filtro-lugar-concursante-disponible');
     const valoracionSelect = document.getElementById('filtro-valoracion-final-concursante-disponible');
     const estadoSelect = document.getElementById('filtro-estado-concursante-disponible');
     const tiempoInput = document.getElementById('filtro-tiempo-concursante-disponible');
 
+    const numeroFiltro = (numeroInput?.value || '').trim();
     const lugarFiltro = (lugarInput?.value || '').trim().toLowerCase();
     const valoracionFiltro = (valoracionSelect?.value || '').trim();
     const estadoFiltro = (estadoSelect?.value || '').trim().toUpperCase();
@@ -2483,9 +2442,24 @@ function aplicarFiltrosConcursantesDisponiblesEnMemoria() {
             return false;
         }
 
+        // Programa normal: no mostrar ya asignados (defensa en cliente; la API también filtra).
+        if (!operacionSobreRepetido()) {
+            if (c.numeroPrograma != null && c.numeroPrograma !== '') {
+                return false;
+            }
+        }
+
         // Grabado/editado: la columna estado. Emitido/repetido ya vienen filtrados por salidas.
         if (estadoFiltro && !esFiltroPorSalidas(estadoFiltro) && estado !== estadoFiltro) {
             return false;
+        }
+
+        // Nº concursante: igualdad exacta (como el listado de concursantes)
+        if (numeroFiltro) {
+            const numero = c.numeroConcursante != null ? String(c.numeroConcursante).trim() : '';
+            if (numero !== numeroFiltro) {
+                return false;
+            }
         }
 
         // Filtro de lugar (contiene)
@@ -2545,13 +2519,15 @@ async function mostrarConcursantesDisponibles(programaId, posicionPreferida = nu
         // Limpiar filtro de búsqueda
         const inputBusqueda = document.getElementById('buscar-concursante-disponible');
         if (inputBusqueda) inputBusqueda.value = '';
+        const filtroNumero = document.getElementById('filtro-numero-concursante-disponible');
         const filtroLugar = document.getElementById('filtro-lugar-concursante-disponible');
         const filtroValoracion = document.getElementById('filtro-valoracion-final-concursante-disponible');
         const filtroEstado = document.getElementById('filtro-estado-concursante-disponible');
         const filtroTiempo = document.getElementById('filtro-tiempo-concursante-disponible');
+        if (filtroNumero) filtroNumero.value = '';
         if (filtroLugar) filtroLugar.value = '';
         if (filtroValoracion) filtroValoracion.value = '';
-        if (filtroEstado) filtroEstado.value = 'editado';
+        if (filtroEstado) filtroEstado.value = operacionSobreRepetido() ? '' : 'editado';
         if (filtroTiempo) filtroTiempo.value = '';
         actualizarAyudaFiltroTiempoDisponibles();
         
@@ -2662,6 +2638,7 @@ function renderizarConcursantesDisponibles() {
                 <thead>
                     <tr>
                         <th>Foto</th>
+                        <th>Nº</th>
                         <th>Lugar</th>
                         <th>Nombre</th>
                         <th>Edad</th>
@@ -2675,6 +2652,7 @@ function renderizarConcursantesDisponibles() {
                     ${listaFiltrada.map(concursante => `
                         <tr style="cursor: pointer;" onclick="asignarConcursanteAPrograma(${concursante.id})">
                             <td>${htmlFotoSelectorConcursante(concursante)}</td>
+                            <td>${concursante.numeroConcursante != null ? Utils.escapeHtml(String(concursante.numeroConcursante)) : ''}</td>
                             <td>${Utils.escapeHtml(concursante.lugar || '')}</td>
                             <td><strong>${Utils.escapeHtml(concursante.nombre || '')}</strong></td>
                             <td>${Utils.escapeHtml(concursante.edad || '')}</td>

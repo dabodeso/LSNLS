@@ -118,8 +118,8 @@ import java.util.stream.Collectors;
 <span class="nc" id="L118">                        cuestionario.setEstado(Cuestionario.EstadoCuestionario.aprobado);</span>
 <span class="nc" id="L119">                        cuestionarioRepository.save(cuestionario);</span>
                     }
-<span class="nc" id="L121">                }</span>
-<span class="nc" id="L122">            }</span>
+                }
+            }
         }
         
         // Marcar combos como no usados
@@ -137,8 +137,8 @@ import java.util.stream.Collectors;
 <span class="nc" id="L137">                        combo.setEstado(Combo.EstadoCombo.aprobado);</span>
 <span class="nc" id="L138">                        comboRepository.save(combo);</span>
                     }
-<span class="nc" id="L140">                }</span>
-<span class="nc" id="L141">            }</span>
+                }
+            }
         }
 <span class="nc" id="L143">    }</span>
 
@@ -194,7 +194,7 @@ import java.util.stream.Collectors;
 <span class="nc" id="L194">                historialRepository.save(historial);</span>
 <span class="nc" id="L195">                break;</span>
             }
-<span class="nc" id="L197">        }</span>
+        }
         
         // Liberar preguntas no usadas
 <span class="nc bnc" id="L200" title="All 2 branches missed.">        if (dto.getPreguntasNoUsadasIds() != null) {</span>
@@ -209,7 +209,7 @@ import java.util.stream.Collectors;
 <span class="nc" id="L209">                    pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.disponible);</span>
 <span class="nc" id="L210">                    preguntaRepository.save(pregunta);</span>
                 }
-<span class="nc" id="L212">            }</span>
+            }
         }
 
 <span class="nc" id="L215">        undoService.registrar(&quot;reaprovechar_combo&quot;,</span>
@@ -233,7 +233,7 @@ import java.util.stream.Collectors;
 
         @SuppressWarnings(&quot;unchecked&quot;)
 <span class="nc" id="L235">        List&lt;Object[]&gt; asignaciones = entityManager.createQuery(</span>
-                &quot;SELECT a.jornada.id, a.jornada.nombre FROM JornadaCuestionarioAsignacion a &quot;
+<span class="nc" id="L236">                &quot;SELECT a.jornada.id, a.jornada.nombre FROM JornadaCuestionarioAsignacion a &quot;</span>
                     + &quot;WHERE a.cuestionario.id = :cid ORDER BY a.jornada.id&quot;)
 <span class="nc" id="L238">            .setParameter(&quot;cid&quot;, cuestionarioId)</span>
 <span class="nc" id="L239">            .getResultList();</span>
@@ -252,7 +252,7 @@ import java.util.stream.Collectors;
 <span class="nc" id="L252">            dto.setTipoAsignacion(TipoAsignacion.CUESTIONARIO.name());</span>
 <span class="nc" id="L253">            dto.setEstadoAsignacion(EstadoAsignacion.asignado.name());</span>
 <span class="nc" id="L254">            resultado.add(dto);</span>
-<span class="nc" id="L255">        }</span>
+        }
 
 <span class="nc" id="L257">        resultado.sort(Comparator</span>
 <span class="nc" id="L258">            .comparing(HistorialJornadaDTO::getJornadaId, Comparator.nullsLast(Long::compareTo))</span>
@@ -268,7 +268,7 @@ import java.util.stream.Collectors;
 <span class="nc" id="L268">        List&lt;HistorialJornada&gt; historiales = new ArrayList&lt;&gt;();</span>
 <span class="nc bnc" id="L269" title="All 2 branches missed.">        for (Long id : cadena) {</span>
 <span class="nc" id="L270">            historiales.addAll(listaSegura(historialRepository.findByComboId(id)));</span>
-<span class="nc" id="L271">        }</span>
+        }
 <span class="nc" id="L272">        historiales.sort(Comparator.comparing(HistorialJornada::getFechaAsignacion,</span>
 <span class="nc" id="L273">            Comparator.nullsLast(Comparator.naturalOrder())));</span>
 <span class="nc" id="L274">        return consolidarReciclajesCombo(historiales, cadena);</span>
@@ -286,7 +286,7 @@ import java.util.stream.Collectors;
 <span class="nc" id="L286">                break;</span>
             }
 <span class="nc" id="L288">            raiz = padre;</span>
-<span class="nc" id="L289">        }</span>
+        }
 <span class="nc" id="L290">        List&lt;Long&gt; cadena = new ArrayList&lt;&gt;();</span>
 <span class="nc" id="L291">        Deque&lt;Long&gt; cola = new ArrayDeque&lt;&gt;();</span>
 <span class="nc" id="L292">        Set&lt;Long&gt; vistos = new HashSet&lt;&gt;();</span>
@@ -301,8 +301,8 @@ import java.util.stream.Collectors;
 <span class="nc bnc" id="L301" title="All 4 branches missed.">                if (hijo.getCombo() != null &amp;&amp; hijo.getCombo().getId() != null) {</span>
 <span class="nc" id="L302">                    cola.add(hijo.getCombo().getId());</span>
                 }
-<span class="nc" id="L304">            }</span>
-<span class="nc" id="L305">        }</span>
+            }
+        }
 <span class="nc bnc" id="L306" title="All 2 branches missed.">        if (!cadena.contains(comboId)) {</span>
 <span class="nc" id="L307">            cadena.add(comboId);</span>
         }
@@ -315,7 +315,7 @@ import java.util.stream.Collectors;
 <span class="nc bnc" id="L315" title="All 2 branches missed.">            if (padre != null) {</span>
 <span class="nc" id="L316">                return padre;</span>
             }
-<span class="nc" id="L318">        }</span>
+        }
 <span class="nc" id="L319">        return null;</span>
     }
 
@@ -330,10 +330,10 @@ import java.util.stream.Collectors;
 <span class="nc bnc" id="L330" title="All 2 branches missed.">            } else if (notas.contains(&quot;RECICLAJE_PARCIAL_COMBO_PADRE&quot;)</span>
 <span class="nc bnc" id="L331" title="All 2 branches missed.">                    || historial.getEstadoAsignacion() == EstadoAsignacion.reaprovechado) {</span>
 <span class="nc" id="L332">                padres.add(historial);</span>
-            } else {
+<span class="nc" id="L333">            } else {</span>
 <span class="nc" id="L334">                otros.add(historial);</span>
             }
-<span class="nc" id="L336">        }</span>
+        }
 <span class="nc" id="L337">        Set&lt;HistorialJornada&gt; hijosUsados = new HashSet&lt;&gt;();</span>
 <span class="nc" id="L338">        List&lt;HistorialJornadaDTO&gt; resultado = new ArrayList&lt;&gt;();</span>
 <span class="nc bnc" id="L339" title="All 2 branches missed.">        for (HistorialJornada padre : padres) {</span>
@@ -346,20 +346,20 @@ import java.util.stream.Collectors;
 <span class="nc" id="L346">                hijosUsados.add(hijo);</span>
             }
 <span class="nc" id="L348">            resultado.add(dtoReciclajeUnico(padre, hijo, padreId, cadena));</span>
-<span class="nc" id="L349">        }</span>
+        }
 <span class="nc bnc" id="L350" title="All 2 branches missed.">        for (HistorialJornada hijo : hijos) {</span>
 <span class="nc bnc" id="L351" title="All 2 branches missed.">            if (hijosUsados.contains(hijo)) {</span>
 <span class="nc" id="L352">                continue;</span>
             }
 <span class="nc" id="L354">            resultado.add(dtoReciclajeUnico(null, hijo, extraerComboPadreDesdeNotas(hijo.getNotas()), cadena));</span>
-<span class="nc" id="L355">        }</span>
+        }
 <span class="nc bnc" id="L356" title="All 2 branches missed.">        for (HistorialJornada otro : otros) {</span>
 <span class="nc" id="L357">            HistorialJornadaDTO dto = convertirADTO(otro);</span>
 <span class="nc bnc" id="L358" title="All 4 branches missed.">            if (cadena != null &amp;&amp; !cadena.isEmpty()) {</span>
 <span class="nc" id="L359">                dto.setCadenaReciclajeIds(new ArrayList&lt;&gt;(cadena));</span>
             }
 <span class="nc" id="L361">            resultado.add(dto);</span>
-<span class="nc" id="L362">        }</span>
+        }
 <span class="nc" id="L363">        resultado.sort(Comparator.comparing(HistorialJornadaDTO::getFechaAsignacion,</span>
 <span class="nc" id="L364">            Comparator.nullsLast(Comparator.naturalOrder())));</span>
 <span class="nc" id="L365">        return resultado;</span>
@@ -382,7 +382,7 @@ import java.util.stream.Collectors;
 <span class="nc bnc" id="L382" title="All 2 branches missed.">            if (candidato == null) {</span>
 <span class="nc" id="L383">                candidato = hijo;</span>
             }
-<span class="nc" id="L385">        }</span>
+        }
 <span class="nc" id="L386">        return candidato;</span>
     }
 

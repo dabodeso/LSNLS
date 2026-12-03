@@ -6,6 +6,7 @@ com\lsnls\web\CambiosFlujoJsContratosTest.class
 com\lsnls\controller\HistorialJornadaControllerTest.class
 com\lsnls\controller\EditLockControllerTest.class
 com\lsnls\controller\UndoControllerTest.class
+com\lsnls\service\UserActivityLogServiceTest.class
 com\lsnls\service\PreguntaServiceCoverageTest.class
 com\lsnls\controller\SyncControllerTest.class
 com\lsnls\service\CuestionarioServiceCoverageTest.class
@@ -32,6 +33,7 @@ com\lsnls\service\TematicaServiceTest.class
 com\lsnls\entity\EditLockTest.class
 com\lsnls\service\TemasCatalogServiceTest.class
 com\lsnls\config\ErrorResponseAdviceWebTest$FalloController.class
+com\lsnls\config\UserActivityLogFilterTest.class
 com\lsnls\service\CuestionarioServiceTest.class
 com\lsnls\config\ErrorResponseAdviceWebTest.class
 com\lsnls\controller\JornadaControllerTest.class

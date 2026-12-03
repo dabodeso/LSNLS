@@ -12,44 +12,44 @@ final class EstadoEditadoPrograma {
     }
 
     static boolean esEditado(String estado) {
-<span class="nc bnc" id="L15" title="All 4 branches missed.">        return estado != null &amp;&amp; &quot;editado&quot;.equals(estado.trim().toLowerCase(Locale.ROOT));</span>
+<span class="pc bpc" id="L15" title="1 of 4 branches missed.">        return estado != null &amp;&amp; &quot;editado&quot;.equals(estado.trim().toLowerCase(Locale.ROOT));</span>
     }
 
     static void exigir(List&lt;Integer&gt; numeros, int sinNumero) {
-<span class="nc" id="L19">        String mensaje = mensaje(numeros, sinNumero);</span>
-<span class="nc bnc" id="L20" title="All 2 branches missed.">        if (mensaje != null) {</span>
-<span class="nc" id="L21">            throw new IllegalArgumentException(mensaje);</span>
+<span class="fc" id="L19">        String mensaje = mensaje(numeros, sinNumero);</span>
+<span class="fc bfc" id="L20" title="All 2 branches covered.">        if (mensaje != null) {</span>
+<span class="fc" id="L21">            throw new IllegalArgumentException(mensaje);</span>
         }
-<span class="nc" id="L23">    }</span>
+<span class="fc" id="L23">    }</span>
 
     static String mensaje(List&lt;Integer&gt; numeros, int sinNumero) {
-<span class="nc" id="L26">        List&lt;Integer&gt; ordenados = new ArrayList&lt;&gt;();</span>
-<span class="nc bnc" id="L27" title="All 2 branches missed.">        if (numeros != null) {</span>
-<span class="nc bnc" id="L28" title="All 2 branches missed.">            for (Integer numero : numeros) {</span>
-<span class="nc bnc" id="L29" title="All 4 branches missed.">                if (numero != null &amp;&amp; !ordenados.contains(numero)) {</span>
-<span class="nc" id="L30">                    ordenados.add(numero);</span>
+<span class="fc" id="L26">        List&lt;Integer&gt; ordenados = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L27" title="1 of 2 branches missed.">        if (numeros != null) {</span>
+<span class="fc bfc" id="L28" title="All 2 branches covered.">            for (Integer numero : numeros) {</span>
+<span class="pc bpc" id="L29" title="2 of 4 branches missed.">                if (numero != null &amp;&amp; !ordenados.contains(numero)) {</span>
+<span class="fc" id="L30">                    ordenados.add(numero);</span>
                 }
-<span class="nc" id="L32">            }</span>
+<span class="fc" id="L32">            }</span>
         }
-<span class="nc" id="L34">        ordenados.sort(Comparator.naturalOrder());</span>
-<span class="nc" id="L35">        List&lt;String&gt; etiquetas = new ArrayList&lt;&gt;();</span>
-<span class="nc bnc" id="L36" title="All 2 branches missed.">        for (Integer numero : ordenados) {</span>
-<span class="nc" id="L37">            etiquetas.add(String.valueOf(numero));</span>
-<span class="nc" id="L38">        }</span>
-<span class="nc bnc" id="L39" title="All 2 branches missed.">        if (sinNumero == 1) {</span>
+<span class="fc" id="L34">        ordenados.sort(Comparator.naturalOrder());</span>
+<span class="fc" id="L35">        List&lt;String&gt; etiquetas = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L36" title="All 2 branches covered.">        for (Integer numero : ordenados) {</span>
+<span class="fc" id="L37">            etiquetas.add(String.valueOf(numero));</span>
+<span class="fc" id="L38">        }</span>
+<span class="pc bpc" id="L39" title="1 of 2 branches missed.">        if (sinNumero == 1) {</span>
 <span class="nc" id="L40">            etiquetas.add(&quot;sin número&quot;);</span>
-<span class="nc bnc" id="L41" title="All 2 branches missed.">        } else if (sinNumero &gt; 1) {</span>
+<span class="pc bpc" id="L41" title="1 of 2 branches missed.">        } else if (sinNumero &gt; 1) {</span>
 <span class="nc" id="L42">            etiquetas.add(sinNumero + &quot; sin número&quot;);</span>
         }
-<span class="nc bnc" id="L44" title="All 2 branches missed.">        if (etiquetas.isEmpty()) {</span>
-<span class="nc" id="L45">            return null;</span>
+<span class="fc bfc" id="L44" title="All 2 branches covered.">        if (etiquetas.isEmpty()) {</span>
+<span class="fc" id="L45">            return null;</span>
         }
-<span class="nc bnc" id="L47" title="All 4 branches missed.">        if (etiquetas.size() == 1 &amp;&amp; sinNumero == 0) {</span>
-<span class="nc" id="L48">            return &quot;No se puede pasar el programa a editado: el concursante &quot;</span>
-<span class="nc" id="L49">                    + etiquetas.get(0) + &quot; no está editado.&quot;;</span>
+<span class="pc bpc" id="L47" title="1 of 4 branches missed.">        if (etiquetas.size() == 1 &amp;&amp; sinNumero == 0) {</span>
+<span class="fc" id="L48">            return &quot;No se puede pasar el programa a editado: el concursante &quot;</span>
+<span class="fc" id="L49">                    + etiquetas.get(0) + &quot; no está editado.&quot;;</span>
         }
-<span class="nc" id="L51">        return &quot;No se puede pasar el programa a editado: los concursantes &quot;</span>
-<span class="nc" id="L52">                + String.join(&quot;, &quot;, etiquetas) + &quot; no están editados.&quot;;</span>
+<span class="fc" id="L51">        return &quot;No se puede pasar el programa a editado: los concursantes &quot;</span>
+<span class="fc" id="L52">                + String.join(&quot;, &quot;, etiquetas) + &quot; no están editados.&quot;;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

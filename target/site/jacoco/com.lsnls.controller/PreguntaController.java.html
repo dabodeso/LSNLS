@@ -151,7 +151,7 @@ import com.lsnls.service.EditLockService;
 <span class="nc" id="L151">                Pregunta.NivelPregunta.valueOf(dto.nivel);</span>
 <span class="nc" id="L152">            } catch (IllegalArgumentException e) {</span>
 <span class="nc" id="L153">                return ResponseEntity.badRequest().body(&quot;Nivel '&quot; + dto.nivel.replaceFirst(&quot;^_&quot;, &quot;&quot;) + &quot;' no válido. Niveles permitidos: 0, 1LS, 2NLS, 3LS, 4NLS, 5LS, 5NLS&quot;);</span>
-<span class="nc" id="L154">            }</span>
+            }
 
             // Verificar permisos específicos
 <span class="nc bnc" id="L157" title="All 2 branches missed.">            if (!authService.canCreatePregunta()) {</span>
@@ -185,19 +185,19 @@ import com.lsnls.service.EditLockService;
 <span class="nc" id="L185">                    estadoInicial = Pregunta.EstadoPregunta.valueOf(dto.estado.trim());</span>
 <span class="nc" id="L186">                } catch (IllegalArgumentException e) {</span>
 <span class="nc" id="L187">                    return ResponseEntity.badRequest().body(&quot;Estado inválido: &quot; + dto.estado);</span>
-<span class="nc" id="L188">                }</span>
+                }
             }
 <span class="nc bnc" id="L190" title="All 2 branches missed.">            if (estadoInicial == Pregunta.EstadoPregunta.para_verificar) {</span>
 <span class="nc" id="L191">                preguntaService.validarRequisitosParaVerificar(</span>
-                    dto.tematica, dto.pregunta, dto.respuesta, dto.fuentes);
-<span class="nc bnc" id="L193" title="All 2 branches missed.">                if (!authService.canChangeEstadoPregunta(</span>
-                        Pregunta.EstadoPregunta.borrador, Pregunta.EstadoPregunta.para_verificar)) {
+<span class="nc" id="L192">                    dto.tematica, dto.pregunta, dto.respuesta, dto.fuentes);</span>
+<span class="nc" id="L193">                if (!authService.canChangeEstadoPregunta(</span>
+<span class="nc bnc" id="L194" title="All 2 branches missed.">                        Pregunta.EstadoPregunta.borrador, Pregunta.EstadoPregunta.para_verificar)) {</span>
 <span class="nc" id="L195">                    return ResponseEntity.status(403).body(</span>
-                        &quot;No tienes permisos para crear preguntas en estado 'para verificar'&quot;);
+<span class="nc" id="L196">                        &quot;No tienes permisos para crear preguntas en estado 'para verificar'&quot;);</span>
                 }
 <span class="nc bnc" id="L198" title="All 2 branches missed.">            } else if (estadoInicial != Pregunta.EstadoPregunta.borrador) {</span>
 <span class="nc" id="L199">                return ResponseEntity.badRequest().body(</span>
-                    &quot;Solo se puede crear en estado 'borrador' o 'para_verificar'&quot;);
+<span class="nc" id="L200">                    &quot;Solo se puede crear en estado 'borrador' o 'para_verificar'&quot;);</span>
             }
 <span class="nc" id="L202">            pregunta.setEstado(estadoInicial);</span>
 
@@ -248,7 +248,7 @@ import com.lsnls.service.EditLockService;
 <span class="nc bnc" id="L248" title="All 2 branches missed.">                    &amp;&amp; preguntaService.estaEnJornadaCerrada(id)) {</span>
 <span class="nc" id="L249">                log.warn(&quot;[ACTUALIZAR] Pregunta usada bloqueada por asignación en jornada: {}&quot;, id);</span>
 <span class="nc" id="L250">                return ResponseEntity.status(403).body(</span>
-                        &quot;No se puede editar esta pregunta: está en un cuestionario de jornada completada/archivada, &quot;
+<span class="nc" id="L251">                        &quot;No se puede editar esta pregunta: está en un cuestionario de jornada completada/archivada, &quot;</span>
                                 + &quot;o en un combo de una jornada en grabación que no ha sido reciclado. &quot;
                                 + &quot;Admin puede editarla en cualquier caso.&quot;);
             }
@@ -273,7 +273,7 @@ import com.lsnls.service.EditLockService;
 <span class="nc" id="L273">                } catch (IllegalArgumentException e) {</span>
 <span class="nc" id="L274">                    log.error(&quot;[ACTUALIZAR] Estado inválido: {}&quot;, dto.getEstado());</span>
 <span class="nc" id="L275">                    return ResponseEntity.badRequest().body(&quot;Estado inválido: &quot; + dto.getEstado());</span>
-<span class="nc" id="L276">                }</span>
+                }
             }
             
 <span class="nc" id="L279">            editLockService.assertCanEdit(AuditLog.EntityType.PREGUNTA, id);</span>
@@ -297,10 +297,10 @@ import com.lsnls.service.EditLockService;
     }
 
     private String mensajeTransicionDenegada(Pregunta.EstadoPregunta estadoActual, Pregunta.EstadoPregunta nuevoEstado) {
-<span class="nc bnc" id="L300" title="All 8 branches missed.">        boolean devolucionAParaVerificar = nuevoEstado == Pregunta.EstadoPregunta.para_verificar</span>
-                &amp;&amp; (estadoActual == Pregunta.EstadoPregunta.verificada
-                    || estadoActual == Pregunta.EstadoPregunta.revisar
-                    || estadoActual == Pregunta.EstadoPregunta.corregir);
+<span class="nc bnc" id="L300" title="All 2 branches missed.">        boolean devolucionAParaVerificar = nuevoEstado == Pregunta.EstadoPregunta.para_verificar</span>
+<span class="nc bnc" id="L301" title="All 2 branches missed.">                &amp;&amp; (estadoActual == Pregunta.EstadoPregunta.verificada</span>
+<span class="nc bnc" id="L302" title="All 2 branches missed.">                    || estadoActual == Pregunta.EstadoPregunta.revisar</span>
+<span class="nc bnc" id="L303" title="All 2 branches missed.">                    || estadoActual == Pregunta.EstadoPregunta.corregir);</span>
 <span class="nc bnc" id="L304" title="All 2 branches missed.">        if (devolucionAParaVerificar) {</span>
 <span class="nc" id="L305">            return &quot;No puedes devolver esta pregunta a Para verificar con tu rol&quot;;</span>
         }
@@ -351,7 +351,7 @@ import com.lsnls.service.EditLockService;
             // CAMBIO ATÓMICO DE ESTADO con verificación de concurrencia
 <span class="nc" id="L352">            preguntaService.cambiarEstadoAtomico(id, estadoActual, nuevoEstado, usuarioActual);</span>
 <span class="nc" id="L353">            log.info(&quot;[CAMBIO ESTADO] Estado cambiado exitosamente para pregunta ID: {} - {} → {}&quot;, </span>
-                    id, estadoActual, nuevoEstado);
+<span class="nc" id="L354">                    id, estadoActual, nuevoEstado);</span>
 <span class="nc" id="L355">            editLockService.logEntityUpdate(AuditLog.EntityType.PREGUNTA, id, &quot;Cambio de estado de pregunta&quot;);</span>
             
             // Obtener la pregunta actualizada para devolverla
@@ -606,7 +606,7 @@ import com.lsnls.service.EditLockService;
 <span class="nc bnc" id="L606" title="All 2 branches missed.">            if (validationResult.isValid()) {</span>
 <span class="nc" id="L607">                return ResponseEntity.ok().body(Map.of(</span>
 <span class="nc" id="L608">                    &quot;valid&quot;, true,</span>
-                    &quot;message&quot;, &quot;La pregunta cumple con todos los requisitos&quot;,
+<span class="nc" id="L609">                    &quot;message&quot;, &quot;La pregunta cumple con todos los requisitos&quot;,</span>
 <span class="nc" id="L610">                    &quot;transformedData&quot;, Map.of(</span>
 <span class="nc" id="L611">                        &quot;pregunta&quot;, pregunta.getPregunta(),</span>
 <span class="nc" id="L612">                        &quot;respuesta&quot;, pregunta.getRespuesta(),</span>
@@ -649,8 +649,8 @@ import com.lsnls.service.EditLockService;
             }
 
 <span class="nc" id="L651">            return ResponseEntity.ok(Map.of(</span>
-                &quot;transformados&quot;, transformados,
-                &quot;message&quot;, &quot;Textos transformados correctamente&quot;
+<span class="nc" id="L652">                &quot;transformados&quot;, transformados,</span>
+<span class="nc" id="L653">                &quot;message&quot;, &quot;Textos transformados correctamente&quot;</span>
             ));
 <span class="nc" id="L655">        } catch (Exception e) {</span>
 <span class="nc" id="L656">            return ResponseEntity.badRequest().body(&quot;Error al transformar textos: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
@@ -733,7 +733,7 @@ import com.lsnls.service.EditLockService;
 
             // Soporte de multi-estado via CSV en 'estado' (ej: 'aprobada,verificada')
 <span class="nc" id="L735">            Page&lt;PreguntaDTO&gt; preguntas = preguntaService.filtrarPreguntasCompletoPaginado(</span>
-                nivel, factor, estado, tematica, subtema, preguntaFiltro, respuestaFiltro, autoria, texto, pageable);
+<span class="nc" id="L736">                nivel, factor, estado, tematica, subtema, preguntaFiltro, respuestaFiltro, autoria, texto, pageable);</span>
             
 <span class="nc" id="L738">            log.info(&quot;[FILTRAR] Preguntas encontradas - total: {}, página: {}&quot;, </span>
 <span class="nc" id="L739">                preguntas.getTotalElements(), preguntas.getNumber());</span>

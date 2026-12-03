@@ -113,10 +113,22 @@ function buildConcursantePayload(src, id) {
 }
 
 async function refrescarListaConcursantes(paginaAntes) {
-    await cargarConcursantes(true);
-    if (paginaAntes !== undefined && paginaAntes !== null) {
+    await refrescarVistaConcursantes();
+    if (!modoConcursanteDestacado && paginaAntes !== undefined && paginaAntes !== null) {
         paginaActual = paginaAntes;
     }
+}
+
+/** Recarga la vista actual: un solo concursante si estamos en ?id=, si no el listado. */
+async function refrescarVistaConcursantes() {
+    if (modoConcursanteDestacado) {
+        const id = obtenerIdConcursanteDesdeUrl() || (concursantes[0] && concursantes[0].id);
+        if (id != null) {
+            await cargarConcursanteDestacado(id);
+            return;
+        }
+    }
+    await cargarConcursantes(true);
 }
 
 const MENSAJE_NO_DESASIGNAR_JORNADA =
@@ -827,6 +839,15 @@ function aplicarRestriccionProgramacionFormulario() {
 // Carga de datos
 async function cargarConcursantes(resetear = true) {
 try {
+        // Vista directa (?id=): no sustituir por el listado paginado completo
+        if (modoConcursanteDestacado) {
+            const idDestacado = obtenerIdConcursanteDesdeUrl() || (concursantes[0] && concursantes[0].id);
+            if (idDestacado != null) {
+                await cargarConcursanteDestacado(idDestacado);
+                return;
+            }
+        }
+
         const anclaCarga = capturarAnclaListaConcursantes();
         // Log de entrada
         console.info('📄 [CONCURSANTES] Cargando', { paginaActual, tamanioPagina, resetear });

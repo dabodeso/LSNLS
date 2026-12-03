@@ -145,7 +145,7 @@ import java.util.ArrayList;
             // Si se proporciona un ID, buscar por ID
 <span class="nc bnc" id="L146" title="All 4 branches missed.">            if (id != null &amp;&amp; !id.isEmpty()) {</span>
 <span class="nc" id="L147">                response = cuestionarioService.filtrarCuestionariosPorId(id, page, size);</span>
-            } else {
+<span class="nc" id="L148">            } else {</span>
 <span class="nc" id="L149">                response = cuestionarioService.filtrarCuestionarios(estado, tematica, subtema, texto, page, size);</span>
             }
 <span class="nc" id="L151">            return ResponseEntity.ok(response);</span>
@@ -185,7 +185,7 @@ import java.util.ArrayList;
 <span class="nc" id="L185">                String estadoDescripcion = getCuestionarioEstadoDescripcion(cuestionarioActual.getEstado());</span>
 <span class="nc" id="L186">                log.warn(&quot;[ACTUALIZAR CUESTIONARIO] Sin permisos para editar en estado: {}&quot;, estadoDescripcion);</span>
 <span class="nc" id="L187">                return ResponseEntity.status(403).body(&quot;No tienes permisos para editar cuestionarios en estado '&quot; + </span>
-                    estadoDescripcion + &quot;'. Solo se pueden editar cuestionarios en borrador o creado.&quot;);
+<span class="nc" id="L188">                    estadoDescripcion + &quot;'. Solo se pueden editar cuestionarios en borrador o creado.&quot;);</span>
             }
 
             // ELIMINADO: Validación que impedía editar cuestionarios adjudicados o grabados
@@ -258,7 +258,7 @@ import java.util.ArrayList;
 <span class="nc" id="L258">                    id, nuevoEstado, authorizationService.isAdmin());</span>
 <span class="nc" id="L259">            } catch (IllegalArgumentException e) {</span>
 <span class="nc" id="L260">                return ResponseEntity.badRequest().body(MensajesUsuario.sanitizar(e.getMessage()));</span>
-<span class="nc" id="L261">            }</span>
+            }
 <span class="nc bnc" id="L262" title="All 2 branches missed.">            if (cuestionarioActualizado == null) {</span>
 <span class="nc" id="L263">                return ResponseEntity.notFound().build();</span>
             }
@@ -267,7 +267,7 @@ import java.util.ArrayList;
 <span class="nc" id="L267">            return ResponseEntity.ok(Map.of(</span>
 <span class="nc" id="L268">                &quot;id&quot;, cuestionarioActualizado.getId(),</span>
 <span class="nc" id="L269">                &quot;estado&quot;, cuestionarioActualizado.getEstado(),</span>
-                &quot;message&quot;, &quot;Estado actualizado correctamente&quot;
+<span class="nc" id="L270">                &quot;message&quot;, &quot;Estado actualizado correctamente&quot;</span>
             ));
 <span class="nc" id="L272">        } catch (Exception e) {</span>
 <span class="nc" id="L273">            return ResponseEntity.badRequest().body(&quot;Error al cambiar estado: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
@@ -297,7 +297,7 @@ import java.util.ArrayList;
 <span class="nc" id="L297">            return ResponseEntity.ok(Map.of(</span>
 <span class="nc" id="L298">                &quot;id&quot;, cuestionarioActualizado.getId(),</span>
 <span class="nc" id="L299">                &quot;tematica&quot;, cuestionarioActualizado.getTematica(),</span>
-                &quot;message&quot;, &quot;Temática actualizada correctamente&quot;
+<span class="nc" id="L300">                &quot;message&quot;, &quot;Temática actualizada correctamente&quot;</span>
             ));
 <span class="nc" id="L302">        } catch (Exception e) {</span>
 <span class="nc" id="L303">            return ResponseEntity.badRequest().body(&quot;Error al cambiar temática: &quot; + MensajesUsuario.sanitizar(e.getMessage()));</span>
@@ -350,7 +350,7 @@ import java.util.ArrayList;
 <span class="nc" id="L350">                dto.put(&quot;fechaCreacion&quot;, c.getFechaCreacion());</span>
 <span class="nc" id="L351">                dto.put(&quot;nivel&quot;, c.getNivel());</span>
 <span class="nc" id="L352">                resultado.add(dto);</span>
-<span class="nc" id="L353">            }</span>
+            }
 <span class="nc" id="L354">            return ResponseEntity.ok(resultado);</span>
 <span class="nc" id="L355">        } catch (Exception e) {</span>
 <span class="nc" id="L356">            log.error(&quot;Error al obtener cuestionarios para asignar&quot;, e);</span>
