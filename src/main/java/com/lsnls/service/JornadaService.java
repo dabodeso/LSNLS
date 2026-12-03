@@ -1432,6 +1432,12 @@ public class JornadaService {
             pcNuevo.setPosicion(posicion);
             preguntaComboRepository.save(pcNuevo);
         }
+
+        // Las no usadas siguen en el padre (historial) pero quedan aprobada+liberada
+        // para poder asignarlas. La pregunta consumida no entra en esta lista.
+        preguntaService.liberarParaReasignacion(preguntasNoUsadas.stream()
+            .map(pc -> pc.getPregunta().getId())
+            .collect(java.util.stream.Collectors.toList()));
         
         // 4) Guardar en el combo original qué pregunta se usó y mantenerlo en la jornada
         Long preguntaUsadaAnterior = combo.getPreguntaUsadaId();

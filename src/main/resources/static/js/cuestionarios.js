@@ -1154,7 +1154,7 @@ function renderPreguntasModal(preguntas, currentPage, totalPages) {
                 <small class="text-muted">
                     Temática: ${pregunta.tematica || 'N/A'} |
                     Nivel: <span class="${nivelColor}">${Utils.formatearNivel(pregunta.nivel) || '-'}</span> |
-                    Estado: ${pregunta.estado || '-'}
+                    Estado: ${pregunta.estado || '-'}${pregunta.estadoDisponibilidad ? ' / ' + pregunta.estadoDisponibilidad : ''}
                 </small>
             </td>
             <td>${Utils.resaltarCoincidencias(pregunta.respuesta ?? '', terminoBusqueda)}</td>

@@ -434,9 +434,19 @@ public class ComboService {
         if (comboOpt.isPresent() && preguntaOpt.isPresent()) {
             Combo combo = comboOpt.get();
             Pregunta pregunta = preguntaOpt.get();
-            
+            preguntaService.sincronizarEstadoDesdeBase(pregunta);
+
+            boolean sobranteReciclaje = preguntaService.esSobranteDeReciclaje(preguntaId);
+            boolean conservarLiberada = (combo.getPreguntaUsadaId() != null
+                    && !combo.getPreguntaUsadaId().equals(preguntaId))
+                || preguntaService.comboRecicladoConservaPregunta(comboId, preguntaId);
+
             // Aprobada o verificada (se promociona a aprobada). Comparar por name() (DevTools-safe).
+            // Un sobrante de reciclaje o una liberada se tratan como aprobada aunque el enum
+            // en memoria siguiera en usada.
             Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
+            boolean liberada = pregunta.getEstadoDisponibilidad() != null
+                    && pregunta.getEstadoDisponibilidad().esLiberada();
             if (estadoActual != null && estadoActual.esVerificada()) {
                 entityManager.createNativeQuery(
                         "UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'")
@@ -445,10 +455,19 @@ public class ComboService {
                 pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
                 entityManager.flush();
             } else if (estadoActual == null || !estadoActual.esAprobada()) {
-                String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
-                throw new RuntimeException(
-                    "La pregunta debe estar aprobada o verificada para ser agregada a un combo (estado actual: "
-                        + estadoTxt + ")");
+                if (sobranteReciclaje || liberada) {
+                    log.info("[AGREGAR PREGUNTA] Pregunta {} reutilizable (sobranteReciclaje={}, liberada={}): "
+                            + "estado en memoria {} se trata como aprobada",
+                        preguntaId, sobranteReciclaje, liberada,
+                        estadoActual != null ? estadoActual.name() : "null");
+                    pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
+                    pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
+                } else {
+                    String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
+                    throw new RuntimeException(
+                        "La pregunta debe estar aprobada o verificada para ser agregada a un combo (estado actual: "
+                            + estadoTxt + ")");
+                }
             }
             
             // Verificar que la pregunta está disponible o liberada
@@ -488,12 +507,21 @@ public class ComboService {
             
             // Guardar la relaci?n en la base de datos
             preguntaComboRepository.save(pc);
-            
-            // Marcar pregunta como usada
-            int rowsUpdated = entityManager.createNativeQuery(
-                "UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' WHERE id = ?")
-                .setParameter(1, preguntaId)
-                .executeUpdate();
+
+            // El padre reciclado conserva las no usadas: no volver a marcarlas usadas al guardar.
+            if (conservarLiberada) {
+                entityManager.createNativeQuery(
+                    "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?")
+                    .setParameter(1, preguntaId)
+                    .executeUpdate();
+                pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
+                pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
+            } else {
+                entityManager.createNativeQuery(
+                    "UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' WHERE id = ?")
+                    .setParameter(1, preguntaId)
+                    .executeUpdate();
+            }
             
             return true;
         }
@@ -1218,6 +1246,9 @@ public class ComboService {
         
         // Verificar el estado de cada pregunta (promover 'verificada' -> 'aprobada' si aplica)
         for (Pregunta pregunta : preguntas) {
+            preguntaService.sincronizarEstadoDesdeBase(pregunta);
+            boolean reutilizable = preguntaService.esSobranteDeReciclaje(pregunta.getId())
+                || (pregunta.getEstadoDisponibilidad() != null && pregunta.getEstadoDisponibilidad().esLiberada());
             Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
             if (estadoActual != null && estadoActual.esVerificada()) {
                 entityManager.createNativeQuery(
@@ -1226,9 +1257,14 @@ public class ComboService {
                     .executeUpdate();
                 pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
             } else if (estadoActual == null || !estadoActual.esAprobada()) {
-                throw new IllegalArgumentException("La pregunta " + pregunta.getId()
-                    + " no está aprobada/verificada (estado: "
-                    + (estadoActual != null ? estadoActual.name() : "null") + ")");
+                if (reutilizable) {
+                    pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
+                    pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
+                } else {
+                    throw new IllegalArgumentException("La pregunta " + pregunta.getId()
+                        + " no está aprobada/verificada (estado: "
+                        + (estadoActual != null ? estadoActual.name() : "null") + ")");
+                }
             }
             
             if (pregunta.getEstadoDisponibilidad() != null

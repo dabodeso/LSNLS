@@ -310,6 +310,41 @@ class ComboServiceTest {
     }
 
     @Test
+    void agregarPregunta_sobranteReciclajeAunqueEstadoUsada() {
+        Pregunta p = preguntaNivel5(5L);
+        p.setEstado(Pregunta.EstadoPregunta.usada);
+        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
+        when(preguntaService.esSobranteDeReciclaje(5L)).thenReturn(true);
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+
+        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
+        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
+    }
+
+    @Test
+    void agregarPregunta_padreRecicladoNoVuelveAMarcarUsada() {
+        Pregunta p = preguntaNivel5(5L);
+        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
+        Combo padre = comboBase();
+        padre.setPreguntaUsadaId(99L);
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(padre));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return nativeQuery;
+        });
+
+        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertTrue(sqls.stream().anyMatch(sql -> sql.contains("estado_disponibilidad = 'liberada'")));
+        assertFalse(sqls.stream().anyMatch(sql -> sql.contains("estado = 'usada'")));
+    }
+
+    @Test
     void agregarPregunta_liberadaAunqueSigaEnJunctionPermite() {
         Pregunta p = preguntaNivel5(5L);
         p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);

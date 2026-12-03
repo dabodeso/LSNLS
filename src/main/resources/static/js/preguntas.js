@@ -517,7 +517,7 @@ const PreguntasManager = {
                 <td data-column="verificacionUsuario">${pregunta.verificacion ?? ''}</td>
                 <td data-column="notasVerificacion" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'notasVerificacion', this)">${pregunta.notasVerificacion ?? ''}</td>
                 <td data-column="notasDireccion" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'notasDireccion', this)">${pregunta.notasDireccion ?? ''}</td>
-                <td data-column="estado" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'estado', this)"><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado ?? ''}</span></td>
+                <td data-column="estado" ondblclick="PreguntasManager.editarCelda(${pregunta.id}, 'estado', this)"><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado ?? ''}</span>${pregunta.estadoDisponibilidad ? `<div class="small text-muted">${pregunta.estadoDisponibilidad}</div>` : ''}</td>
                 <td data-column="acciones">
                     <button class="btn btn-sm btn-primary me-1" onclick="PreguntasManager.editarPregunta(${pregunta.id})" title="Editar pregunta">
                         <i class="fas fa-edit"></i>
@@ -1627,7 +1627,7 @@ const PreguntasManager = {
                     <td><span class="${this.getNivelColor(pregunta.nivel)}">${Utils.formatearNivel(pregunta.nivel)}</span></td>
                     <td>${this.resaltarTexto(pregunta.pregunta, textoRespuesta)}</td>
                     <td>${this.resaltarTexto(pregunta.respuesta, textoRespuesta)}</td>
-                    <td><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado || ''}</span></td>
+                    <td><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado || ''}</span>${pregunta.estadoDisponibilidad ? ` <span class="small text-muted">${pregunta.estadoDisponibilidad}</span>` : ''}</td>
                 `;
                 tr.addEventListener('click', () => {
                     Utils.abrirEnNuevaPestana(`preguntas.html?id=${pregunta.id}`);
@@ -1743,7 +1743,7 @@ const PreguntasManager = {
                     <td><span class="${this.getNivelColor(pregunta.nivel)}">${Utils.formatearNivel(pregunta.nivel)}</span></td>
                     <td>${this.resaltarTexto(pregunta.pregunta, textoRespuesta)}</td>
                     <td>${this.resaltarTexto(pregunta.respuesta, textoRespuesta)}</td>
-                    <td><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado || ''}</span></td>
+                    <td><span class="badge ${this.getEstadoColor(pregunta.estado)}">${pregunta.estado || ''}</span>${pregunta.estadoDisponibilidad ? ` <span class="small text-muted">${pregunta.estadoDisponibilidad}</span>` : ''}</td>
                 `;
                 tr.addEventListener('click', () => {
                     Utils.abrirEnNuevaPestana(`preguntas.html?id=${pregunta.id}`);

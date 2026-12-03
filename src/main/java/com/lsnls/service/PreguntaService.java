@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import com.lsnls.dto.PreguntaDTO;
 import javax.persistence.EntityManager;
+import javax.persistence.Query;
 import java.util.ArrayList;
 import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.Collections;
@@ -721,6 +722,117 @@ public class PreguntaService {
      * {@code liberada} puede reasignarse aunque quede enlace al combo padre del reciclaje.
      * {@code disponible} sigue bloqueada si hay junction.
      */
+    /**
+     * La UI y {@code agregarPregunta} leen la entidad JPA. Si esa instancia ya estaba
+     * en el persistence context como {@code usada} (combo padre, flush pendiente o enum
+     * de otro classloader de DevTools), {@code name()} dice usada aunque MySQL tenga
+     * {@code aprobada}/{@code liberada}. Aquí manda la fila de {@code preguntas}.
+     */
+    public void sincronizarEstadoDesdeBase(Pregunta pregunta) {
+        if (pregunta == null || pregunta.getId() == null) {
+            return;
+        }
+        @SuppressWarnings("unchecked")
+        List<?> rows = entityManager.createNativeQuery(
+                "SELECT estado, estado_disponibilidad FROM preguntas WHERE id = ?")
+            .setParameter(1, pregunta.getId())
+            .getResultList();
+        if (rows == null || rows.isEmpty() || !(rows.get(0) instanceof Object[])) {
+            return;
+        }
+        Object[] cols = (Object[]) rows.get(0);
+        String estadoSql = cols.length > 0 && cols[0] != null ? cols[0].toString().trim().toLowerCase() : null;
+        String dispSql = cols.length > 1 && cols[1] != null ? cols[1].toString().trim().toLowerCase() : null;
+        if (estadoSql != null) {
+            try {
+                EstadoPregunta enBase = EstadoPregunta.valueOf(estadoSql);
+                if (pregunta.getEstado() == null || !pregunta.getEstado().es(enBase.name())) {
+                    log.warn("[ESTADO] Pregunta {} en memoria era {} pero MySQL.estado es {}. Se usa MySQL.",
+                        pregunta.getId(),
+                        pregunta.getEstado() != null ? pregunta.getEstado().name() : "null",
+                        enBase.name());
+                    pregunta.setEstado(enBase);
+                }
+            } catch (IllegalArgumentException ignored) {
+                // La consulta nativa compartida en tests puede devolver otra fila.
+            }
+        }
+        if (dispSql != null) {
+            try {
+                EstadoDisponibilidad enBase = EstadoDisponibilidad.valueOf(dispSql);
+                if (pregunta.getEstadoDisponibilidad() == null
+                        || !pregunta.getEstadoDisponibilidad().es(enBase.name())) {
+                    log.warn("[ESTADO] Pregunta {} disponibilidad en memoria era {} pero MySQL es {}.",
+                        pregunta.getId(),
+                        pregunta.getEstadoDisponibilidad() != null ? pregunta.getEstadoDisponibilidad().name() : "null",
+                        enBase.name());
+                    pregunta.setEstadoDisponibilidad(enBase);
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Igual que arriba: no pisar el estado con un resultado que no es un enum.
+            }
+        }
+    }
+
+    /**
+     * Pregunta que sigue en el combo padre de un reciclaje parcial pero no es la consumida.
+     * Ese enlace no debe bloquear ni volver a marcarla como usada.
+     */
+    public boolean esSobranteDeReciclaje(Long preguntaId) {
+        if (preguntaId == null) {
+            return false;
+        }
+        if (contarNativo(
+                "SELECT COUNT(*) FROM combos WHERE pregunta_usada_id = ?", preguntaId) > 0L) {
+            return false;
+        }
+        if (contarNativo(
+                "SELECT COUNT(*) FROM historial_jornadas WHERE pregunta_usada_id = ? "
+                    + "AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_PADRE:%'",
+                preguntaId) > 0L) {
+            return false;
+        }
+        Number sobrante = (Number) entityManager.createNativeQuery(
+                "SELECT COUNT(*) FROM combos_preguntas cp "
+                    + "JOIN combos c ON c.id = cp.combo_id "
+                    + "WHERE cp.pregunta_id = ? AND ("
+                    + " (c.pregunta_usada_id IS NOT NULL AND c.pregunta_usada_id <> cp.pregunta_id)"
+                    + " OR EXISTS (SELECT 1 FROM historial_jornadas h WHERE h.combo_id = c.id"
+                    + "   AND h.notas LIKE 'RECICLAJE_PARCIAL_COMBO_PADRE:%'"
+                    + "   AND (h.pregunta_usada_id IS NULL OR h.pregunta_usada_id <> cp.pregunta_id))"
+                    + ")")
+            .setParameter(1, preguntaId)
+            .getSingleResult();
+        return sobrante != null && sobrante.longValue() > 0L;
+    }
+
+    /**
+     * El combo es padre de un reciclaje parcial y esta pregunta no es la que se consumió.
+     * Reenlazarla (al guardar el combo) no debe pasarla a usada.
+     */
+    public boolean comboRecicladoConservaPregunta(Long comboId, Long preguntaId) {
+        if (comboId == null || preguntaId == null) {
+            return false;
+        }
+        return contarNativo(
+            "SELECT COUNT(*) FROM combos c WHERE c.id = ? AND ("
+                + " (c.pregunta_usada_id IS NOT NULL AND c.pregunta_usada_id <> ?)"
+                + " OR EXISTS (SELECT 1 FROM historial_jornadas h WHERE h.combo_id = c.id"
+                + "   AND h.notas LIKE 'RECICLAJE_PARCIAL_COMBO_PADRE:%'"
+                + "   AND (h.pregunta_usada_id IS NULL OR h.pregunta_usada_id <> ?))"
+                + ")",
+            comboId, preguntaId, preguntaId) > 0L;
+    }
+
+    private long contarNativo(String sql, Object... params) {
+        Query query = entityManager.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) {
+            query.setParameter(i + 1, params[i]);
+        }
+        Object result = query.getSingleResult();
+        return result instanceof Number ? ((Number) result).longValue() : 0L;
+    }
+
     public boolean bloqueaReasignacionPorEnlace(Long preguntaId, Pregunta.EstadoDisponibilidad disponibilidad) {
         // name()-safe: DevTools puede duplicar el enum entre classloaders
         if (disponibilidad != null && disponibilidad.esLiberada()) {
@@ -1177,7 +1289,9 @@ public class PreguntaService {
         dto.setVerificacion(p.getVerificacion());
         dto.setFechaCreacion(p.getFechaCreacion() != null ? p.getFechaCreacion().toString() : null);
         dto.setFechaVerificacion(p.getFechaVerificacion() != null ? p.getFechaVerificacion().toString() : null);
+        sincronizarEstadoDesdeBase(p);
         dto.setEstado(p.getEstado() != null ? p.getEstado().name() : null);
+        dto.setEstadoDisponibilidad(p.getEstadoDisponibilidad() != null ? p.getEstadoDisponibilidad().name() : null);
         dto.setVersion(p.getVersion());
         
         return dto;

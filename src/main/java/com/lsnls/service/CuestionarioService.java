@@ -261,7 +261,12 @@ public class CuestionarioService {
         
         Cuestionario cuestionario = cuestionarioOpt.get();
         Pregunta pregunta = preguntaOpt.get();
-        
+        preguntaService.sincronizarEstadoDesdeBase(pregunta);
+
+        boolean sobranteReciclaje = preguntaService.esSobranteDeReciclaje(preguntaId);
+        boolean liberada = pregunta.getEstadoDisponibilidad() != null
+                && pregunta.getEstadoDisponibilidad().esLiberada();
+
         // Aprobada o verificada (se promociona a aprobada). Comparar por name() (DevTools-safe).
         Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
         if (estadoActual != null && estadoActual.esVerificada()) {
@@ -272,10 +277,17 @@ public class CuestionarioService {
             pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
             entityManager.flush();
         } else if (estadoActual == null || !estadoActual.esAprobada()) {
-            String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
-            throw new RuntimeException(
-                "La pregunta debe estar aprobada o verificada para ser agregada a un cuestionario (estado actual: "
-                    + estadoTxt + ")");
+            if (sobranteReciclaje || liberada) {
+                log.info("[AGREGAR PREGUNTA] Pregunta {} reutilizable en cuestionario (sobranteReciclaje={}, liberada={})",
+                    preguntaId, sobranteReciclaje, liberada);
+                pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
+                pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
+            } else {
+                String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
+                throw new RuntimeException(
+                    "La pregunta debe estar aprobada o verificada para ser agregada a un cuestionario (estado actual: "
+                        + estadoTxt + ")");
+            }
         }
         
         // Verificar que la pregunta esté disponible o liberada (puede reutilizarse)

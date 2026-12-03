@@ -487,4 +487,30 @@ class PreguntaServiceTest {
                 () -> preguntaService.actualizarDesdeDTO(1L, dto));
         verify(preguntaRepository, never()).save(any());
     }
+
+    @Test
+    void sincronizarEstadoDesdeBase_priorizaMySQLSobreLaEntidad() {
+        Pregunta p = preguntaBase();
+        p.setEstado(EstadoPregunta.usada);
+        p.setEstadoDisponibilidad(EstadoDisponibilidad.usada);
+        when(nativeQuery.getResultList()).thenReturn(
+            Collections.singletonList(new Object[] {"aprobada", "liberada"}));
+
+        preguntaService.sincronizarEstadoDesdeBase(p);
+
+        assertEquals(EstadoPregunta.aprobada, p.getEstado());
+        assertEquals(EstadoDisponibilidad.liberada, p.getEstadoDisponibilidad());
+    }
+
+    @Test
+    void esSobranteDeReciclaje_trueSiNoEsLaPreguntaConsumida() {
+        when(nativeQuery.getSingleResult()).thenReturn(0L, 0L, 1L);
+        assertTrue(preguntaService.esSobranteDeReciclaje(3709L));
+    }
+
+    @Test
+    void esSobranteDeReciclaje_falseSiEsLaPreguntaUsadaDelPadre() {
+        when(nativeQuery.getSingleResult()).thenReturn(1L);
+        assertFalse(preguntaService.esSobranteDeReciclaje(3709L));
+    }
 }
