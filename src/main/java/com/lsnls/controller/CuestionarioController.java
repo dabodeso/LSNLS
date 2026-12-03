@@ -322,19 +322,41 @@ public class CuestionarioController {
             Long preguntaId = Long.valueOf(request.get("preguntaId").toString());
             Integer factorMultiplicacion = request.get("factorMultiplicacion") != null ? 
                 Integer.valueOf(request.get("factorMultiplicacion").toString()) : 1;
+            boolean reasignar = parseReasignarFlag(request);
             
-            boolean exito = cuestionarioService.agregarPregunta(cuestionarioId, preguntaId, factorMultiplicacion);
+            boolean exito = cuestionarioService.agregarPregunta(cuestionarioId, preguntaId, factorMultiplicacion, reasignar);
             
             if (exito) {
                 return ResponseEntity.ok(Map.of("message", "Pregunta agregada exitosamente"));
             } else {
                 return ResponseEntity.badRequest().body("Error al agregar pregunta: No se pudo completar la operación");
             }
+        } catch (com.lsnls.service.PreguntaReasignacionRequeridaException e) {
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("code", "REASIGNACION_REQUERIDA");
+            body.put("message", e.getMessage());
+            body.put("preguntaId", e.getPreguntaId());
+            body.put("asignaciones", e.getAsignaciones());
+            return ResponseEntity.status(409).body(body);
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body("Error al agregar pregunta: " + MensajesUsuario.sanitizar(e.getMessage()));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error interno del servidor: " + MensajesUsuario.sanitizar(e.getMessage()));
         }
+    }
+
+    private static boolean parseReasignarFlag(Map<String, Object> request) {
+        Object flag = request.get("reasignar");
+        if (flag == null) {
+            flag = request.get("force");
+        }
+        if (flag == null) {
+            return false;
+        }
+        if (flag instanceof Boolean) {
+            return (Boolean) flag;
+        }
+        return Boolean.parseBoolean(flag.toString());
     }
 
     @GetMapping("/para-asignar")

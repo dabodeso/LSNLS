@@ -1204,6 +1204,58 @@ function normalizarEstadoPregunta(estado) {
     return String(estado).toLowerCase();
 }
 
+/**
+ * POST añadir pregunta; si el servidor pide confirmación (sigue en otro combo/cuestionario),
+ * confirma y reintenta con reasignar=true.
+ */
+async function postAgregarPreguntaConReasignacion(url, payloadBase, reasignarInicial = false) {
+    const intentar = async (reasignar) => {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { ...authManager.getAuthHeaders(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payloadBase, reasignar: !!reasignar })
+        });
+        if (response.ok) {
+            const ct = response.headers.get('content-type') || '';
+            if (ct.includes('application/json')) {
+                return response.json();
+            }
+            return null;
+        }
+        const text = await response.text();
+        let data = null;
+        try { data = JSON.parse(text); } catch (_) { /* texto plano */ }
+        const err = new Error(
+            (data && (data.message || data.mensaje))
+            || (typeof Utils !== 'undefined' && Utils.extraerDetalleErrorCuerpo
+                ? Utils.extraerDetalleErrorCuerpo(text)
+                : text)
+            || `Error ${response.status}`
+        );
+        err.status = response.status;
+        err.data = data;
+        throw err;
+    };
+
+    try {
+        return await intentar(reasignarInicial);
+    } catch (e) {
+        const code = e && e.data && e.data.code;
+        if (e.status === 409 && code === 'REASIGNACION_REQUERIDA') {
+            const msg = (e.data && e.data.message)
+                || 'La pregunta está en otro combo/cuestionario. Se quitará de ahí y se asignará aquí.';
+            const ok = window.confirm(msg + '\n\n¿Continuar?');
+            if (!ok) {
+                const cancel = new Error('Reasignación cancelada');
+                cancel.reasignacionCancelada = true;
+                throw cancel;
+            }
+            return intentar(true);
+        }
+        throw e;
+    }
+}
+
 function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, estado = null, nivel = null, estadoDisponibilidad = null) {
     console.log('[FRONT] seleccionarPreguntaModal llamada con:', {id, pregunta, tematica, respuesta, subtema, estado, nivel, estadoDisponibilidad, selectorPreguntaContext});
     // --- NUEVO: Si hay contexto de añadir pregunta a cuestionario, hacer petición AJAX ---
@@ -1212,8 +1264,12 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
         const factorMultiplicacion = 1;
 
         // Función para añadir la pregunta al cuestionario
-        const doAdd = async () => {
-            await apiManager.post(`/api/cuestionarios/${cuestionarioId}/preguntas`, { preguntaId: id, factorMultiplicacion }, { headers: { ...authManager.getAuthHeaders(), 'Content-Type': 'application/json' } });
+        const doAdd = async (reasignar = false) => {
+            await postAgregarPreguntaConReasignacion(
+                `/api/cuestionarios/${cuestionarioId}/preguntas`,
+                { preguntaId: id, factorMultiplicacion },
+                reasignar
+            );
             await CuestionariosManager.refrescarFila(cuestionarioId);
         };
         const undoDelete = async () => {
@@ -1242,8 +1298,7 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
                 'Atención: esta pregunta está en estado USADA'
                 + (dispNorm ? ` (disponibilidad: ${dispNorm})` : '') + '.\n\n' +
                 `Pregunta ${id}: ${pregunta || '(sin texto)'}\n\n` +
-                'Si quedó libre tras borrar/liberar (huérfana o liberada), el servidor la reparará a APROBADA y la asignará.\n' +
-                'Si sigue en otro combo/cuestionario, la operación fallará.\n\n' +
+                'Si quedó libre, se reparará. Si sigue en otro combo/cuestionario, se pedirá confirmación para quitarla de ahí y asignarla aquí.\n\n' +
                 '¿Continuar?'
             );
             if (!continuarUsada) {
@@ -1292,10 +1347,10 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
                     }).showToast();
                     
                     // Ahora añadir la pregunta
-                    await doAdd();
+                    await doAdd(false);
                     
                     if (window.UndoManager) {
-                        window.UndoManager.record({ do: doAdd, undo: undoDelete, label: `Añadir pregunta ${id} a cuestionario ${cuestionarioId}` });
+                        window.UndoManager.record({ do: () => doAdd(true), undo: undoDelete, label: `Añadir pregunta ${id} a cuestionario ${cuestionarioId}` });
                     }
                     Toastify({ text: 'Pregunta añadida al cuestionario', duration: 3000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' } }).showToast();
                     if (estadoNorm === 'verificada') {
@@ -1304,6 +1359,9 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
                         Toastify({ text: 'Aviso: La pregunta estaba USADA y se ha reparado/reasignado automáticamente.', duration: 4000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ffc107, #ff9800)' } }).showToast();
                     }
                 } catch (err) {
+                    if (err && err.reasignacionCancelada) {
+                        return;
+                    }
                     console.error('Error al cambiar nivel o añadir pregunta', id, err);
                     Toastify({
                         text: `Error: ${err.message || err}`,
@@ -1323,10 +1381,10 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
         }
 
         // Nivel coincide, añadir directamente
-        doAdd()
+        doAdd(false)
         .then(() => {
             if (window.UndoManager) {
-                window.UndoManager.record({ do: doAdd, undo: undoDelete, label: `Añadir pregunta ${id} a cuestionario ${cuestionarioId}` });
+                window.UndoManager.record({ do: () => doAdd(true), undo: undoDelete, label: `Añadir pregunta ${id} a cuestionario ${cuestionarioId}` });
             }
             Toastify({ text: 'Pregunta añadida al cuestionario', duration: 3000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' } }).showToast();
             if (estadoNorm === 'verificada') {
@@ -1336,6 +1394,9 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
             }
         })
         .catch(e => {
+            if (e && e.reasignacionCancelada) {
+                return;
+            }
             Toastify({ text: 'Error al añadir pregunta: ' + e.message, duration: 5000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' } }).showToast();
         })
         .finally(() => {

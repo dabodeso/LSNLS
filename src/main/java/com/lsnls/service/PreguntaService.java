@@ -720,6 +720,8 @@ public class PreguntaService {
     /**
      * {@code liberada} puede reasignarse aunque quede enlace al combo padre del reciclaje.
      * {@code disponible} sigue bloqueada si hay junction.
+     * Nota: {@code agregarPregunta} con reasignación usa {@link #listarAsignacionesExcepto}
+     * y ya no depende solo de este método.
      */
     public boolean bloqueaReasignacionPorEnlace(Long preguntaId, Pregunta.EstadoDisponibilidad disponibilidad) {
         // name()-safe: DevTools puede duplicar el enum entre classloaders
@@ -727,6 +729,177 @@ public class PreguntaService {
             return false;
         }
         return estaAsignadaEnComboOCuestionario(preguntaId);
+    }
+
+    /**
+     * Asignaciones actuales de la pregunta excluyendo el destino al que se quiere añadir.
+     * Cada mapa: {@code tipo} (combo|cuestionario), {@code id}, {@code estado}.
+     */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> listarAsignacionesExcepto(
+            Long preguntaId, Long exceptoComboId, Long exceptoCuestionarioId) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (preguntaId == null) {
+            return out;
+        }
+
+        String sqlCombos = "SELECT c.id, c.estado FROM combos c "
+            + "INNER JOIN combos_preguntas cp ON c.id = cp.combo_id "
+            + "WHERE cp.pregunta_id = ?";
+        if (exceptoComboId != null) {
+            sqlCombos += " AND c.id <> ?";
+        }
+        javax.persistence.Query qCombos = entityManager.createNativeQuery(sqlCombos)
+            .setParameter(1, preguntaId);
+        if (exceptoComboId != null) {
+            qCombos.setParameter(2, exceptoComboId);
+        }
+        for (Object row : qCombos.getResultList()) {
+            Object[] cols = (Object[]) row;
+            Map<String, Object> m = new HashMap<>();
+            m.put("tipo", "combo");
+            m.put("id", cols[0] instanceof Number ? ((Number) cols[0]).longValue() : cols[0]);
+            m.put("estado", cols[1] != null ? String.valueOf(cols[1]) : null);
+            out.add(m);
+        }
+
+        String sqlCues = "SELECT c.id, c.estado FROM cuestionarios c "
+            + "INNER JOIN cuestionarios_preguntas cp ON c.id = cp.cuestionario_id "
+            + "WHERE cp.pregunta_id = ?";
+        if (exceptoCuestionarioId != null) {
+            sqlCues += " AND c.id <> ?";
+        }
+        javax.persistence.Query qCues = entityManager.createNativeQuery(sqlCues)
+            .setParameter(1, preguntaId);
+        if (exceptoCuestionarioId != null) {
+            qCues.setParameter(2, exceptoCuestionarioId);
+        }
+        for (Object row : qCues.getResultList()) {
+            Object[] cols = (Object[]) row;
+            Map<String, Object> m = new HashMap<>();
+            m.put("tipo", "cuestionario");
+            m.put("id", cols[0] instanceof Number ? ((Number) cols[0]).longValue() : cols[0]);
+            m.put("estado", cols[1] != null ? String.valueOf(cols[1]) : null);
+            out.add(m);
+        }
+        return out;
+    }
+
+    /**
+     * Quita la pregunta de otros combos/cuestionarios (deja el destino intacto)
+     * y limpia {@code combos.pregunta_usada_id} si apuntaba a ella.
+     */
+    public int quitarDeOtrasAsignaciones(Long preguntaId, Long exceptoComboId, Long exceptoCuestionarioId) {
+        if (preguntaId == null) {
+            return 0;
+        }
+        int total = 0;
+
+        if (exceptoComboId != null) {
+            total += entityManager.createNativeQuery(
+                    "DELETE FROM combos_preguntas WHERE pregunta_id = ? AND combo_id <> ?")
+                .setParameter(1, preguntaId)
+                .setParameter(2, exceptoComboId)
+                .executeUpdate();
+        } else {
+            total += entityManager.createNativeQuery(
+                    "DELETE FROM combos_preguntas WHERE pregunta_id = ?")
+                .setParameter(1, preguntaId)
+                .executeUpdate();
+        }
+
+        if (exceptoCuestionarioId != null) {
+            total += entityManager.createNativeQuery(
+                    "DELETE FROM cuestionarios_preguntas WHERE pregunta_id = ? AND cuestionario_id <> ?")
+                .setParameter(1, preguntaId)
+                .setParameter(2, exceptoCuestionarioId)
+                .executeUpdate();
+        } else {
+            total += entityManager.createNativeQuery(
+                    "DELETE FROM cuestionarios_preguntas WHERE pregunta_id = ?")
+                .setParameter(1, preguntaId)
+                .executeUpdate();
+        }
+
+        entityManager.createNativeQuery(
+                "UPDATE combos SET pregunta_usada_id = NULL WHERE pregunta_usada_id = ?")
+            .setParameter(1, preguntaId)
+            .executeUpdate();
+        entityManager.flush();
+        log.info("[REASIGNAR] Pregunta {} quitada de otras asignaciones (filas={}, exceptoCombo={}, exceptoCuestionario={})",
+            preguntaId, total, exceptoComboId, exceptoCuestionarioId);
+        return total;
+    }
+
+    /** Mensaje legible para pedir confirmación de reasignación en UI. */
+    public String mensajeReasignacionRequerida(Long preguntaId, List<Map<String, Object>> asignaciones) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("La pregunta ").append(preguntaId).append(" está en ");
+        List<String> partes = new ArrayList<>();
+        if (asignaciones != null) {
+            for (Map<String, Object> a : asignaciones) {
+                String tipo = a.get("tipo") != null ? String.valueOf(a.get("tipo")) : "asignación";
+                Object id = a.get("id");
+                Object estado = a.get("estado");
+                String parte = tipo + " " + id;
+                if (estado != null && !String.valueOf(estado).isBlank()) {
+                    parte += " (" + estado + ")";
+                }
+                partes.add(parte);
+            }
+        }
+        if (partes.isEmpty()) {
+            sb.append("otro combo/cuestionario");
+        } else {
+            sb.append(String.join(", ", partes));
+        }
+        sb.append(". Se quitará de ahí y se asignará aquí.");
+        return sb.toString();
+    }
+
+    public void exigirReasignacionSiHayOtras(
+            Long preguntaId, Long exceptoComboId, Long exceptoCuestionarioId, boolean reasignar) {
+        List<Map<String, Object>> otras = listarAsignacionesExcepto(preguntaId, exceptoComboId, exceptoCuestionarioId);
+        if (otras.isEmpty()) {
+            return;
+        }
+        if (!reasignar) {
+            throw new PreguntaReasignacionRequeridaException(
+                preguntaId, otras, mensajeReasignacionRequerida(preguntaId, otras));
+        }
+        quitarDeOtrasAsignaciones(preguntaId, exceptoComboId, exceptoCuestionarioId);
+    }
+
+    /**
+     * Fuerza {@code aprobada}+{@code liberada} cuando el estado/disponibilidad
+     * quedaron inconsistentes tras limpiar junctions (p. ej. usada huérfana).
+     */
+    public void forzarReparacionParaReasignacion(Pregunta pregunta) {
+        if (pregunta == null || pregunta.getId() == null) {
+            return;
+        }
+        EstadoPregunta estado = pregunta.getEstado();
+        EstadoDisponibilidad disp = pregunta.getEstadoDisponibilidad();
+        boolean estadoUsada = estado != null && estado.es("usada");
+        boolean dispUsada = disp != null && disp.esUsada();
+        if (!estadoUsada && !dispUsada) {
+            return;
+        }
+        log.warn("[REPARAR USADA] Pregunta {} forzando reparación a aprobada+liberada "
+                + "(estado={}, disponibilidad={}) tras limpiar/reasignar",
+            pregunta.getId(), estado, disp);
+        entityManager.createNativeQuery(
+                "UPDATE preguntas SET "
+                    + "estado = CASE WHEN estado = 'usada' THEN 'aprobada' ELSE estado END, "
+                    + "estado_disponibilidad = 'liberada' "
+                    + "WHERE id = ?")
+            .setParameter(1, pregunta.getId())
+            .executeUpdate();
+        if (estadoUsada) {
+            pregunta.setEstado(EstadoPregunta.aprobada);
+        }
+        pregunta.setEstadoDisponibilidad(EstadoDisponibilidad.liberada);
+        entityManager.flush();
     }
 
     /**

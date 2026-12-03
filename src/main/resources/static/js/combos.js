@@ -1898,6 +1898,58 @@ function normalizarEstadoPregunta(estado) {
     return String(estado).toLowerCase();
 }
 
+/**
+ * POST añadir pregunta; si el servidor pide confirmación (sigue en otro combo/cuestionario),
+ * confirma y reintenta con reasignar=true.
+ */
+async function postAgregarPreguntaConReasignacion(url, payloadBase, reasignarInicial = false) {
+    const intentar = async (reasignar) => {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { ...authManager.getAuthHeaders(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payloadBase, reasignar: !!reasignar })
+        });
+        if (response.ok) {
+            const ct = response.headers.get('content-type') || '';
+            if (ct.includes('application/json')) {
+                return response.json();
+            }
+            return null;
+        }
+        const text = await response.text();
+        let data = null;
+        try { data = JSON.parse(text); } catch (_) { /* texto plano */ }
+        const err = new Error(
+            (data && (data.message || data.mensaje))
+            || (typeof Utils !== 'undefined' && Utils.extraerDetalleErrorCuerpo
+                ? Utils.extraerDetalleErrorCuerpo(text)
+                : text)
+            || `Error ${response.status}`
+        );
+        err.status = response.status;
+        err.data = data;
+        throw err;
+    };
+
+    try {
+        return await intentar(reasignarInicial);
+    } catch (e) {
+        const code = e && e.data && e.data.code;
+        if (e.status === 409 && code === 'REASIGNACION_REQUERIDA') {
+            const msg = (e.data && e.data.message)
+                || 'La pregunta está en otro combo/cuestionario. Se quitará de ahí y se asignará aquí.';
+            const ok = window.confirm(msg + '\n\n¿Continuar?');
+            if (!ok) {
+                const cancel = new Error('Reasignación cancelada');
+                cancel.reasignacionCancelada = true;
+                throw cancel;
+            }
+            return intentar(true);
+        }
+        throw e;
+    }
+}
+
 function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, estado = null, estadoDisponibilidad = null) {
     console.log('[FRONT] seleccionarPreguntaModal llamada con:', {id, pregunta, tematica, respuesta, subtema, estado, estadoDisponibilidad, selectorPreguntaContext});
     
@@ -1911,8 +1963,12 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
         else if (nivel === 'PM3') factorMultiplicacion = 0;
         const posicion = nivel === 'PM1' ? 1 : nivel === 'PM2' ? 2 : 3;
         
-        const doAdd = async () => {
-            await apiManager.post(`/api/combos/${comboId}/preguntas`, { preguntaId: id, factorMultiplicacion, posicion }, { headers: { ...authManager.getAuthHeaders(), 'Content-Type': 'application/json' } });
+        const doAdd = async (reasignar = false) => {
+            await postAgregarPreguntaConReasignacion(
+                `/api/combos/${comboId}/preguntas`,
+                { preguntaId: id, factorMultiplicacion, posicion },
+                reasignar
+            );
             await CombosManager.refrescarFila(comboId);
         };
         const undoDelete = async () => {
@@ -1936,18 +1992,17 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
                 'Atención: esta pregunta está en estado USADA'
                 + (dispNorm ? ` (disponibilidad: ${dispNorm})` : '') + '.\n\n' +
                 `Pregunta ${id}: ${pregunta || '(sin texto)'}\n\n` +
-                'Si quedó libre tras borrar/liberar un combo (huérfana o liberada), el servidor la reparará a APROBADA y la asignará.\n' +
-                'Si sigue en otro combo/cuestionario, la operación fallará.\n\n' +
+                'Si quedó libre, se reparará. Si sigue en otro combo/cuestionario, se pedirá confirmación para quitarla de ahí y asignarla aquí.\n\n' +
                 '¿Continuar?'
             );
             if (!continuarUsada) {
                 return;
             }
         }
-        doAdd()
+        doAdd(false)
         .then(async () => {
             if (window.UndoManager) {
-                window.UndoManager.record({ do: doAdd, undo: undoDelete, label: `Añadir pregunta ${id} a combo ${comboId}` });
+                window.UndoManager.record({ do: () => doAdd(true), undo: undoDelete, label: `Añadir pregunta ${id} a combo ${comboId}` });
             }
             Toastify({ text: 'Pregunta añadida al combo', duration: 3000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' } }).showToast();
             if (estadoNorm === 'verificada') {
@@ -1957,7 +2012,10 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
             }
         })
         .catch(e => {
-            Toastify({ text: 'Error al añadir pregunta: ' + e.message, duration: 5000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' } }).showToast();
+            if (e && e.reasignacionCancelada) {
+                return;
+            }
+            Toastify({ text: 'Error al añadir pregunta: ' + (e && e.message ? e.message : e), duration: 5000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' } }).showToast();
         })
         .finally(() => {
             window.contextoAnadirPregunta = null;
@@ -2376,10 +2434,10 @@ async function sincronizarPreguntasComboEnEdicion(comboId, preguntasMultiplicado
         if (idsActuales.has(preguntaId)) continue;
         const posicion = pm.slot === 'PM1' ? 1 : pm.slot === 'PM2' ? 2 : 3;
         const factorMultiplicacion = convertirFactorAEntero(pm.factor, pm.slot);
-        await apiManager.post(
+        await postAgregarPreguntaConReasignacion(
             `/api/combos/${comboId}/preguntas`,
             { preguntaId, factorMultiplicacion, posicion },
-            { headers: headersJson }
+            false
         );
         idsActuales.add(preguntaId);
     }

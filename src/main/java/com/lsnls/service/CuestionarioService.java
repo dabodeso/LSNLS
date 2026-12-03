@@ -248,6 +248,14 @@ public class CuestionarioService {
     }
 
     public boolean agregarPregunta(Long cuestionarioId, Long preguntaId, Integer factorMultiplicacion) {
+        return agregarPregunta(cuestionarioId, preguntaId, factorMultiplicacion, false);
+    }
+
+    /**
+     * @param reasignar si true, quita la pregunta de otros combos/cuestionarios y la asigna aquí
+     */
+    public boolean agregarPregunta(Long cuestionarioId, Long preguntaId, Integer factorMultiplicacion,
+                                   boolean reasignar) {
         Optional<Cuestionario> cuestionarioOpt = cuestionarioRepository.findById(cuestionarioId);
         Optional<Pregunta> preguntaOpt = preguntaRepository.findById(preguntaId);
         
@@ -262,8 +270,7 @@ public class CuestionarioService {
         Cuestionario cuestionario = cuestionarioOpt.get();
         Pregunta pregunta = preguntaOpt.get();
         
-        // Aprobada o verificada (se promociona a aprobada). Comparar por name() (DevTools-safe).
-        // usada huérfana/liberada: se repara a aprobada+liberada (reciclaje/borrado incompleto).
+        // Aprobada, verificada (se promociona) o usada (se repara tras limpiar enlaces).
         Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
         if (estadoActual != null && estadoActual.esVerificada()) {
             entityManager.createNativeQuery(
@@ -273,16 +280,7 @@ public class CuestionarioService {
             pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
             entityManager.flush();
         } else if (estadoActual != null && estadoActual.es("usada")) {
-            if (!preguntaService.repararUsadaSiReasignable(pregunta)) {
-                String dispTxt = pregunta.getEstadoDisponibilidad() != null
-                    ? pregunta.getEstadoDisponibilidad().name() : "null";
-                log.warn("[AGREGAR PREGUNTA] Rechazada: cuestionarioId={}, preguntaId={}, estado=usada, disponibilidad={}",
-                    cuestionarioId, preguntaId, dispTxt);
-                throw new RuntimeException(
-                    "La pregunta " + preguntaId
-                        + " está en estado USADA y sigue asignada a otro combo/cuestionario"
-                        + " (disponibilidad: " + dispTxt + "). Quítala de ahí o libérala antes de reasignarla.");
-            }
+            // Se repara tras exigir/ejecutar reasignación (abajo).
         } else if (estadoActual == null || !estadoActual.esAprobada()) {
             String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
             log.warn("[AGREGAR PREGUNTA] Rechazada: cuestionarioId={}, preguntaId={}, estado={}",
@@ -291,17 +289,18 @@ public class CuestionarioService {
                 "La pregunta debe estar aprobada o verificada para ser agregada a un cuestionario (estado actual: "
                     + estadoTxt + ")");
         }
-        
-        // Verificar que la pregunta esté disponible o liberada (puede reutilizarse)
-        // Tratar null como disponible para compatibilidad con datos antiguos
+
         if (pregunta.getEstadoDisponibilidad() != null
-                && !pregunta.getEstadoDisponibilidad().permiteReasignacion()) {
+                && pregunta.getEstadoDisponibilidad().esDescartada()) {
             throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
         }
 
-        if (preguntaService.bloqueaReasignacionPorEnlace(preguntaId, pregunta.getEstadoDisponibilidad())) {
-            throw new RuntimeException(
-                "La pregunta " + preguntaId + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
+        preguntaService.exigirReasignacionSiHayOtras(preguntaId, null, cuestionarioId, reasignar);
+        preguntaService.forzarReparacionParaReasignacion(pregunta);
+
+        if (pregunta.getEstadoDisponibilidad() != null
+                && !pregunta.getEstadoDisponibilidad().permiteReasignacion()) {
+            throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
         }
         
         // Verificar que la pregunta no esté ya en este cuestionario
@@ -338,6 +337,10 @@ public class CuestionarioService {
             
             return true;
             
+        } catch (PreguntaReasignacionRequeridaException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw e;
         } catch (Exception e) {
             log.warn("Error al agregar pregunta: " + e.getMessage());
             throw new RuntimeException("Error al agregar pregunta: " + e.getMessage());

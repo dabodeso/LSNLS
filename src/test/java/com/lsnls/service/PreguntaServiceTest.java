@@ -381,6 +381,42 @@ class PreguntaServiceTest {
     }
 
     @Test
+    void exigirReasignacionSiHayOtras_sinFlagLanza() {
+        when(nativeQuery.getResultList()).thenReturn(
+            Collections.singletonList(new Object[]{916L, "grabado"}),
+            Collections.emptyList()
+        );
+        PreguntaReasignacionRequeridaException ex = assertThrows(
+            PreguntaReasignacionRequeridaException.class,
+            () -> preguntaService.exigirReasignacionSiHayOtras(3709L, 980L, null, false));
+        assertTrue(ex.getMessage().contains("916"));
+        assertEquals(3709L, ex.getPreguntaId());
+    }
+
+    @Test
+    void exigirReasignacionSiHayOtras_conFlagLimpia() {
+        when(nativeQuery.getResultList()).thenReturn(
+            Collections.singletonList(new Object[]{916L, "grabado"}),
+            Collections.emptyList()
+        );
+        when(nativeQuery.executeUpdate()).thenReturn(1);
+        preguntaService.exigirReasignacionSiHayOtras(3709L, 980L, null, true);
+        verify(nativeQuery, org.mockito.Mockito.atLeastOnce()).executeUpdate();
+    }
+
+    @Test
+    void forzarReparacionParaReasignacion_usada() {
+        Pregunta p = new Pregunta();
+        p.setId(42L);
+        p.setEstado(EstadoPregunta.usada);
+        p.setEstadoDisponibilidad(EstadoDisponibilidad.usada);
+        when(nativeQuery.executeUpdate()).thenReturn(1);
+        preguntaService.forzarReparacionParaReasignacion(p);
+        assertEquals(EstadoPregunta.aprobada, p.getEstado());
+        assertEquals(EstadoDisponibilidad.liberada, p.getEstadoDisponibilidad());
+    }
+
+    @Test
     void obtenerDisponibles_incluyeLiberada() {
         when(preguntaRepository.findByEstadoAndEstadoDisponibilidadIn(
                 eq(EstadoPregunta.aprobada), any())).thenReturn(Collections.emptyList());
