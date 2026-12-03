@@ -6,6 +6,13 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import javax.annotation.PostConstruct;
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -163,15 +170,6 @@ public class DatabaseMigrationRunner {
     }
 
     private void migrarPreguntaUsadaCombo(String schemaName) {
-        // Timeout corto: no bloquear el arranque ~50s si hay lock en combos; se reintenta al reiniciar.
-        Integer lockTimeoutAnterior = null;
-        try {
-            lockTimeoutAnterior = jdbcTemplate.queryForObject(
-                    "SELECT @@SESSION.innodb_lock_wait_timeout", Integer.class);
-            jdbcTemplate.execute("SET SESSION innodb_lock_wait_timeout = 3");
-        } catch (Exception e) {
-            log.warn("[DB MIGRATION] No se pudo acortar innodb_lock_wait_timeout: {}", e.getMessage());
-        }
         try {
             Integer count = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'combos' AND COLUMN_NAME = 'pregunta_usada_id'",
@@ -184,40 +182,95 @@ public class DatabaseMigrationRunner {
         } catch (Exception e) {
             log.warn("[DB MIGRATION] No se pudo añadir combos.pregunta_usada_id (se reintentará al reiniciar): {}",
                 e.getMessage());
-            restaurarLockWaitTimeout(lockTimeoutAnterior);
             return;
         }
-        try {
-            jdbcTemplate.execute(
-                    "UPDATE combos c "
-                            + "INNER JOIN ("
-                            + "  SELECT h1.combo_id, h1.pregunta_usada_id "
-                            + "  FROM historial_jornadas h1 "
-                            + "  INNER JOIN ("
-                            + "    SELECT combo_id, MAX(fecha_asignacion) AS max_fecha "
-                            + "    FROM historial_jornadas "
-                            + "    WHERE pregunta_usada_id IS NOT NULL AND combo_id IS NOT NULL "
-                            + "      AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_PADRE:%' "
-                            + "    GROUP BY combo_id"
-                            + "  ) h2 ON h1.combo_id = h2.combo_id AND h1.fecha_asignacion = h2.max_fecha"
-                            + ") h ON c.id = h.combo_id "
-                            + "SET c.pregunta_usada_id = h.pregunta_usada_id "
-                            + "WHERE c.pregunta_usada_id IS NULL");
+        // El SET SESSION de un JdbcTemplate y el UPDATE del siguiente no comparten conexión:
+        // el backfill seguía esperando el lock wait de 50s. Aquí van en la misma conexión,
+        // con autocommit, y si no hay filas pendientes no se ejecuta ningún UPDATE.
+        rellenarPreguntaUsadaPorFila();
+    }
+
+    private void rellenarPreguntaUsadaPorFila() {
+        DataSource dataSource = jdbcTemplate.getDataSource();
+        if (dataSource == null) {
+            log.warn("[DB MIGRATION] Sin DataSource; se omite el relleno de combos.pregunta_usada_id.");
+            return;
+        }
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(true);
+            int timeoutAnterior = 50;
+            try (Statement leer = conn.createStatement();
+                 ResultSet rs = leer.executeQuery("SELECT @@SESSION.innodb_lock_wait_timeout")) {
+                if (rs.next() && rs.getInt(1) > 0) {
+                    timeoutAnterior = rs.getInt(1);
+                }
+            } catch (SQLException e) {
+                log.warn("[DB MIGRATION] No se pudo leer innodb_lock_wait_timeout; se omite el UPDATE: {}",
+                    e.getMessage());
+                return;
+            }
+            try (Statement session = conn.createStatement()) {
+                session.execute("SET SESSION innodb_lock_wait_timeout = 2");
+            } catch (SQLException e) {
+                log.warn("[DB MIGRATION] No se ajustó el timeout; se omite el UPDATE de pregunta_usada_id: {}",
+                    e.getMessage());
+                return;
+            }
+            try {
+                rellenarPreguntaUsadaEnConexion(conn);
+            } finally {
+                try (Statement session = conn.createStatement()) {
+                    session.execute("SET SESSION innodb_lock_wait_timeout = " + timeoutAnterior);
+                } catch (SQLException e) {
+                    log.warn("[DB MIGRATION] No se pudo restaurar innodb_lock_wait_timeout: {}", e.getMessage());
+                }
+            }
         } catch (Exception e) {
-            log.warn("[DB MIGRATION] No se pudo rellenar combos.pregunta_usada_id desde historial: {}", e.getMessage());
-        } finally {
-            restaurarLockWaitTimeout(lockTimeoutAnterior);
+            log.warn("[DB MIGRATION] No se pudo rellenar combos.pregunta_usada_id desde historial "
+                    + "(el arranque sigue, sin transacción abierta): {}", e.getMessage());
         }
     }
 
-    private void restaurarLockWaitTimeout(Integer lockTimeoutAnterior) {
-        if (lockTimeoutAnterior == null) {
+    private void rellenarPreguntaUsadaEnConexion(Connection conn) throws SQLException {
+        List<long[]> pendientes = new ArrayList<>();
+        String consulta =
+                "SELECT c.id, h.pregunta_usada_id "
+                        + "FROM combos c "
+                        + "INNER JOIN ("
+                        + "  SELECT h1.combo_id, h1.pregunta_usada_id "
+                        + "  FROM historial_jornadas h1 "
+                        + "  INNER JOIN ("
+                        + "    SELECT combo_id, MAX(fecha_asignacion) AS max_fecha "
+                        + "    FROM historial_jornadas "
+                        + "    WHERE pregunta_usada_id IS NOT NULL AND combo_id IS NOT NULL "
+                        + "      AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_PADRE:%' "
+                        + "    GROUP BY combo_id"
+                        + "  ) h2 ON h1.combo_id = h2.combo_id AND h1.fecha_asignacion = h2.max_fecha"
+                        + ") h ON c.id = h.combo_id "
+                        + "WHERE c.pregunta_usada_id IS NULL";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(consulta)) {
+            while (rs.next()) {
+                long comboId = rs.getLong(1);
+                long preguntaUsadaId = rs.getLong(2);
+                if (comboId == 0 || rs.wasNull()) {
+                    continue;
+                }
+                pendientes.add(new long[] { comboId, preguntaUsadaId });
+            }
+        }
+        if (pendientes.isEmpty()) {
+            log.info("[DB MIGRATION] combos.pregunta_usada_id ya está relleno. No se ejecuta UPDATE.");
             return;
         }
-        try {
-            jdbcTemplate.execute("SET SESSION innodb_lock_wait_timeout = " + lockTimeoutAnterior);
-        } catch (Exception e) {
-            log.warn("[DB MIGRATION] No se pudo restaurar innodb_lock_wait_timeout: {}", e.getMessage());
+        log.info("[DB MIGRATION] Rellenando pregunta_usada_id en {} combo(s), timeout 2s por fila.",
+            pendientes.size());
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE combos SET pregunta_usada_id = ? WHERE id = ? AND pregunta_usada_id IS NULL")) {
+            for (long[] fila : pendientes) {
+                ps.setLong(1, fila[1]);
+                ps.setLong(2, fila[0]);
+                ps.executeUpdate();
+            }
         }
     }
 

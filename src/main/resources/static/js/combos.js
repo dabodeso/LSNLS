@@ -1901,6 +1901,10 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
     
     // Si hay contexto de añadir pregunta a combo, hacer petición AJAX
     if (window.contextoAnadirPregunta) {
+        if (window.anadiendoPreguntaCombo) {
+            return;
+        }
+        window.anadiendoPreguntaCombo = true;
         const { comboId, nivel } = window.contextoAnadirPregunta;
         // Determinar el factor y la posicion (1=PM1, 2=PM2, 3=PM3) según el slot
         let factorMultiplicacion = 1;
@@ -1926,6 +1930,7 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
                 '¿Quieres continuar y cambiar su estado a APROBADA?'
             );
             if (!continuar) {
+                window.anadiendoPreguntaCombo = false;
                 return;
             }
         }
@@ -1943,6 +1948,7 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
             Toastify({ text: 'Error al añadir pregunta: ' + e.message, duration: 3000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' } }).showToast();
         })
         .finally(() => {
+            window.anadiendoPreguntaCombo = false;
             window.contextoAnadirPregunta = null;
             const modal = bootstrap.Modal.getInstance(document.getElementById('modal-selector-pregunta'));
             if (modal) modal.hide();

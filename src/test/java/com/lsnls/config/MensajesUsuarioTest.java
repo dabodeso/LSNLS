@@ -61,6 +61,20 @@ class MensajesUsuarioTest {
     }
 
     @Test
+    void bloqueo_noSeDisfrazaDeGenerico() {
+        RuntimeException raiz = new RuntimeException(
+            "Deadlock found when trying to get lock; try restarting transaction");
+        RuntimeException envuelta = new RuntimeException("could not execute statement", raiz);
+
+        assertTrue(MensajesUsuario.esBloqueo(envuelta));
+        assertEquals(MensajesUsuario.OCUPADA, MensajesUsuario.paraExcepcion(envuelta));
+        assertEquals(MensajesUsuario.OCUPADA, MensajesUsuario.paraExcepcion(
+            new RuntimeException("Lock wait timeout exceeded; try restarting transaction")));
+        assertTrue(MensajesUsuario.causaRaiz(envuelta).contains("Deadlock"));
+        assertEquals(MensajesUsuario.GENERICO, MensajesUsuario.sanitizar(raiz.getMessage()));
+    }
+
+    @Test
     void porHttp_cubreEstadosHabituales() {
         assertEquals(MensajesUsuario.SESION, MensajesUsuario.porHttp(401));
         assertEquals(MensajesUsuario.PERMISOS, MensajesUsuario.porHttp(403));

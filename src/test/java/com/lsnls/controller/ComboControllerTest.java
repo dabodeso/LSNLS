@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -386,6 +387,39 @@ class ComboControllerTest {
         ResponseEntity<?> response = comboController.agregarPregunta(1L, Collections.singletonMap("preguntaId", 2));
 
         assertEquals(400, response.getStatusCodeValue());
+        assertFalse(response.getBody().toString().contains("ocupada"));
+    }
+
+    @Test
+    void agregarPregunta_deadlockAnidado_diceOcupada() {
+        when(authService.canCreateCuestionario()).thenReturn(true);
+        when(comboService.estaAsignadoAJornada(1L)).thenReturn(false);
+        RuntimeException deadlock = new RuntimeException(
+            "Deadlock found when trying to get lock; try restarting transaction");
+        when(comboService.agregarPregunta(1L, 2L, 1, null))
+            .thenThrow(new RuntimeException("could not execute statement", deadlock));
+
+        ResponseEntity<?> response = comboController.agregarPregunta(1L, Collections.singletonMap("preguntaId", 2));
+
+        assertEquals(400, response.getStatusCodeValue());
+        String body = response.getBody().toString();
+        assertTrue(body.contains("ocupada un momento"));
+        assertFalse(body.contains("No se ha podido completar"));
+        assertFalse(body.contains("Deadlock"));
+    }
+
+    @Test
+    void agregarPregunta_lockWait_diceOcupada() {
+        when(authService.canCreateCuestionario()).thenReturn(true);
+        when(comboService.estaAsignadoAJornada(1L)).thenReturn(false);
+        when(comboService.agregarPregunta(1L, 2L, 1, null))
+            .thenThrow(new RuntimeException("Lock wait timeout exceeded; try restarting transaction"));
+
+        ResponseEntity<?> response = comboController.agregarPregunta(1L, Collections.singletonMap("preguntaId", 2));
+
+        assertEquals(400, response.getStatusCodeValue());
+        assertTrue(response.getBody().toString().contains("ocupada un momento"));
+        assertFalse(response.getBody().toString().contains("No se ha podido completar"));
     }
 
     @Test

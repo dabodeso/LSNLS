@@ -24,6 +24,7 @@ public final class MensajesUsuario {
     public static final String ARCHIVO_GRANDE = "El archivo es demasiado grande. El tamaño máximo permitido es 10 MB.";
     public static final String RELACIONADOS = "No se puede completar porque hay datos relacionados o duplicados.";
     public static final String OBLIGATORIO = "Falta un dato obligatorio. Revisa los campos e inténtalo de nuevo.";
+    public static final String OCUPADA = "La pregunta está ocupada un momento. Espera unos segundos y vuelve a intentarlo.";
 
     private static final Pattern EMOJIS = Pattern.compile(
             "[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{FE0F}\\x{200D}]");
@@ -81,6 +82,59 @@ public final class MensajesUsuario {
             return reserva;
         }
         return t;
+    }
+
+    /**
+     * Mensaje para el usuario. Un deadlock o lock wait no se disfraza de éxito
+     * ni del texto genérico: se pide reintentar porque la fila está ocupada.
+     */
+    public static String paraExcepcion(Throwable error) {
+        if (esBloqueo(error)) {
+            return OCUPADA;
+        }
+        return sanitizar(error == null ? null : error.getMessage());
+    }
+
+    public static boolean esBloqueo(Throwable error) {
+        Throwable actual = error;
+        int saltos = 0;
+        while (actual != null && saltos++ < 12) {
+            String mensaje = actual.getMessage();
+            if (mensaje != null) {
+                String lower = mensaje.toLowerCase(Locale.ROOT);
+                if (lower.contains("deadlock")
+                        || lower.contains("lock wait timeout")
+                        || lower.contains("could not obtain lock")
+                        || lower.contains("lock acquisition")) {
+                    return true;
+                }
+            }
+            String clase = actual.getClass().getSimpleName().toLowerCase(Locale.ROOT);
+            if (clase.contains("cannotacquirelock")
+                    || clase.contains("lockacquisition")
+                    || clase.contains("pessimisticlock")) {
+                return true;
+            }
+            Throwable siguiente = actual.getCause();
+            if (siguiente == actual) {
+                break;
+            }
+            actual = siguiente;
+        }
+        return false;
+    }
+
+    public static String causaRaiz(Throwable error) {
+        if (error == null) {
+            return "";
+        }
+        Throwable actual = error;
+        int saltos = 0;
+        while (actual.getCause() != null && actual.getCause() != actual && saltos++ < 12) {
+            actual = actual.getCause();
+        }
+        String mensaje = actual.getMessage();
+        return actual.getClass().getSimpleName() + ": " + (mensaje == null ? "" : mensaje);
     }
 
     public static String de(Throwable error, String accion) {

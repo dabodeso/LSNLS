@@ -184,6 +184,7 @@ public class ComboController {
     public ResponseEntity<?> agregarPregunta(
             @PathVariable Long comboId,
             @RequestBody Map<String, Object> request) {
+        Long preguntaId = null;
         try {
             if (!authService.canCreateCuestionario()) {
                 return ResponseEntity.status(403).body("No tienes permisos para agregar preguntas a combos. Solo usuarios con rol GUION o DIRECCION pueden agregar preguntas a combos.");
@@ -194,7 +195,7 @@ public class ComboController {
                 return ResponseEntity.status(409).body("Este combo está asignado a una jornada y no se puede modificar.");
             }
             
-            Long preguntaId = Long.valueOf(request.get("preguntaId").toString());
+            preguntaId = Long.valueOf(request.get("preguntaId").toString());
             Integer factorMultiplicacion = request.get("factorMultiplicacion") != null ? 
                 Integer.valueOf(request.get("factorMultiplicacion").toString()) : 1;
             Integer posicion = request.get("posicion") != null ?
@@ -208,9 +209,14 @@ public class ComboController {
                 return ResponseEntity.badRequest().body("Error al agregar pregunta: No se pudo completar la operación");
             }
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body("Error al agregar pregunta: " + MensajesUsuario.sanitizar(e.getMessage()));
+            log.error("[AGREGAR PREGUNTA] comboId={} preguntaId={} causa={}",
+                comboId, preguntaId, MensajesUsuario.causaRaiz(e), e);
+            return ResponseEntity.badRequest().body("Error al agregar pregunta: " + MensajesUsuario.paraExcepcion(e));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error interno del servidor: " + MensajesUsuario.sanitizar(e.getMessage()));
+            log.error("[AGREGAR PREGUNTA] comboId={} preguntaId={} causa={}",
+                comboId, preguntaId, MensajesUsuario.causaRaiz(e), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body("Error interno del servidor: " + MensajesUsuario.paraExcepcion(e));
         }
     }
 

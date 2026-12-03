@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.HashSet;
@@ -430,100 +431,155 @@ public class ComboService {
     public boolean agregarPregunta(Long comboId, Long preguntaId, Integer factorMultiplicacion, Integer posicion) {
         Optional<Combo> comboOpt = comboRepository.findById(comboId);
         Optional<Pregunta> preguntaOpt = preguntaRepository.findById(preguntaId);
-        
-        if (comboOpt.isPresent() && preguntaOpt.isPresent()) {
-            Combo combo = comboOpt.get();
-            Pregunta pregunta = preguntaOpt.get();
-            preguntaService.sincronizarEstadoDesdeBase(pregunta);
 
-            boolean sobranteReciclaje = preguntaService.esSobranteDeReciclaje(preguntaId);
-            boolean conservarLiberada = (combo.getPreguntaUsadaId() != null
-                    && !combo.getPreguntaUsadaId().equals(preguntaId))
-                || preguntaService.comboRecicladoConservaPregunta(comboId, preguntaId);
+        if (comboOpt.isEmpty() || preguntaOpt.isEmpty()) {
+            return false;
+        }
+        Combo combo = comboOpt.get();
+        Pregunta pregunta = preguntaOpt.get();
+        preguntaService.sincronizarEstadoDesdeBase(pregunta);
+        // Si la entidad sigue managed y sucia, el auto-flush de los SELECT siguientes
+        // escribe preguntas. Luego el INSERT de combos_preguntas toma un lock compartido
+        // de la FK y el UPDATE pide el exclusivo: dos POST de la misma pregunta deadlockean.
+        entityManager.detach(pregunta);
 
-            // Aprobada o verificada (se promociona a aprobada). Comparar por name() (DevTools-safe).
-            // Un sobrante de reciclaje o una liberada se tratan como aprobada aunque el enum
-            // en memoria siguiera en usada.
-            Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
-            boolean liberada = pregunta.getEstadoDisponibilidad() != null
-                    && pregunta.getEstadoDisponibilidad().esLiberada();
-            if (estadoActual != null && estadoActual.esVerificada()) {
-                entityManager.createNativeQuery(
-                        "UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'")
-                    .setParameter(1, preguntaId)
-                    .executeUpdate();
-                pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
-                entityManager.flush();
-            } else if (estadoActual == null || !estadoActual.esAprobada()) {
-                if (sobranteReciclaje || liberada) {
-                    log.info("[AGREGAR PREGUNTA] Pregunta {} reutilizable (sobranteReciclaje={}, liberada={}): "
-                            + "estado en memoria {} se trata como aprobada",
-                        preguntaId, sobranteReciclaje, liberada,
-                        estadoActual != null ? estadoActual.name() : "null");
-                    pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
-                    pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
-                } else {
-                    String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
-                    throw new RuntimeException(
-                        "La pregunta debe estar aprobada o verificada para ser agregada a un combo (estado actual: "
-                            + estadoTxt + ")");
-                }
-            }
-            
-            // Verificar que la pregunta está disponible o liberada
-            // Tratar null como disponible para compatibilidad con datos antiguos
+        boolean sobranteReciclaje = preguntaService.esSobranteDeReciclaje(preguntaId);
+        boolean conservarLiberada = (combo.getPreguntaUsadaId() != null
+                && !combo.getPreguntaUsadaId().equals(preguntaId))
+            || preguntaService.comboRecicladoConservaPregunta(comboId, preguntaId);
+
+        // Aprobada o verificada. Un sobrante o una liberada se aceptan aunque el enum
+        // en memoria siguiera en usada. No se muta la entidad: un setter la dejaría sucia
+        // y Hibernate emitiría un segundo UPDATE de la misma fila.
+        Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
+        boolean liberada = pregunta.getEstadoDisponibilidad() != null
+                && pregunta.getEstadoDisponibilidad().esLiberada();
+        boolean reutilizable = sobranteReciclaje || liberada;
+        boolean estadoOk = estadoActual != null && estadoActual.permiteAsignacionAGrupo();
+        if (!estadoOk && !reutilizable) {
+            String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
+            throw new RuntimeException(
+                "La pregunta debe estar aprobada o verificada para ser agregada a un combo (estado actual: "
+                    + estadoTxt + ")");
+        }
+        if (!estadoOk && reutilizable) {
+            log.info("[AGREGAR PREGUNTA] Pregunta {} reutilizable (sobranteReciclaje={}, liberada={}): "
+                    + "estado en memoria {} se trata como aprobada",
+                preguntaId, sobranteReciclaje, liberada,
+                estadoActual != null ? estadoActual.name() : "null");
+        }
+
+        // disponible: no reutilizar si sigue en un junction.
+        // liberada o sobrante de reciclaje: el enlace al padre puede quedarse.
+        if (!reutilizable) {
             if (pregunta.getEstadoDisponibilidad() != null
                     && !pregunta.getEstadoDisponibilidad().permiteReasignacion()) {
                 throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
             }
-
-            // disponible: no reutilizar si sigue en un junction.
-            // liberada: sí (p. ej. no usada de un reciclaje cuyo hijo se abandonó).
             if (preguntaService.bloqueaReasignacionPorEnlace(preguntaId, pregunta.getEstadoDisponibilidad())) {
                 throw new RuntimeException(
                     "La pregunta " + preguntaId + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
             }
-            
-            // Verificar que la pregunta no est? ya en este combo
-            PreguntaCombo.PreguntaComboId checkId = new PreguntaCombo.PreguntaComboId();
-            checkId.setPreguntaId(preguntaId);
-            checkId.setComboId(comboId);
-            
-            if (preguntaComboRepository.existsById(checkId)) {
-                throw new RuntimeException("La pregunta ya est? agregada a este combo");
-            }
-            
-            // Crear la relaci?n pregunta-combo
-            PreguntaCombo pc = new PreguntaCombo();
-            PreguntaCombo.PreguntaComboId id = new PreguntaCombo.PreguntaComboId();
-            id.setPreguntaId(preguntaId);
-            id.setComboId(comboId);
-            
-            pc.setId(id);
-            pc.setPregunta(pregunta);
-            pc.setCombo(combo);
-            pc.setFactorMultiplicacion(factorMultiplicacion != null ? factorMultiplicacion.toString() : "1");
-            pc.setPosicion(posicion);
-            
-            // Guardar la relaci?n en la base de datos
-            preguntaComboRepository.save(pc);
+        }
 
-            // El padre reciclado conserva las no usadas: no volver a marcarlas usadas al guardar.
-            if (conservarLiberada) {
+        PreguntaCombo.PreguntaComboId checkId = new PreguntaCombo.PreguntaComboId();
+        checkId.setPreguntaId(preguntaId);
+        checkId.setComboId(comboId);
+        if (preguntaComboRepository.existsById(checkId)) {
+            throw new RuntimeException("La pregunta ya est? agregada a este combo");
+        }
+
+        Integer timeoutAnterior = leerLockTimeoutSeguro();
+        boolean timeoutAcortado = false;
+        try {
+            if (timeoutAnterior != null && timeoutAnterior > 3) {
+                fijarLockTimeout(3);
+                timeoutAcortado = true;
+            }
+            // Una sola escritura de la fila, y siempre ANTES del INSERT.
+            // Asignar al combo nuevo la marca usada. El padre reciclado, si esta
+            // pregunta no es la consumida, la deja aprobada y liberada.
+            String sqlEstado = conservarLiberada
+                ? "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?"
+                : "UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' WHERE id = ?";
+            entityManager.createNativeQuery(sqlEstado)
+                .setParameter(1, preguntaId)
+                .executeUpdate();
+            insertarPreguntaCombo(comboId, preguntaId, factorMultiplicacion, posicion);
+            return true;
+        } finally {
+            if (timeoutAcortado) {
+                try {
+                    fijarLockTimeout(timeoutAnterior);
+                } catch (RuntimeException e) {
+                    log.warn("[AGREGAR PREGUNTA] No se pudo restaurar innodb_lock_wait_timeout: {}", e.getMessage());
+                }
+            }
+        }
+    }
+
+    /**
+     * INSERT nativo: no pasa por el action queue de Hibernate, que insertaría la
+     * junction (lock S de la FK) antes del UPDATE de la pregunta.
+     */
+    private void insertarPreguntaCombo(Long comboId, Long preguntaId, Integer factorMultiplicacion, Integer posicion) {
+        String factor = factorMultiplicacion != null ? factorMultiplicacion.toString() : "1";
+        try {
+            if (posicion == null) {
                 entityManager.createNativeQuery(
-                    "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?")
+                        "INSERT INTO combos_preguntas (pregunta_id, combo_id, factor_multiplicacion) VALUES (?, ?, ?)")
                     .setParameter(1, preguntaId)
+                    .setParameter(2, comboId)
+                    .setParameter(3, factor)
                     .executeUpdate();
-                pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
-                pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
             } else {
                 entityManager.createNativeQuery(
-                    "UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' WHERE id = ?")
+                        "INSERT INTO combos_preguntas (pregunta_id, combo_id, factor_multiplicacion, posicion) VALUES (?, ?, ?, ?)")
                     .setParameter(1, preguntaId)
+                    .setParameter(2, comboId)
+                    .setParameter(3, factor)
+                    .setParameter(4, posicion)
                     .executeUpdate();
             }
-            
-            return true;
+        } catch (RuntimeException e) {
+            if (mensajeContiene(e, "duplicate")) {
+                throw new RuntimeException("La pregunta ya está agregada a este combo");
+            }
+            throw e;
+        }
+    }
+
+    private Integer leerLockTimeoutSeguro() {
+        try {
+            Object value = entityManager.createNativeQuery("SELECT @@SESSION.innodb_lock_wait_timeout")
+                .getSingleResult();
+            if (value instanceof Number) {
+                int segundos = ((Number) value).intValue();
+                return segundos > 0 ? segundos : null;
+            }
+        } catch (RuntimeException e) {
+            log.warn("[AGREGAR PREGUNTA] No se pudo leer innodb_lock_wait_timeout: {}", e.getMessage());
+        }
+        return null;
+    }
+
+    private void fijarLockTimeout(int segundos) {
+        entityManager.createNativeQuery("SET SESSION innodb_lock_wait_timeout = " + segundos).executeUpdate();
+    }
+
+    private static boolean mensajeContiene(Throwable error, String fragmento) {
+        Throwable actual = error;
+        int saltos = 0;
+        while (actual != null && saltos++ < 12) {
+            String mensaje = actual.getMessage();
+            if (mensaje != null && mensaje.toLowerCase(Locale.ROOT).contains(fragmento)) {
+                return true;
+            }
+            Throwable siguiente = actual.getCause();
+            if (siguiente == actual) {
+                break;
+            }
+            actual = siguiente;
         }
         return false;
     }

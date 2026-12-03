@@ -42,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -246,7 +247,8 @@ class ComboServiceTest {
         when(preguntaComboRepository.existsById(any())).thenReturn(false);
 
         assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
-        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
+        verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains("INSERT INTO combos_preguntas"));
+        verify(preguntaComboRepository, never()).save(any(PreguntaCombo.class));
     }
 
     @Test
@@ -266,8 +268,9 @@ class ComboServiceTest {
         when(preguntaComboRepository.existsById(any())).thenReturn(false);
 
         assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
-        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
+        verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains("INSERT INTO combos_preguntas"));
         verify(nativeQuery, atLeastOnce()).executeUpdate();
+        verify(preguntaComboRepository, never()).save(any(PreguntaCombo.class));
     }
 
     @Test
@@ -277,12 +280,19 @@ class ComboServiceTest {
         when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
         when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
         when(preguntaComboRepository.existsById(any())).thenReturn(false);
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return nativeQuery;
+        });
 
         assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
-        assertEquals(Pregunta.EstadoPregunta.aprobada, p.getEstado());
-        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
-        verify(nativeQuery, atLeastOnce()).executeUpdate();
-        verify(entityManager, atLeastOnce()).flush();
+        assertEquals(Pregunta.EstadoPregunta.verificada, p.getEstado());
+        assertEquals(1, sqls.stream().filter(sql -> sql.startsWith("UPDATE preguntas")).count());
+        assertTrue(sqls.stream().anyMatch(sql -> sql.contains("estado = 'usada'")));
+        assertFalse(sqls.stream().anyMatch(sql -> sql.contains("estado = 'verificada'")));
+        assertTrue(indiceUpdatePreguntas(sqls) < indiceInsertCombo(sqls));
+        verify(preguntaComboRepository, never()).save(any(PreguntaCombo.class));
     }
 
     @Test
@@ -294,7 +304,8 @@ class ComboServiceTest {
         when(preguntaComboRepository.existsById(any())).thenReturn(false);
 
         assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
-        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
+        verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains("INSERT INTO combos_preguntas"));
+        verify(preguntaComboRepository, never()).save(any(PreguntaCombo.class));
     }
 
     @Test
@@ -318,9 +329,19 @@ class ComboServiceTest {
         when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
         when(preguntaService.esSobranteDeReciclaje(5L)).thenReturn(true);
         when(preguntaComboRepository.existsById(any())).thenReturn(false);
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return nativeQuery;
+        });
 
         assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
-        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
+        verify(entityManager).detach(p);
+        assertEquals(1, sqls.stream().filter(sql -> sql.startsWith("UPDATE preguntas")).count());
+        assertTrue(sqls.stream().anyMatch(sql -> sql.contains("estado = 'usada'")));
+        assertFalse(sqls.stream().anyMatch(sql -> sql.contains("estado_disponibilidad = 'liberada'")));
+        assertTrue(indiceUpdatePreguntas(sqls) < indiceInsertCombo(sqls));
+        verify(preguntaComboRepository, never()).save(any(PreguntaCombo.class));
     }
 
     @Test
@@ -340,8 +361,11 @@ class ComboServiceTest {
         });
 
         assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertEquals(1, sqls.stream().filter(sql -> sql.startsWith("UPDATE preguntas")).count());
         assertTrue(sqls.stream().anyMatch(sql -> sql.contains("estado_disponibilidad = 'liberada'")));
         assertFalse(sqls.stream().anyMatch(sql -> sql.contains("estado = 'usada'")));
+        assertTrue(indiceUpdatePreguntas(sqls) < indiceInsertCombo(sqls));
+        verify(preguntaComboRepository, never()).save(any(PreguntaCombo.class));
     }
 
     @Test
@@ -356,7 +380,62 @@ class ComboServiceTest {
         when(nativeQuery.executeUpdate()).thenReturn(1);
 
         assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
-        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
+        verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains("INSERT INTO combos_preguntas"));
+        verify(preguntaComboRepository, never()).save(any(PreguntaCombo.class));
+    }
+
+    @Test
+    void agregarPregunta_duplicadaEnInsert_mensajeClaro() {
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(preguntaNivel5(5L)));
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+        when(nativeQuery.executeUpdate()).thenReturn(1).thenThrow(
+            new RuntimeException("could not execute statement",
+                new RuntimeException("Duplicate entry '1-5' for key 'PRIMARY'")));
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+            () -> comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertTrue(ex.getMessage().contains("ya est"));
+    }
+
+    @Test
+    void agregarPregunta_acortaLockTimeoutSoloDuranteLaEscritura() {
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(preguntaNivel5(5L)));
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+        when(nativeQuery.getSingleResult()).thenReturn(50);
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return nativeQuery;
+        });
+
+        assertTrue(comboService.agregarPregunta(1L, 5L, null, null));
+
+        int acorta = sqls.indexOf("SET SESSION innodb_lock_wait_timeout = 3");
+        int restaura = sqls.indexOf("SET SESSION innodb_lock_wait_timeout = 50");
+        assertTrue(acorta >= 0 && acorta < indiceUpdatePreguntas(sqls));
+        assertTrue(restaura > indiceInsertCombo(sqls));
+        assertTrue(sqls.stream().anyMatch(sql ->
+            sql.startsWith("INSERT INTO combos_preguntas (pregunta_id, combo_id, factor_multiplicacion) VALUES")));
+    }
+
+    private static int indiceUpdatePreguntas(java.util.List<String> sqls) {
+        for (int i = 0; i < sqls.size(); i++) {
+            if (sqls.get(i).startsWith("UPDATE preguntas")) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static int indiceInsertCombo(java.util.List<String> sqls) {
+        for (int i = 0; i < sqls.size(); i++) {
+            if (sqls.get(i).startsWith("INSERT INTO combos_preguntas")) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     @Test

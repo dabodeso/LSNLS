@@ -45,6 +45,10 @@ assert.ok(
   'combos.js confirma y normaliza estado verificada antes de asignar'
 );
 assert.ok(
+  combos.includes('anadiendoPreguntaCombo'),
+  'combos.js ignora un segundo alta mientras el POST anterior sigue en curso'
+);
+assert.ok(
   cuestionarios.includes('function normalizarEstadoPregunta')
     && cuestionarios.includes("estadoNorm === 'verificada'"),
   'cuestionarios.js confirma y normaliza estado verificada antes de asignar'
@@ -54,12 +58,12 @@ const staticDir = path.resolve(__dirname, '../../main/resources/static');
 const combosHtml = fs.readFileSync(path.join(staticDir, 'combos.html'), 'utf8');
 const cuestionariosHtml = fs.readFileSync(path.join(staticDir, 'cuestionarios.html'), 'utf8');
 assert.ok(
-  combosHtml.includes('js/combos.js?v=20261203-verificada-asignar'),
-  'combos.html debe cache-bustear combos.js tras el fix de verificada'
+  combosHtml.includes('js/combos.js?v=20261203-lock-add'),
+  'combos.html debe cache-bustear combos.js tras el fix del deadlock al añadir'
 );
 assert.ok(
-  cuestionariosHtml.includes('js/cuestionarios.js?v=20261203-verificada-asignar'),
-  'cuestionarios.html debe cache-bustear cuestionarios.js tras el fix de verificada'
+  cuestionariosHtml.includes('js/cuestionarios.js?v=20261203-estado-mysql'),
+  'cuestionarios.html debe cache-bustear cuestionarios.js'
 );
 
 console.log('OK borrador completo contratos');
