@@ -1597,8 +1597,13 @@ public class JornadaService {
         if (filaCombo != null) {
             accionesUndo.add(UndoService.accionInsertarFila("combos", filaCombo));
         }
+        List<Long> preguntaIds = new ArrayList<>();
         for (Map<String, Object> fila : undoService.snapshotFilas("combos_preguntas", "combo_id", comboHijoId)) {
             accionesUndo.add(UndoService.accionInsertarFila("combos_preguntas", fila));
+            Object preguntaIdValor = fila.get("pregunta_id");
+            if (preguntaIdValor instanceof Number) {
+                preguntaIds.add(((Number) preguntaIdValor).longValue());
+            }
         }
         for (Map<String, Object> fila : historialHijoReciclaje) {
             accionesUndo.add(UndoService.accionInsertarFila("historial_jornadas", fila));
@@ -1607,7 +1612,6 @@ public class JornadaService {
             accionesUndo.add(UndoService.accionInsertarFila("historial_jornadas", fila));
         }
 
-        List<Long> preguntaIds = new ArrayList<>();
         comboRepository.findById(comboHijoId).ifPresent(hijo -> {
             if (hijo.getPreguntas() == null) {
                 return;
@@ -1617,7 +1621,9 @@ public class JornadaService {
                     continue;
                 }
                 Long preguntaId = pc.getPregunta().getId();
-                preguntaIds.add(preguntaId);
+                if (!preguntaIds.contains(preguntaId)) {
+                    preguntaIds.add(preguntaId);
+                }
                 Map<String, Object> camposPrevios = new LinkedHashMap<>();
                 camposPrevios.put("estado",
                     pc.getPregunta().getEstado() != null ? pc.getPregunta().getEstado().name() : null);
@@ -1642,10 +1648,15 @@ public class JornadaService {
                 .setParameter(2, comboPadreId)
                 .executeUpdate();
         }
+        entityManager.createNativeQuery("DELETE FROM combos_preguntas WHERE combo_id = ?")
+            .setParameter(1, comboHijoId)
+            .executeUpdate();
+        entityManager.flush();
         comboRepository.deleteById(comboHijoId);
         entityManager.flush();
-        // Solo las preguntas exclusivas del hijo quedan liberadas; las compartidas con el padre siguen usadas
-        preguntaService.liberarSiQuedanSinAsignacion(preguntaIds);
+        // Las no usadas del reciclaje (las del hijo) vuelven a aprobada+liberada aunque
+        // sigan en el padre; liberada permite reasignarlas. La usada del padre no viene aquí.
+        preguntaService.liberarParaReasignacion(preguntaIds);
         if (comboPadreId != null) {
             final Long padreId = comboPadreId;
             comboRepository.findById(padreId).ifPresent(padre -> {

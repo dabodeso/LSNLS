@@ -25,8 +25,10 @@ import javax.persistence.TypedQuery;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -40,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -80,6 +83,8 @@ class CuestionarioServiceTest {
         when(nativeQuery.executeUpdate()).thenReturn(1);
 
         when(preguntaService.estaAsignadaEnComboOCuestionario(nullable(Long.class))).thenReturn(false);
+        when(preguntaService.bloqueaReasignacionPorEnlace(nullable(Long.class), nullable(com.lsnls.entity.Pregunta.EstadoDisponibilidad.class)))
+            .thenReturn(false);
         when(undoService.snapshotFila(anyString(), any())).thenReturn(Collections.singletonMap("id", 1L));
         when(undoService.snapshotFilas(anyString(), anyString(), any())).thenReturn(Collections.emptyList());
         when(cuestionarioRepository.save(any(Cuestionario.class))).thenAnswer(inv -> {
@@ -338,10 +343,17 @@ class CuestionarioServiceTest {
         pc.setPregunta(p);
         c.setPreguntas(new HashSet<>(Collections.singletonList(pc)));
         when(cuestionarioRepository.findById(1L)).thenReturn(Optional.of(c));
+        Map<String, Object> filaCp = new HashMap<>();
+        filaCp.put("cuestionario_id", 1L);
+        filaCp.put("pregunta_id", 7L);
+        when(undoService.snapshotFilas(eq("cuestionarios_preguntas"), eq("cuestionario_id"), eq(1L)))
+            .thenReturn(Collections.singletonList(filaCp));
 
         cuestionarioService.eliminar(1L);
 
+        verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains("DELETE FROM cuestionarios_preguntas"));
         verify(cuestionarioRepository).deleteById(1L);
+        verify(preguntaService).liberarSiQuedanSinAsignacion(Collections.singletonList(7L));
         verify(undoService).registrar(eq("eliminar_cuestionario"), anyString(), any());
     }
 

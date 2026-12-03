@@ -283,7 +283,7 @@ public class CuestionarioService {
             throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
         }
 
-        if (preguntaService.estaAsignadaEnComboOCuestionario(preguntaId)) {
+        if (preguntaService.bloqueaReasignacionPorEnlace(preguntaId, pregunta.getEstadoDisponibilidad())) {
             throw new RuntimeException(
                 "La pregunta " + preguntaId + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
         }
@@ -353,7 +353,8 @@ public class CuestionarioService {
                 .setParameter(1, cuestionarioId)
                 .setParameter(2, preguntaId)
                 .executeUpdate();
-            
+            entityManager.flush();
+
             preguntaService.liberarSiQuedaSinAsignacion(preguntaId);
             
             return filasEliminadas > 0;
@@ -410,18 +411,30 @@ public class CuestionarioService {
         if (filaCuestionario != null) {
             accionesUndo.add(UndoService.accionInsertarFila("cuestionarios", filaCuestionario));
         }
+        List<Long> preguntaIds = new ArrayList<>();
         for (Map<String, Object> fila : undoService.snapshotFilas("cuestionarios_preguntas", "cuestionario_id", id)) {
             accionesUndo.add(UndoService.accionInsertarFila("cuestionarios_preguntas", fila));
+            Object preguntaIdValor = fila.get("pregunta_id");
+            if (preguntaIdValor instanceof Number) {
+                preguntaIds.add(((Number) preguntaIdValor).longValue());
+            }
         }
         for (Map<String, Object> fila : undoService.snapshotFilas("historial_jornadas", "cuestionario_id", id)) {
             accionesUndo.add(UndoService.accionInsertarFila("historial_jornadas", fila));
         }
         if (cuestionario.getPreguntas() != null) {
             for (PreguntaCuestionario pc : cuestionario.getPreguntas()) {
+                if (pc.getPregunta() == null || pc.getPregunta().getId() == null) {
+                    continue;
+                }
+                Long preguntaId = pc.getPregunta().getId();
+                if (!preguntaIds.contains(preguntaId)) {
+                    preguntaIds.add(preguntaId);
+                }
                 Map<String, Object> camposPrevios = new HashMap<>();
                 camposPrevios.put("estado", pc.getPregunta().getEstado() != null ? pc.getPregunta().getEstado().name() : null);
                 camposPrevios.put("estado_disponibilidad", pc.getPregunta().getEstadoDisponibilidad() != null ? pc.getPregunta().getEstadoDisponibilidad().name() : null);
-                accionesUndo.add(UndoService.accionActualizarCampos("preguntas", pc.getPregunta().getId(), camposPrevios));
+                accionesUndo.add(UndoService.accionActualizarCampos("preguntas", preguntaId, camposPrevios));
             }
         }
 
@@ -452,15 +465,13 @@ public class CuestionarioService {
             log.warn("Advertencia: No se pudieron eliminar algunos registros del historial para el cuestionario " + id + ": " + e.getMessage());
         }
 
-        List<Long> preguntaIds = new ArrayList<>();
+        entityManager.createNativeQuery("DELETE FROM cuestionarios_preguntas WHERE cuestionario_id = ?")
+            .setParameter(1, id)
+            .executeUpdate();
         if (cuestionario.getPreguntas() != null) {
-            for (PreguntaCuestionario pc : cuestionario.getPreguntas()) {
-                if (pc.getPregunta() != null && pc.getPregunta().getId() != null) {
-                    preguntaIds.add(pc.getPregunta().getId());
-                }
-            }
+            cuestionario.getPreguntas().clear();
         }
-
+        entityManager.flush();
         cuestionarioRepository.deleteById(id);
         entityManager.flush();
         preguntaService.liberarSiQuedanSinAsignacion(preguntaIds);
@@ -755,7 +766,7 @@ public class CuestionarioService {
                 pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.liberada) {
                 throw new IllegalArgumentException(mensajePreguntaNoAsignable(pregunta));
             }
-            if (preguntaService.estaAsignadaEnComboOCuestionario(pregunta.getId())) {
+            if (preguntaService.bloqueaReasignacionPorEnlace(pregunta.getId(), pregunta.getEstadoDisponibilidad())) {
                 throw new IllegalArgumentException(
                     "La pregunta " + pregunta.getId() + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
             }

@@ -55,6 +55,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -1064,16 +1065,20 @@ class JornadaServiceTest {
         when(undoService.snapshotFilas(eq("historial_jornadas"), eq("combo_id"), eq(3L)))
                 .thenReturn(Collections.singletonList(histPadre));
         when(undoService.snapshotFila(eq("combos"), eq(9L))).thenReturn(filaCombo);
+        Map<String, Object> filaCp = new HashMap<>();
+        filaCp.put("combo_id", 9L);
+        filaCp.put("pregunta_id", 77L);
         when(undoService.snapshotFilas(eq("combos_preguntas"), eq("combo_id"), eq(9L)))
-                .thenReturn(Collections.emptyList());
+                .thenReturn(Collections.singletonList(filaCp));
         when(comboRepository.findById(9L)).thenReturn(Optional.of(hijo));
         when(comboRepository.findById(3L)).thenReturn(Optional.of(padre));
         when(nativeQuery.executeUpdate()).thenReturn(1);
 
         jornadaService.cancelarReciclajeCombo(1L, 9L);
 
+        verify(entityManager, atLeastOnce()).createNativeQuery(contains("DELETE FROM combos_preguntas"));
         verify(comboRepository).deleteById(9L);
-        verify(preguntaService).liberarSiQuedanSinAsignacion(Collections.singletonList(77L));
+        verify(preguntaService).liberarParaReasignacion(Collections.singletonList(77L));
         assertNull(padre.getPreguntaUsadaId());
         verify(undoService).registrar(eq("cancelar_reciclaje_combo"), anyString(), any());
     }

@@ -24,6 +24,7 @@ import javax.persistence.EntityManager;
 import javax.persistence.Query;
 import javax.persistence.TypedQuery;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +82,8 @@ class ComboServiceTest {
         when(nativeQuery.executeUpdate()).thenReturn(1);
 
         when(preguntaService.estaAsignadaEnComboOCuestionario(nullable(Long.class))).thenReturn(false);
+        when(preguntaService.bloqueaReasignacionPorEnlace(nullable(Long.class), nullable(Pregunta.EstadoDisponibilidad.class)))
+            .thenReturn(false);
         when(undoService.snapshotFila(anyString(), any())).thenReturn(Collections.singletonMap("id", 1L));
         when(undoService.snapshotFilas(anyString(), anyString(), any())).thenReturn(Collections.emptyList());
         when(comboRepository.save(any(Combo.class))).thenAnswer(inv -> {
@@ -280,16 +283,18 @@ class ComboServiceTest {
     }
 
     @Test
-    void agregarPregunta_liberadaPeroAunEnJunctionBloquea() {
+    void agregarPregunta_liberadaAunqueSigaEnJunctionPermite() {
         Pregunta p = preguntaNivel5(5L);
         p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
         when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
         when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
-        when(preguntaService.estaAsignadaEnComboOCuestionario(5L)).thenReturn(true);
+        when(preguntaService.bloqueaReasignacionPorEnlace(eq(5L), eq(Pregunta.EstadoDisponibilidad.liberada)))
+            .thenReturn(false);
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+        when(nativeQuery.executeUpdate()).thenReturn(1);
 
-        RuntimeException ex = assertThrows(RuntimeException.class,
-            () -> comboService.agregarPregunta(1L, 5L, 2, 1));
-        assertTrue(ex.getMessage().contains("ya está asignada"));
+        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
+        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
     }
 
     @Test
@@ -440,11 +445,53 @@ class ComboServiceTest {
         pc.setPregunta(p);
         c.setPreguntas(new HashSet<>(Collections.singletonList(pc)));
         when(comboRepository.findById(1L)).thenReturn(Optional.of(c));
+        Map<String, Object> filaCp = new HashMap<>();
+        filaCp.put("combo_id", 1L);
+        filaCp.put("pregunta_id", 8L);
+        when(undoService.snapshotFilas(eq("combos_preguntas"), eq("combo_id"), eq(1L)))
+            .thenReturn(Collections.singletonList(filaCp));
 
         comboService.eliminar(1L);
 
+        verify(nativeQuery, atLeastOnce()).executeUpdate();
+        verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains("DELETE FROM combos_preguntas"));
         verify(comboRepository).deleteById(1L);
+        verify(preguntaService).liberarSiQuedanSinAsignacion(Collections.singletonList(8L));
         verify(undoService).registrar(eq("eliminar_combo"), anyString(), any());
+    }
+
+    @Test
+    void eliminar_comboDerivado_limpiaPadreYliberaParaReasignacion() {
+        Combo hijo = comboBase();
+        hijo.setId(9L);
+        hijo.setEstado(EstadoCombo.borrador);
+        Pregunta p = preguntaNivel5(77L);
+        PreguntaCombo pc = new PreguntaCombo();
+        pc.setPregunta(p);
+        hijo.setPreguntas(new HashSet<>(Collections.singletonList(pc)));
+        when(comboRepository.findById(9L)).thenReturn(Optional.of(hijo));
+        Combo padre = comboBase();
+        padre.setId(3L);
+        padre.setPreguntaUsadaId(10L);
+        when(comboRepository.findById(3L)).thenReturn(Optional.of(padre));
+        Map<String, Object> filaCp = new HashMap<>();
+        filaCp.put("combo_id", 9L);
+        filaCp.put("pregunta_id", 77L);
+        when(undoService.snapshotFilas(eq("combos_preguntas"), eq("combo_id"), eq(9L)))
+            .thenReturn(Collections.singletonList(filaCp));
+        when(nativeQuery.getResultList())
+            .thenReturn(Collections.singletonList("RECICLAJE_PARCIAL_COMBO_HIJO;PADRE:3"))
+            .thenReturn(Collections.emptyList());
+        when(nativeQuery.getSingleResult()).thenReturn(1L);
+
+        comboService.eliminar(9L);
+
+        verify(preguntaService).liberarParaReasignacion(Collections.singletonList(77L));
+        verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains(
+            "RECICLAJE_PARCIAL_COMBO_PADRE:%"));
+        verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains(
+            "pregunta_usada_id = NULL"));
+        verify(comboRepository).deleteById(9L);
     }
 
     @Test

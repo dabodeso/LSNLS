@@ -269,16 +269,61 @@ class PreguntaServiceTest {
 
     @Test
     void liberarSiQuedaSinAsignacion_liberaCuandoNoHayJunctions() {
-        when(typedQuery.getSingleResult()).thenReturn(0L, 0L);
+        when(nativeQuery.getSingleResult()).thenReturn(0L, 0L);
         preguntaService.liberarSiQuedaSinAsignacion(42L);
+        verify(entityManager).createNativeQuery(org.mockito.ArgumentMatchers.contains(
+            "estado = CASE WHEN estado = 'usada' THEN 'aprobada' ELSE estado END"));
+        verify(entityManager).createNativeQuery(org.mockito.ArgumentMatchers.contains(
+            "estado_disponibilidad = 'liberada'"));
         verify(nativeQuery).executeUpdate();
     }
 
     @Test
     void liberarSiQuedaSinAsignacion_noLiberaSiSigueEnCombo() {
-        when(typedQuery.getSingleResult()).thenReturn(1L);
+        when(nativeQuery.getSingleResult()).thenReturn(1L);
         preguntaService.liberarSiQuedaSinAsignacion(42L);
         verify(nativeQuery, never()).executeUpdate();
+    }
+
+    @Test
+    void liberarSiQuedanSinAsignacion_liberaListaHuérfanas() {
+        when(nativeQuery.getSingleResult()).thenReturn(0L, 0L, 0L, 0L);
+        preguntaService.liberarSiQuedanSinAsignacion(Arrays.asList(10L, 11L));
+        verify(nativeQuery, org.mockito.Mockito.times(2)).executeUpdate();
+    }
+
+    @Test
+    void estaAsignadaEnComboOCuestionario_trueSiHayCombo() {
+        when(nativeQuery.getSingleResult()).thenReturn(2L);
+        assertTrue(preguntaService.estaAsignadaEnComboOCuestionario(5L));
+    }
+
+    @Test
+    void estaAsignadaEnComboOCuestionario_falseSiSinJunctions() {
+        when(nativeQuery.getSingleResult()).thenReturn(0L, 0L);
+        assertFalse(preguntaService.estaAsignadaEnComboOCuestionario(5L));
+    }
+
+    @Test
+    void liberarParaReasignacion_fuerzaAunqueSigaEnCombo() {
+        preguntaService.liberarParaReasignacion(Collections.singletonList(42L));
+        verify(entityManager).createNativeQuery(org.mockito.ArgumentMatchers.contains(
+            "estado_disponibilidad = 'liberada'"));
+        verify(nativeQuery).executeUpdate();
+    }
+
+    @Test
+    void bloqueaReasignacionPorEnlace_liberadaNoBloquea() {
+        when(nativeQuery.getSingleResult()).thenReturn(3L);
+        assertFalse(preguntaService.bloqueaReasignacionPorEnlace(
+            5L, EstadoDisponibilidad.liberada));
+    }
+
+    @Test
+    void bloqueaReasignacionPorEnlace_disponibleConJunctionBloquea() {
+        when(nativeQuery.getSingleResult()).thenReturn(1L);
+        assertTrue(preguntaService.bloqueaReasignacionPorEnlace(
+            5L, EstadoDisponibilidad.disponible));
     }
 
     @Test

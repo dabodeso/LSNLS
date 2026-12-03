@@ -455,8 +455,9 @@ public class ComboService {
                 throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
             }
 
-            // Aunque esté liberada/disponible, no reutilizar si sigue en un junction
-            if (preguntaService.estaAsignadaEnComboOCuestionario(preguntaId)) {
+            // disponible: no reutilizar si sigue en un junction.
+            // liberada: sí (p. ej. no usada de un reciclaje cuyo hijo se abandonó).
+            if (preguntaService.bloqueaReasignacionPorEnlace(preguntaId, pregunta.getEstadoDisponibilidad())) {
                 throw new RuntimeException(
                     "La pregunta " + preguntaId + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
             }
@@ -513,13 +514,14 @@ public class ComboService {
             Combo combo = comboOpt.get();
             Pregunta pregunta = preguntaOpt.get();
             
-            // Eliminar la relaci?n directamente con consulta nativa
+            // Eliminar la relación directamente con consulta nativa
             int relacionesEliminadas = entityManager.createNativeQuery(
                 "DELETE FROM combos_preguntas WHERE combo_id = ? AND pregunta_id = ?")
                 .setParameter(1, comboId)
                 .setParameter(2, preguntaId)
                 .executeUpdate();
-            
+            entityManager.flush();
+
             // Liberar solo si ya no queda en ningún combo/cuestionario
             preguntaService.liberarSiQuedaSinAsignacion(preguntaId);
             
@@ -695,19 +697,52 @@ public class ComboService {
         if (filaCombo != null) {
             accionesUndo.add(UndoService.accionInsertarFila("combos", filaCombo));
         }
+        // IDs desde BD (no solo lazy collection): sin FK real, el cascade JPA puede dejar huérfanos
+        List<Long> preguntaIds = new ArrayList<>();
         for (Map<String, Object> fila : undoService.snapshotFilas("combos_preguntas", "combo_id", id)) {
             accionesUndo.add(UndoService.accionInsertarFila("combos_preguntas", fila));
+            Object preguntaIdValor = fila.get("pregunta_id");
+            if (preguntaIdValor instanceof Number) {
+                preguntaIds.add(((Number) preguntaIdValor).longValue());
+            }
         }
         for (Map<String, Object> fila : undoService.snapshotFilas("historial_jornadas", "combo_id", id)) {
             accionesUndo.add(UndoService.accionInsertarFila("historial_jornadas", fila));
         }
         if (combo.getPreguntas() != null) {
             for (PreguntaCombo pc : combo.getPreguntas()) {
+                if (pc.getPregunta() == null || pc.getPregunta().getId() == null) {
+                    continue;
+                }
+                Long preguntaId = pc.getPregunta().getId();
+                if (!preguntaIds.contains(preguntaId)) {
+                    preguntaIds.add(preguntaId);
+                }
                 Map<String, Object> camposPrevios = new HashMap<>();
                 camposPrevios.put("estado", pc.getPregunta().getEstado() != null ? pc.getPregunta().getEstado().name() : null);
                 camposPrevios.put("estado_disponibilidad", pc.getPregunta().getEstadoDisponibilidad() != null ? pc.getPregunta().getEstadoDisponibilidad().name() : null);
-                accionesUndo.add(UndoService.accionActualizarCampos("preguntas", pc.getPregunta().getId(), camposPrevios));
+                accionesUndo.add(UndoService.accionActualizarCampos("preguntas", preguntaId, camposPrevios));
             }
+        }
+
+        // Antes de borrar el historial HIJO: si es derivado, anotar padre para limpiar marcas huérfanas
+        Long comboPadreId = null;
+        boolean eraDerivado = false;
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> notasHijo = entityManager.createNativeQuery(
+                    "SELECT notas FROM historial_jornadas WHERE combo_id = ? "
+                        + "AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_HIJO;%'")
+                .setParameter(1, id)
+                .getResultList();
+            for (Object nota : notasHijo) {
+                eraDerivado = true;
+                if (comboPadreId == null && nota != null) {
+                    comboPadreId = extraerComboPadreDesdeNotas(nota.toString());
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Advertencia: no se pudo leer historial HIJO del combo " + id + ": " + e.getMessage());
         }
 
         // Eliminar registros del historial que referencian este combo (si la tabla existe)
@@ -729,22 +764,69 @@ public class ComboService {
             log.warn("Advertencia: No se pudieron eliminar algunos registros del historial para el combo " + id + ": " + e.getMessage());
         }
 
-        // Recoger IDs antes de borrar; liberar solo las que queden huérfanas
-        List<Long> preguntaIds = new ArrayList<>();
+        // Borrar enlaces explícitamente (schema sin ON DELETE CASCADE) y luego el combo
+        entityManager.createNativeQuery("DELETE FROM combos_preguntas WHERE combo_id = ?")
+            .setParameter(1, id)
+            .executeUpdate();
         if (combo.getPreguntas() != null) {
-            for (PreguntaCombo pc : combo.getPreguntas()) {
-                if (pc.getPregunta() != null && pc.getPregunta().getId() != null) {
-                    preguntaIds.add(pc.getPregunta().getId());
-                }
-            }
+            combo.getPreguntas().clear();
         }
-
+        entityManager.flush();
         comboRepository.deleteById(id);
         entityManager.flush();
-        preguntaService.liberarSiQuedanSinAsignacion(preguntaIds);
+
+        if (eraDerivado) {
+            // Hijo abandonado: liberar no-usadas aunque sigan en el padre, y limpiar marcas PADRE
+            preguntaService.liberarParaReasignacion(preguntaIds);
+            if (comboPadreId != null) {
+                final Long padreId = comboPadreId;
+                Map<String, Object> preguntaUsadaAntes = null;
+                Optional<Combo> padreOpt = comboRepository.findById(padreId);
+                if (padreOpt.isPresent() && padreOpt.get().getPreguntaUsadaId() != null) {
+                    preguntaUsadaAntes = Collections.singletonMap(
+                        "pregunta_usada_id", padreOpt.get().getPreguntaUsadaId());
+                }
+                entityManager.createNativeQuery(
+                        "DELETE FROM historial_jornadas WHERE combo_id = ? "
+                            + "AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_PADRE:%'")
+                    .setParameter(1, padreId)
+                    .executeUpdate();
+                entityManager.createNativeQuery(
+                        "UPDATE combos SET pregunta_usada_id = NULL WHERE id = ? AND pregunta_usada_id IS NOT NULL")
+                    .setParameter(1, padreId)
+                    .executeUpdate();
+                if (preguntaUsadaAntes != null) {
+                    accionesUndo.add(UndoService.accionActualizarCampos("combos", padreId, preguntaUsadaAntes));
+                }
+            }
+        } else {
+            // Solo huérfanas: si siguen en otro combo/cuestionario, liberarSiQueda no fuerza
+            preguntaService.liberarSiQuedanSinAsignacion(preguntaIds);
+        }
 
         // UNDO: registrar el borrado como operación deshacible (reinserta con el mismo id)
         undoService.registrar("eliminar_combo", "Eliminar combo " + id, accionesUndo);
+    }
+
+    private static Long extraerComboPadreDesdeNotas(String notas) {
+        if (notas == null) {
+            return null;
+        }
+        int idx = notas.indexOf("PADRE:");
+        if (idx < 0) {
+            return null;
+        }
+        String resto = notas.substring(idx + 6);
+        StringBuilder numero = new StringBuilder();
+        for (int i = 0; i < resto.length(); i++) {
+            char c = resto.charAt(i);
+            if (Character.isDigit(c)) {
+                numero.append(c);
+            } else {
+                break;
+            }
+        }
+        return numero.length() == 0 ? null : Long.valueOf(numero.toString());
     }
 
     public int limpiarPreguntasInvalidas(Long comboId) {
@@ -1149,7 +1231,7 @@ public class ComboService {
                 pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.liberada) {
                 throw new IllegalArgumentException(mensajePreguntaNoAsignable(pregunta));
             }
-            if (preguntaService.estaAsignadaEnComboOCuestionario(pregunta.getId())) {
+            if (preguntaService.bloqueaReasignacionPorEnlace(pregunta.getId(), pregunta.getEstadoDisponibilidad())) {
                 throw new IllegalArgumentException(
                     "La pregunta " + pregunta.getId() + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
             }

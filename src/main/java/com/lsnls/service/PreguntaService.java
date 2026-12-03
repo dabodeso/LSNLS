@@ -654,7 +654,8 @@ public class PreguntaService {
 
     /**
      * Libera preguntas que ya no están en ningún combo ni cuestionario.
-     * Usa {@code liberada} (equivalente a disponible para reasignar).
+     * Deja {@code estado=aprobada} y {@code estado_disponibilidad=liberada}
+     * (equivalente a disponible para reasignar).
      */
     public void liberarSiQuedanSinAsignacion(Iterable<Long> preguntaIds) {
         if (preguntaIds == null) {
@@ -669,39 +670,70 @@ public class PreguntaService {
         if (preguntaId == null) {
             return;
         }
-        Long enCombos = entityManager.createQuery(
-                "SELECT COUNT(pc) FROM PreguntaCombo pc WHERE pc.pregunta.id = :preguntaId", Long.class)
-            .setParameter("preguntaId", preguntaId)
-            .getSingleResult();
-        Long enCuestionarios = entityManager.createQuery(
-                "SELECT COUNT(pc) FROM PreguntaCuestionario pc WHERE pc.pregunta.id = :preguntaId", Long.class)
-            .setParameter("preguntaId", preguntaId)
-            .getSingleResult();
-        if ((enCombos == null || enCombos == 0L) && (enCuestionarios == null || enCuestionarios == 0L)) {
-            entityManager.createNativeQuery(
-                    "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' "
-                        + "WHERE id = ? AND (estado_disponibilidad = 'usada' OR estado = 'usada')")
-                .setParameter(1, preguntaId)
-                .executeUpdate();
+        // Conteo nativo: evita fantasmas del persistence context tras DELETE nativo/cascade.
+        long enCombos = contarAsignacionesNativo("combos_preguntas", preguntaId);
+        long enCuestionarios = contarAsignacionesNativo("cuestionarios_preguntas", preguntaId);
+        if (enCombos == 0L && enCuestionarios == 0L) {
+            marcarLiberadaParaReasignacion(preguntaId);
         }
+    }
+
+    /**
+     * Libera preguntas de un reciclaje parcial abandonado aunque sigan enlazadas al padre.
+     * Deja {@code aprobada}+{@code liberada}; el enlace al padre puede permanecer.
+     */
+    public void liberarParaReasignacion(Iterable<Long> preguntaIds) {
+        if (preguntaIds == null) {
+            return;
+        }
+        for (Long preguntaId : preguntaIds) {
+            marcarLiberadaParaReasignacion(preguntaId);
+        }
+    }
+
+    private void marcarLiberadaParaReasignacion(Long preguntaId) {
+        if (preguntaId == null) {
+            return;
+        }
+        // Solo convierte estado 'usada' → 'aprobada'. 'verificada' se conserva
+        // (agregarPregunta/reserva ya la promocionan al asignar).
+        entityManager.createNativeQuery(
+                "UPDATE preguntas SET "
+                    + "estado = CASE WHEN estado = 'usada' THEN 'aprobada' ELSE estado END, "
+                    + "estado_disponibilidad = 'liberada' "
+                    + "WHERE id = ? AND ("
+                    + "estado = 'usada' "
+                    + "OR estado_disponibilidad = 'usada' "
+                    + "OR estado_disponibilidad IS NULL)")
+            .setParameter(1, preguntaId)
+            .executeUpdate();
     }
 
     public boolean estaAsignadaEnComboOCuestionario(Long preguntaId) {
         if (preguntaId == null) {
             return false;
         }
-        Long enCombos = entityManager.createQuery(
-                "SELECT COUNT(pc) FROM PreguntaCombo pc WHERE pc.pregunta.id = :preguntaId", Long.class)
-            .setParameter("preguntaId", preguntaId)
-            .getSingleResult();
-        if (enCombos != null && enCombos > 0L) {
-            return true;
+        return contarAsignacionesNativo("combos_preguntas", preguntaId) > 0L
+            || contarAsignacionesNativo("cuestionarios_preguntas", preguntaId) > 0L;
+    }
+
+    /**
+     * {@code liberada} puede reasignarse aunque quede enlace al combo padre del reciclaje.
+     * {@code disponible} sigue bloqueada si hay junction.
+     */
+    public boolean bloqueaReasignacionPorEnlace(Long preguntaId, Pregunta.EstadoDisponibilidad disponibilidad) {
+        if (disponibilidad == Pregunta.EstadoDisponibilidad.liberada) {
+            return false;
         }
-        Long enCuestionarios = entityManager.createQuery(
-                "SELECT COUNT(pc) FROM PreguntaCuestionario pc WHERE pc.pregunta.id = :preguntaId", Long.class)
-            .setParameter("preguntaId", preguntaId)
+        return estaAsignadaEnComboOCuestionario(preguntaId);
+    }
+
+    private long contarAsignacionesNativo(String tabla, Long preguntaId) {
+        Object result = entityManager.createNativeQuery(
+                "SELECT COUNT(*) FROM " + tabla + " WHERE pregunta_id = ?")
+            .setParameter(1, preguntaId)
             .getSingleResult();
-        return enCuestionarios != null && enCuestionarios > 0L;
+        return result instanceof Number ? ((Number) result).longValue() : 0L;
     }
 
     public void eliminar(Long id) {

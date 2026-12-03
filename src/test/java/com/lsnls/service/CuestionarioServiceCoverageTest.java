@@ -80,6 +80,8 @@ class CuestionarioServiceCoverageTest {
         when(nativeQuery.getResultList()).thenReturn(Collections.emptyList());
         when(nativeQuery.executeUpdate()).thenReturn(1);
         when(preguntaService.estaAsignadaEnComboOCuestionario(nullable(Long.class))).thenReturn(false);
+        when(preguntaService.bloqueaReasignacionPorEnlace(nullable(Long.class), nullable(com.lsnls.entity.Pregunta.EstadoDisponibilidad.class)))
+            .thenReturn(false);
         when(cuestionarioRepository.save(any(Cuestionario.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 

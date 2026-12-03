@@ -85,6 +85,8 @@ class ComboServiceCoverageTest {
         when(nativeQuery.getResultList()).thenReturn(Collections.emptyList());
         when(nativeQuery.executeUpdate()).thenReturn(1);
         when(preguntaService.estaAsignadaEnComboOCuestionario(nullable(Long.class))).thenReturn(false);
+        when(preguntaService.bloqueaReasignacionPorEnlace(nullable(Long.class), nullable(com.lsnls.entity.Pregunta.EstadoDisponibilidad.class)))
+            .thenReturn(false);
     }
 
     private Combo comboConSlots() {
