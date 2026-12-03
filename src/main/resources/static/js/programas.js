@@ -1561,9 +1561,6 @@ async function actualizarCampoConcursante(concursanteId, campo, valor) {
                         }
                     }
 
-                    if (campo === 'resultado' || campo === 'duracion' || campo === 'duracionDireccion' || campo === 'duracionFinal') {
-                        await actualizarEstadoProgramaAutomatico(programaId, { registrarUndo: false, refrescar: false });
-                    }
                 }
             }
         };
@@ -2195,46 +2192,6 @@ function mostrarMensaje(mensaje, tipo = 'info') {
     Utils.showAlert(mensaje, 'info', 3000);
 }
 
-// Función para actualizar el estado del programa automáticamente
-async function actualizarEstadoProgramaAutomatico(programaId, opciones = {}) {
-    const { registrarUndo = true, refrescar = true } = opciones;
-    try {
-        const snapshot = registrarUndo ? await apiManager.get(`/api/programas/${programaId}`) : null;
-        const actualizado = await apiManager.put(`/api/programas/${programaId}/actualizar-estado`, {});
-
-        if (actualizado && typeof actualizado === 'object') {
-            const idx = programas.findIndex(p => p.id === programaId);
-            if (idx !== -1) {
-                programas[idx] = { ...programas[idx], ...actualizado };
-            }
-            actualizarEstadoProgramaEnDom(programaId, actualizado.estado);
-        }
-
-        if (registrarUndo && snapshot && window.UndoManager) {
-            const doAction = async () => {
-                await apiManager.put(`/api/programas/${programaId}/actualizar-estado`, {});
-                await refrescarVistaProgramas();
-            };
-            const undoAction = async () => {
-                await apiManager.put(`/api/programas/${programaId}`, snapshot);
-                await refrescarVistaProgramas();
-            };
-            window.UndoManager.record({
-                do: doAction,
-                undo: undoAction,
-                label: `Actualizar estado programa ${programaId}`,
-                scrollSelectors: selectoresCampoPrograma(programaId, 'estado')
-            });
-        }
-
-        if (refrescar) {
-            await refrescarVistaProgramas();
-        }
-    } catch (error) {
-        console.error('Error al actualizar estado del programa:', error);
-    }
-}
-
 function mensajeConcursantesSinEditar(programaId, repetido) {
     const clave = `${esFlagRepetido(repetido) ? 'r' : 'n'}:${programaId}`;
     const lista = concursantesPorPrograma[clave] || concursantesPorPrograma[programaId] || concursantesPorPrograma[String(programaId)];
@@ -2485,6 +2442,13 @@ function aplicarFiltrosConcursantesDisponiblesEnMemoria() {
             return false;
         }
 
+        // Programa normal: no mostrar ya asignados (defensa en cliente; la API también filtra).
+        if (!operacionSobreRepetido()) {
+            if (c.numeroPrograma != null && c.numeroPrograma !== '') {
+                return false;
+            }
+        }
+
         // Grabado/editado: la columna estado. Emitido/repetido ya vienen filtrados por salidas.
         if (estadoFiltro && !esFiltroPorSalidas(estadoFiltro) && estado !== estadoFiltro) {
             return false;
@@ -2563,7 +2527,7 @@ async function mostrarConcursantesDisponibles(programaId, posicionPreferida = nu
         if (filtroNumero) filtroNumero.value = '';
         if (filtroLugar) filtroLugar.value = '';
         if (filtroValoracion) filtroValoracion.value = '';
-        if (filtroEstado) filtroEstado.value = 'editado';
+        if (filtroEstado) filtroEstado.value = operacionSobreRepetido() ? '' : 'editado';
         if (filtroTiempo) filtroTiempo.value = '';
         actualizarAyudaFiltroTiempoDisponibles();
         

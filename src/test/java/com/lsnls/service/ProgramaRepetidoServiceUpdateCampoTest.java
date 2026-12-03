@@ -157,7 +157,7 @@ class ProgramaRepetidoServiceUpdateCampoTest {
     }
 
     @Test
-    void updateCampo_fechaEnEditadoPasaAProgramado() {
+    void updateCampo_fechaEnEditadoNoCambiaElEstado() {
         repetido.setEstado(Programa.EstadoPrograma.editado);
         when(programaRepetidoRepository.findById(7L)).thenReturn(Optional.of(repetido));
         when(programaRepetidoRepository.findByTipoAndCodigoAndTemporadaAndFechaEmision(
@@ -166,7 +166,7 @@ class ProgramaRepetidoServiceUpdateCampoTest {
 
         ProgramaRepetidoDTO dto = service.updateCampo(7L, Map.of("fechaEmision", "2026-11-05"));
 
-        assertEquals("programado", dto.getEstado());
+        assertEquals("editado", dto.getEstado());
         assertEquals(LocalDate.of(2026, 11, 5), dto.getFechaEmision());
     }
 

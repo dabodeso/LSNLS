@@ -307,7 +307,7 @@ class ProgramaServiceTest {
         when(programaRepository.existsByCodigoAndIdNot("P99", 1L)).thenReturn(false);
         ProgramaDTO dtoSaved = service.updateFromDTO(1L, dto);
         assertEquals("P99", dtoSaved.getCodigo());
-        assertEquals("borrador", dtoSaved.getEstado());
+        assertEquals("grabado", dtoSaved.getEstado());
     }
 
     @Test
@@ -355,7 +355,23 @@ class ProgramaServiceTest {
         assertEquals(new BigDecimal("3.2"), dto.getResultadoAcumulado());
         assertEquals(LocalTime.parse("01:02:03"), dto.getDuracionAcumulada());
         assertEquals(LocalDate.parse("2024-05-01"), dto.getFechaEmision());
-        assertEquals("programado", dto.getEstado());
+        // fecha/duracion/resultado no cambian el estado; solo updateCampo({estado})
+        assertEquals("borrador", dto.getEstado());
+    }
+
+    @Test
+    void create_conFechaEmisionConservaEstadoManualOBorrador() {
+        stubSaveConId();
+        Programa nuevo = new Programa();
+        nuevo.setCodigo("F1");
+        nuevo.setDuracionObjetivo("45m");
+        nuevo.setFechaEmision(LocalDate.of(2024, 6, 1));
+        nuevo.setEstado(Programa.EstadoPrograma.grabado);
+        when(programaRepository.findByCodigo("F1")).thenReturn(Optional.empty());
+
+        Programa saved = service.create(nuevo);
+        assertEquals("grabado", saved.getEstado().name());
+        assertEquals(LocalDate.of(2024, 6, 1), saved.getFechaEmision());
     }
 
     @Test

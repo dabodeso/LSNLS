@@ -2,11 +2,13 @@ package com.lsnls.security;
 
 import com.lsnls.config.JwtAuthenticationFilter;
 import com.lsnls.config.SecurityConfig;
+import com.lsnls.config.UserActivityLogFilter;
 import com.lsnls.controller.AuthController;
 import com.lsnls.dto.AuthResponse;
 import com.lsnls.entity.Usuario;
 import com.lsnls.service.AuthService;
 import com.lsnls.service.JwtService;
+import com.lsnls.service.UserActivityLogService;
 import com.lsnls.service.UsuarioService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 UserDetailsServiceAutoConfiguration.class
         })
 @AutoConfigureMockMvc
-@Import({SecurityConfig.class, JwtAuthenticationFilter.class})
+@Import({SecurityConfig.class, JwtAuthenticationFilter.class, UserActivityLogFilter.class})
 class ApiAuthSecurityTest {
 
     @Autowired
@@ -57,6 +59,9 @@ class ApiAuthSecurityTest {
 
     @MockBean
     private UserDetailsService userDetailsService;
+
+    @MockBean
+    private UserActivityLogService userActivityLogService;
 
     @Test
     void meSinToken_devuelve401() throws Exception {

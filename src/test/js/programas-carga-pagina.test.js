@@ -189,8 +189,9 @@ function esConcursantes(llamada) {
     const concursantesApertura = apertura.filter(esConcursantes);
     assert.strictEqual(concursantesApertura.length, 5, 'al abrir solo hay concursantes de la página 1');
     assert.deepStrictEqual(
-        concursantesApertura,
-        [1, 2, 3, 4, 5].map(id => 'GET /api/concursantes/programa/' + id)
+        concursantesApertura.slice().sort(),
+        [1, 2, 3, 4, 5].map(id => 'GET /api/concursantes/programa/' + id).sort(),
+        'al abrir pide los 5 programas de la página (orden de fecha/id puede variar)'
     );
 
     const catalogo = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(id => programa(id));

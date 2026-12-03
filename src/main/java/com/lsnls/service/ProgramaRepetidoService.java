@@ -387,8 +387,6 @@ public class ProgramaRepetidoService {
                 && (authorizationService == null || !authorizationService.isAdmin())) {
             throw new IllegalArgumentException("Un programa emitido no se puede editar.");
         }
-        Programa.EstadoPrograma estadoAntes = repetido.getEstado();
-        boolean cambiaFecha = campo.containsKey("fechaEmision");
         boolean cambiaEstado = campo.containsKey("estado");
         if (cambiaEstado) {
             Programa.EstadoPrograma pedido = parseEstado(campo.get("estado"));
@@ -407,11 +405,7 @@ public class ProgramaRepetidoService {
         for (Map.Entry<String, Object> entry : campo.entrySet()) {
             aplicarCampo(repetido, entry.getKey(), entry.getValue());
         }
-        if (cambiaFecha && !cambiaEstado
-                && estadoAntes == Programa.EstadoPrograma.editado
-                && repetido.getFechaEmision() != null) {
-            repetido.setEstado(Programa.EstadoPrograma.programado);
-        }
+        // El estado solo cambia si viene explícito en el mapa (manual).
         exigirCombinacionLibre(repetido);
         return toDto(programaRepetidoRepository.save(repetido));
     }

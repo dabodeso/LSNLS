@@ -618,9 +618,10 @@ public class ConcursanteService {
     }
 
     public Page<ConcursanteDTO> findConcursantesSinProgramaPaginated(Pageable pageable, String busqueda, String estado, Integer programaId) {
+        // programaId se ignora: el picker solo muestra no asignados a ningún programa.
         SalidasConcursante.Filtro filtro = SalidasConcursante.interpretar(estado);
         return concursanteRepository.findDisponiblesParaProgramaWithSearch(
-                pageable, busqueda, filtro.estado, programaId, filtro.salidas)
+                pageable, busqueda, filtro.estado, filtro.salidas)
                 .map(this::convertToDTO);
     }
 
@@ -651,6 +652,7 @@ public class ConcursanteService {
         Programa programa = programaRepository.findById(programaId)
                 .orElseThrow(() -> new RuntimeException("Programa no encontrado"));
         exigirProgramaNoEmitido(programa, "añadir concursantes a");
+        exigirNoAsignadoAOtroPrograma(concursante, programaId);
 
         Integer numeroPrograma = programaId.intValue();
         Integer posicionAsignada = posicion;
@@ -725,6 +727,19 @@ public class ConcursanteService {
 
         concursante = concursanteRepository.save(concursante);
         return convertToDTO(concursante);
+    }
+
+    /** Un concursante solo puede estar en un programa normal a la vez. */
+    private void exigirNoAsignadoAOtroPrograma(Concursante concursante, Long programaId) {
+        if (concursante.getNumeroPrograma() != null
+                && concursante.getNumeroPrograma().longValue() != programaId.longValue()) {
+            throw new IllegalArgumentException("El concursante ya está asignado a otro programa.");
+        }
+        for (ProgramaConcursante enlace : programaConcursanteRepository.findByConcursanteId(concursante.getId())) {
+            if (enlace.getProgramaId() != null && !enlace.getProgramaId().equals(programaId)) {
+                throw new IllegalArgumentException("El concursante ya está asignado a otro programa.");
+            }
+        }
     }
 
     private void upsertEnlacePrograma(Long programaId, Long concursanteId, Integer ordenEscaleta) {

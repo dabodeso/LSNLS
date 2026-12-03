@@ -44,11 +44,12 @@ public interface ConcursanteRepository extends JpaRepository<Concursante, Long>,
             "(:salidas = 'una' AND " + CUENTA_SALIDAS + " = 1) OR " +
             "(:salidas = 'mas' AND " + CUENTA_SALIDAS + " > 1))";
 
-    // Grabado, editado o emitido, sin este programa (libres o en otro).
+    // Grabado, editado o emitido y sin asignar a ningún programa normal
+    // (ni numero_programa ni fila en programas_concursantes).
     // emitido/repetido del filtro cuentan salidas; no comparan la columna estado.
     @Query("SELECT c FROM Concursante c WHERE LOWER(c.estado) IN ('grabado', 'editado', 'emitido') AND " +
-           "((:programaId IS NULL AND c.numeroPrograma IS NULL) OR " +
-           " (:programaId IS NOT NULL AND (c.numeroPrograma IS NULL OR c.numeroPrograma <> :programaId))) AND " +
+           "c.numeroPrograma IS NULL AND " +
+           "NOT EXISTS (SELECT 1 FROM ProgramaConcursante pc WHERE pc.concursanteId = c.id) AND " +
            FILTRO_ESTADO_O_SALIDAS + " AND " +
            "(:busqueda IS NULL OR " +
            "LOWER(c.nombre) LIKE LOWER(CONCAT('%', :busqueda, '%')) OR " +
@@ -59,7 +60,6 @@ public interface ConcursanteRepository extends JpaRepository<Concursante, Long>,
     Page<Concursante> findDisponiblesParaProgramaWithSearch(Pageable pageable,
             @Param("busqueda") String busqueda,
             @Param("estado") String estado,
-            @Param("programaId") Integer programaId,
             @Param("salidas") String salidas);
 
     @Query("SELECT c FROM Concursante c WHERE LOWER(c.estado) IN ('grabado', 'editado', 'emitido') AND " +

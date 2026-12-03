@@ -31,18 +31,31 @@ assert.ok(
   'disponibles: grabado, editado o emitido'
 );
 assert.ok(
-  repoJava.includes('c.numeroPrograma IS NULL OR c.numeroPrograma <> :programaId'),
-  'disponibles: se puede reasignar un emitido de otro programa'
+  repoJava.includes('c.numeroPrograma IS NULL')
+    && repoJava.includes('NOT EXISTS (SELECT 1 FROM ProgramaConcursante pc WHERE pc.concursanteId = c.id)'),
+  'disponibles: excluye asignados por numero_programa o programas_concursantes'
+);
+assert.ok(
+  !repoJava.includes('c.numeroPrograma IS NULL OR c.numeroPrograma <> :programaId'),
+  'disponibles: ya no se reasignan concursantes de otro programa'
+);
+assert.ok(
+  programasJs.includes('c.numeroPrograma != null && c.numeroPrograma !== \'\''),
+  'picker cliente: excluye concursantes con numeroPrograma'
+);
+assert.ok(
+  !programasJs.includes('actualizarEstadoProgramaAutomatico'),
+  'programa: el estado no se actualiza automáticamente desde el cliente'
 );
 assert.ok(schemaSql.includes('pregunta_usada_id'), 'schema guarda la pregunta usada del combo');
 
 assert.ok(programasJs.includes("'GRABADO', 'EDITADO', 'EMITIDO'"), 'se pueden asignar emitidos');
 assert.ok(
-  programasJs.includes("filtroEstado.value = vistaRepetidos ? '' : 'editado'"),
+  programasJs.includes("filtroEstado.value = operacionSobreRepetido() ? '' : 'editado'"),
   'en un programa el filtro de disponibles empieza en editado; en repetidos, en todos'
 );
 assert.ok(programasJs.includes('&programaId='), 'disponibles envía programaId');
-assert.ok(programasJs.includes('esProgramaEmitido(programaId)'), 'programa emitido bloquea añadir/quitar');
+assert.ok(programasJs.includes('esProgramaEmitido(programaId,'), 'programa emitido bloquea añadir/quitar');
 assert.ok(
   programasHtml.includes('<option value="editado" selected>'),
   'HTML del filtro disponibles arranca en editado'
@@ -55,7 +68,7 @@ assert.ok(
 );
 assert.ok(jornadasJs.includes('refrescarModalEdicionJornada'), 'el modal se refresca al añadir varios');
 assert.ok(
-  jornadasJs.includes('No se puede reciclar: el cuestionario está grabado'),
+  jornadasJs.includes('No se puede reciclar el cuestionario porque está grabado'),
   'cuestionario asignado: reciclar apagado'
 );
 assert.ok(
@@ -236,7 +249,7 @@ assert.ok(
   'el JS del modal marca respuesta y datos extra'
 );
 assert.ok(
-  jornadasJs.includes("Utils.showAlert(error.message || 'Error al cargar los datos de la jornada'"),
+  jornadasJs.includes("error.message || 'Error al cargar los datos de la jornada'"),
   'si la jornada está bloqueada se muestra el motivo real'
 );
 assert.ok(jornadasJs.includes('Cadena de reciclaje:'), 'el historial de jornadas pinta la cadena');
@@ -302,7 +315,7 @@ const comboAsignado = { id: 30, estado: 'grabado', asignadoAConcursante: true };
 const comboLibre = { id: 31, estado: 'adjudicado', asignadoAConcursante: false };
 
 const reciclarCuestGrabado = JM.htmlBotonReciclarCuestionario(cuestionarioGrabado, jornada);
-assert.ok(reciclarCuestGrabado.includes('disabled'), 'no se recicla un cuestionario grabado');
+assert.strictEqual(reciclarCuestGrabado, '', 'no se recicla un cuestionario grabado');
 assert.ok(!reciclarCuestGrabado.includes('reutilizarCuestionario'), 'el reciclar del cuestionario grabado no tiene onclick');
 
 const reciclarCuestLibre = JM.htmlBotonReciclarCuestionario(cuestionarioLibre, jornada);

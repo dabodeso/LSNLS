@@ -850,43 +850,39 @@ class ConcursanteServiceTest {
     @Test
     void findConcursantesSinProgramaPaginated_usaLaConsultaQueFiltraPorEstado() {
         Pageable pageable = PageRequest.of(0, 10);
-        when(concursanteRepository.findDisponiblesParaProgramaWithSearch(pageable, null, null, null, null))
+        when(concursanteRepository.findDisponiblesParaProgramaWithSearch(pageable, null, null, null))
             .thenReturn(new PageImpl<>(Collections.singletonList(concursanteBase())));
 
         Page<ConcursanteDTO> result = concursanteService.findConcursantesSinProgramaPaginated(pageable, null);
 
         assertEquals(1, result.getTotalElements());
-        verify(concursanteRepository).findDisponiblesParaProgramaWithSearch(pageable, null, null, null, null);
+        verify(concursanteRepository).findDisponiblesParaProgramaWithSearch(pageable, null, null, null);
     }
 
     @Test
     void findConcursantesSinProgramaPaginated_filtraPorEstadoEditado() {
         Pageable pageable = PageRequest.of(0, 10);
-        when(concursanteRepository.findDisponiblesParaProgramaWithSearch(pageable, null, "editado", null, null))
+        when(concursanteRepository.findDisponiblesParaProgramaWithSearch(pageable, null, "editado", null))
             .thenReturn(new PageImpl<>(Collections.singletonList(concursanteBase())));
 
         Page<ConcursanteDTO> result = concursanteService.findConcursantesSinProgramaPaginated(pageable, null, "EDITADO");
 
         assertEquals(1, result.getTotalElements());
-        verify(concursanteRepository).findDisponiblesParaProgramaWithSearch(pageable, null, "editado", null, null);
+        verify(concursanteRepository).findDisponiblesParaProgramaWithSearch(pageable, null, "editado", null);
     }
 
     @Test
-    void findConcursantesSinProgramaPaginated_pasaProgramaIdParaReasignarEmitidos() {
+    void findConcursantesSinProgramaPaginated_ignoraProgramaIdYNoReasigna() {
         Pageable pageable = PageRequest.of(0, 10);
-        Concursante emitidoOtroPrograma = concursanteBase();
-        emitidoOtroPrograma.setEstado("emitido");
-        emitidoOtroPrograma.setNumeroPrograma(1);
-        when(concursanteRepository.findDisponiblesParaProgramaWithSearch(pageable, "emitido", null, 2, SalidasConcursante.UNA))
-            .thenReturn(new PageImpl<>(Collections.singletonList(emitidoOtroPrograma)));
+        when(concursanteRepository.findDisponiblesParaProgramaWithSearch(pageable, "emitido", null, SalidasConcursante.UNA))
+            .thenReturn(new PageImpl<>(Collections.singletonList(concursanteBase())));
 
         Page<ConcursanteDTO> result = concursanteService.findConcursantesSinProgramaPaginated(
             pageable, "emitido", "emitido", 2);
 
         assertEquals(1, result.getTotalElements());
-        assertEquals("emitido", result.getContent().get(0).getEstado());
         verify(concursanteRepository).findDisponiblesParaProgramaWithSearch(
-            pageable, "emitido", null, 2, SalidasConcursante.UNA);
+            pageable, "emitido", null, SalidasConcursante.UNA);
         verify(concursanteRepository, never()).save(any());
     }
 
@@ -898,7 +894,7 @@ class ConcursanteServiceTest {
         Concursante variasSalidas = concursanteBase();
         variasSalidas.setId(2L);
         variasSalidas.setEstado("emitido");
-        when(concursanteRepository.findDisponiblesParaProgramaWithSearch(pageable, null, null, 4, SalidasConcursante.UNA))
+        when(concursanteRepository.findDisponiblesParaProgramaWithSearch(pageable, null, null, SalidasConcursante.UNA))
             .thenReturn(new PageImpl<>(Collections.singletonList(unaSalida)));
         when(concursanteRepository.findDisponiblesParaRepetido(pageable, null, null, 9L, SalidasConcursante.MAS))
             .thenReturn(new PageImpl<>(Collections.singletonList(variasSalidas)));
@@ -911,9 +907,40 @@ class ConcursanteServiceTest {
         assertEquals("editado", emitidos.getContent().get(0).getEstado());
         assertEquals("emitido", repetidos.getContent().get(0).getEstado());
         verify(concursanteRepository).findDisponiblesParaProgramaWithSearch(
-            pageable, null, null, 4, SalidasConcursante.UNA);
+            pageable, null, null, SalidasConcursante.UNA);
         verify(concursanteRepository).findDisponiblesParaRepetido(
             pageable, null, null, 9L, SalidasConcursante.MAS);
+        verify(concursanteRepository, never()).save(any());
+    }
+
+    @Test
+    void asignarAPrograma_yaAsignadoAOtroFalla() {
+        Concursante c = concursanteBase();
+        c.setEstado("editado");
+        c.setNumeroPrograma(3);
+        when(concursanteRepository.findById(1L)).thenReturn(Optional.of(c));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> concursanteService.asignarAPrograma(1L, 8L));
+        assertTrue(ex.getMessage().contains("ya está asignado"));
+        verify(concursanteRepository, never()).save(any());
+    }
+
+    @Test
+    void asignarAPrograma_enlaceEnOtroProgramaFalla() {
+        Concursante c = concursanteBase();
+        c.setEstado("grabado");
+        c.setNumeroPrograma(null);
+        when(concursanteRepository.findById(1L)).thenReturn(Optional.of(c));
+        ProgramaConcursante enlace = new ProgramaConcursante();
+        enlace.setProgramaId(5L);
+        enlace.setConcursanteId(1L);
+        when(programaConcursanteRepository.findByConcursanteId(1L))
+            .thenReturn(Collections.singletonList(enlace));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> concursanteService.asignarAPrograma(1L, 8L));
+        assertTrue(ex.getMessage().contains("ya está asignado"));
         verify(concursanteRepository, never()).save(any());
     }
 

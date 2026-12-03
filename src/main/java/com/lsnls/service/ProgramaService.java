@@ -230,14 +230,14 @@ public class ProgramaService {
 
     public Programa create(Programa programa) {
         aplicarDuracionObjetivoPorDefecto(programa);
-        programa.actualizarEstado();
+        aplicarEstadoPorDefectoSiFalta(programa);
         return guardarNuevoConCodigo(programa);
     }
 
     public ProgramaDTO createFromDTO(ProgramaDTO programaDTO) {
         Programa programa = convertToEntity(programaDTO);
         aplicarDuracionObjetivoPorDefecto(programa);
-        programa.actualizarEstado();
+        aplicarEstadoPorDefectoSiFalta(programa);
         return convertToDTO(guardarNuevoConCodigo(programa));
     }
 
@@ -248,7 +248,7 @@ public class ProgramaService {
 
     public Programa update(Long id, Programa programa) {
         programa.setId(id);
-        programa.actualizarEstado();
+        aplicarEstadoPorDefectoSiFalta(programa);
         return programaRepository.save(programa);
     }
 
@@ -256,7 +256,7 @@ public class ProgramaService {
         Programa programa = convertToEntity(programaDTO);
         programa.setId(id);
         validarCodigo(programa.getCodigo(), id);
-        programa.actualizarEstado();
+        aplicarEstadoPorDefectoSiFalta(programa);
         Programa saved = programaRepository.save(programa);
         return convertToDTO(saved);
     }
@@ -267,7 +267,6 @@ public class ProgramaService {
         if (optionalPrograma.isPresent()) {
             Programa programa = optionalPrograma.get();
             Programa.EstadoPrograma estadoAnterior = programa.getEstado();
-            boolean estadoActualizadoExplicitamente = false;
             boolean soloCambiaEstado = campo.keySet().stream().allMatch("estado"::equals);
             if (estadoAnterior == Programa.EstadoPrograma.emitido && !soloCambiaEstado && !esAdmin()) {
                 throw new IllegalArgumentException(
@@ -336,17 +335,12 @@ public class ProgramaService {
                                 exigirConcursantesEditados(id);
                             }
                             programa.setEstado(nuevoEstado);
-                            estadoActualizadoExplicitamente = true;
                         }
                         break;
                 }
             }
-            
-            // Solo recalcular automáticamente si NO se ha actualizado el estado explícitamente
-            if (!estadoActualizadoExplicitamente) {
-                programa.actualizarEstado();
-            }
-            
+
+            // El estado solo cambia si el usuario lo envía en el mapa (manual).
             Programa saved = programaRepository.save(programa);
             sincronizarEstadoConcursantesConPrograma(saved, estadoAnterior);
             return convertToDTO(saved);
@@ -477,6 +471,12 @@ public class ProgramaService {
     private void aplicarDuracionObjetivoPorDefecto(Programa programa) {
         if (programa.getDuracionObjetivo() == null || programa.getDuracionObjetivo().trim().isEmpty()) {
             programa.setDuracionObjetivo(configuracionService.getDuracionObjetivo());
+        }
+    }
+
+    private void aplicarEstadoPorDefectoSiFalta(Programa programa) {
+        if (programa.getEstado() == null) {
+            programa.setEstado(Programa.EstadoPrograma.borrador);
         }
     }
 

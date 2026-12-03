@@ -31,6 +31,7 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
+    private final UserActivityLogFilter userActivityLogFilter;
     private final UserDetailsService userDetailsService;
 
     @Bean
@@ -72,7 +73,9 @@ public class SecurityConfig {
                             response.getWriter().write(MensajesUsuario.permisoDenegado());
                         }))
                 .authenticationProvider(authenticationProvider())
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                // Después del JWT para disponer del username autenticado
+                .addFilterAfter(userActivityLogFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }
