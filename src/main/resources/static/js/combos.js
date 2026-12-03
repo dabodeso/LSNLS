@@ -1908,6 +1908,17 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
             await apiManager.delete(`/api/combos/${comboId}/preguntas/${id}`, { headers: authManager.getAuthHeaders() });
             await CombosManager.refrescarFila(comboId);
         };
+        if (estado && String(estado).toLowerCase() === 'verificada') {
+            const continuar = window.confirm(
+                'Atención: esta pregunta está en estado VERIFICADA (no APROBADA todavía).\n\n' +
+                `Pregunta ${id}: ${pregunta || '(sin texto)'}\n\n` +
+                'Si continúas, se marcará automáticamente como APROBADA y quedará reservada para este combo.\n\n' +
+                '¿Quieres continuar y cambiar su estado a APROBADA?'
+            );
+            if (!continuar) {
+                return;
+            }
+        }
         doAdd()
         .then(async () => {
             if (window.UndoManager) {

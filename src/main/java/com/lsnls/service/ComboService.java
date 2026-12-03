@@ -435,16 +435,17 @@ public class ComboService {
             Combo combo = comboOpt.get();
             Pregunta pregunta = preguntaOpt.get();
             
-            // Verificar que la pregunta est? aprobada; si est? verificada, promover a aprobada autom?ticamente
-            if (pregunta.getEstado() != Pregunta.EstadoPregunta.aprobada) {
-                if (pregunta.getEstado() == Pregunta.EstadoPregunta.verificada) {
-                    entityManager.createNativeQuery("UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'")
-                        .setParameter(1, preguntaId)
-                        .executeUpdate();
-                    pregunta = preguntaRepository.findById(preguntaId).orElse(pregunta);
-                } else {
-                    throw new RuntimeException("La pregunta debe estar aprobada para ser agregada a un combo");
-                }
+            // Aprobada o verificada (se promociona a aprobada). Otros estados no se admiten.
+            Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
+            if (estadoActual == Pregunta.EstadoPregunta.verificada) {
+                entityManager.createNativeQuery(
+                        "UPDATE preguntas SET estado = 'aprobada' WHERE id = ?1 AND estado = 'verificada'")
+                    .setParameter(1, preguntaId)
+                    .executeUpdate();
+                pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
+                entityManager.flush();
+            } else if (estadoActual != Pregunta.EstadoPregunta.aprobada) {
+                throw new RuntimeException("La pregunta debe estar aprobada para ser agregada a un combo");
             }
             
             // Verificar que la pregunta está disponible o liberada
@@ -1215,15 +1216,15 @@ public class ComboService {
         
         // Verificar el estado de cada pregunta (promover 'verificada' -> 'aprobada' si aplica)
         for (Pregunta pregunta : preguntas) {
-            if (pregunta.getEstado() != Pregunta.EstadoPregunta.aprobada) {
-                if (pregunta.getEstado() == Pregunta.EstadoPregunta.verificada) {
-                    entityManager.createNativeQuery("UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'")
-                        .setParameter(1, pregunta.getId())
-                        .executeUpdate();
-                    pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
-                } else {
-                    throw new IllegalArgumentException("La pregunta " + pregunta.getId() + " no est? aprobada (estado: " + pregunta.getEstado() + ")");
-                }
+            Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
+            if (estadoActual == Pregunta.EstadoPregunta.verificada) {
+                entityManager.createNativeQuery(
+                        "UPDATE preguntas SET estado = 'aprobada' WHERE id = ?1 AND estado = 'verificada'")
+                    .setParameter(1, pregunta.getId())
+                    .executeUpdate();
+                pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
+            } else if (estadoActual != Pregunta.EstadoPregunta.aprobada) {
+                throw new IllegalArgumentException("La pregunta " + pregunta.getId() + " no está aprobada (estado: " + pregunta.getEstado() + ")");
             }
             
             if (pregunta.getEstadoDisponibilidad() != null &&
@@ -1237,6 +1238,7 @@ public class ComboService {
             }
             
         }
+        entityManager.flush();
         
         // PASO 2: Reservar todas las preguntas AT?MICAMENTE con una sola query
         String preguntaIdsStr = preguntaIds.stream()

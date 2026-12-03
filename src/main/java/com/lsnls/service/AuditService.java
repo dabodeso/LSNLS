@@ -36,7 +36,7 @@ public class AuditService {
     /**
      * Registra una operación básica de auditoría de forma asíncrona
      */
-    @Async
+    @Async("auditTaskExecutor")
     public void logOperation(AuditLog.OperationType operationType, 
                             AuditLog.EntityType entityType,
                             Long entityId, 
@@ -71,7 +71,7 @@ public class AuditService {
     /**
      * Registra una operación completa con valores antes y después
      */
-    @Async
+    @Async("auditTaskExecutor")
     public void logOperationWithValues(AuditLog.OperationType operationType,
                                       AuditLog.EntityType entityType,
                                       Long entityId,
@@ -109,7 +109,7 @@ public class AuditService {
     /**
      * Registra un evento de seguridad
      */
-    @Async
+    @Async("auditTaskExecutor")
     public void logSecurityEvent(String description, String ipAddress, String userAgent) {
         try {
             Optional<Usuario> currentUser = authService.getCurrentUser();
@@ -136,7 +136,7 @@ public class AuditService {
     /**
      * Registra login exitoso
      */
-    @Async
+    @Async("auditTaskExecutor")
     public void logSuccessfulLogin(Usuario usuario) {
         try {
             HttpServletRequest request = getCurrentRequest();
@@ -165,7 +165,7 @@ public class AuditService {
     /**
      * Registra intento de login fallido
      */
-    @Async
+    @Async("auditTaskExecutor")
     public void logFailedLogin(String username, String reason) {
         try {
             HttpServletRequest request = getCurrentRequest();

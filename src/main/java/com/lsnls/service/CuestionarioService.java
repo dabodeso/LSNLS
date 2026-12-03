@@ -262,17 +262,17 @@ public class CuestionarioService {
         Cuestionario cuestionario = cuestionarioOpt.get();
         Pregunta pregunta = preguntaOpt.get();
         
-        // Verificar que la pregunta esté aprobada; si está verificada, promover a aprobada automáticamente
-        if (pregunta.getEstado() != Pregunta.EstadoPregunta.aprobada) {
-            if (pregunta.getEstado() == Pregunta.EstadoPregunta.verificada) {
-                entityManager.createNativeQuery("UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'")
-                    .setParameter(1, preguntaId)
-                    .executeUpdate();
-                // Refrescar entidad
-                pregunta = preguntaRepository.findById(preguntaId).orElse(pregunta);
-            } else {
-                throw new RuntimeException("La pregunta debe estar aprobada para ser agregada a un cuestionario");
-            }
+        // Aprobada o verificada (se promociona a aprobada). Otros estados no se admiten.
+        Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
+        if (estadoActual == Pregunta.EstadoPregunta.verificada) {
+            entityManager.createNativeQuery(
+                    "UPDATE preguntas SET estado = 'aprobada' WHERE id = ?1 AND estado = 'verificada'")
+                .setParameter(1, preguntaId)
+                .executeUpdate();
+            pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
+            entityManager.flush();
+        } else if (estadoActual != Pregunta.EstadoPregunta.aprobada) {
+            throw new RuntimeException("La pregunta debe estar aprobada para ser agregada a un cuestionario");
         }
         
         // Verificar que la pregunta esté disponible o liberada (puede reutilizarse)
@@ -748,16 +748,15 @@ public class CuestionarioService {
         
         // Verificar el estado de cada pregunta (promover 'verificada' -> 'aprobada' si aplica)
         for (Pregunta pregunta : preguntas) {
-            if (pregunta.getEstado() != Pregunta.EstadoPregunta.aprobada) {
-                if (pregunta.getEstado() == Pregunta.EstadoPregunta.verificada) {
-                    entityManager.createNativeQuery("UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'")
-                        .setParameter(1, pregunta.getId())
-                        .executeUpdate();
-                    // Actualizar objeto en memoria
-                    pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
-                } else {
-                    throw new IllegalArgumentException("La pregunta " + pregunta.getId() + " no está aprobada (estado: " + pregunta.getEstado() + ")");
-                }
+            Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
+            if (estadoActual == Pregunta.EstadoPregunta.verificada) {
+                entityManager.createNativeQuery(
+                        "UPDATE preguntas SET estado = 'aprobada' WHERE id = ?1 AND estado = 'verificada'")
+                    .setParameter(1, pregunta.getId())
+                    .executeUpdate();
+                pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
+            } else if (estadoActual != Pregunta.EstadoPregunta.aprobada) {
+                throw new IllegalArgumentException("La pregunta " + pregunta.getId() + " no está aprobada (estado: " + pregunta.getEstado() + ")");
             }
             
             // Tratar null como disponible para compatibilidad con datos antiguos
@@ -776,6 +775,7 @@ public class CuestionarioService {
                 throw new IllegalArgumentException("La pregunta " + pregunta.getId() + " es de nivel 5 y debe ir en combos, no en cuestionarios");
             }
         }
+        entityManager.flush();
         
         // PASO 2: Reservar todas las preguntas ATÓMICAMENTE con una sola query
         String preguntaIdsStr = idsNormalizados.stream()

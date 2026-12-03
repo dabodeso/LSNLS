@@ -259,6 +259,21 @@ class ComboServiceTest {
     }
 
     @Test
+    void agregarPregunta_okPromueveVerificada() {
+        Pregunta p = preguntaNivel5(5L);
+        p.setEstado(Pregunta.EstadoPregunta.verificada);
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+
+        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertEquals(Pregunta.EstadoPregunta.aprobada, p.getEstado());
+        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
+        verify(nativeQuery, atLeastOnce()).executeUpdate();
+        verify(entityManager, atLeastOnce()).flush();
+    }
+
+    @Test
     void agregarPregunta_aceptaLiberada() {
         Pregunta p = preguntaNivel5(5L);
         p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);

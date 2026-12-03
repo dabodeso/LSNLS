@@ -67,17 +67,17 @@ public class PreguntaController {
             
             // Log para verificar los IDs que se están enviando
             if (preguntas.getContent().size() > 0) {
-                log.info("[PREGUNTAS] IDs en esta página: {} - {}", 
+                log.debug("[PREGUNTAS] IDs en esta página: {} - {}", 
                     preguntas.getContent().get(0).getId(), 
                     preguntas.getContent().get(preguntas.getContent().size() - 1).getId());
                 
                 // Log de muestra de la primera pregunta para verificar codificación
                 PreguntaDTO primera = preguntas.getContent().get(0);
-                log.info("[PREGUNTAS] Muestra primera pregunta - ID: {}, Pregunta: '{}', Autor: '{}'", 
+                log.debug("[PREGUNTAS] Muestra primera pregunta - ID: {}, Pregunta: '{}', Autor: '{}'", 
                     primera.getId(), primera.getPregunta(), primera.getAutor());
             }
             
-            log.info("[PREGUNTAS] Página {} de {}, total elementos: {}", 
+            log.debug("[PREGUNTAS] Página {} de {}, total elementos: {}", 
                 page, preguntas.getTotalPages(), preguntas.getTotalElements());
             return ResponseEntity.ok(preguntas);
         } catch (Exception e) {

@@ -30,23 +30,23 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
-        log.info("🔐 Intento de login para usuario: {}", request.getNombre());
+        log.debug("Intento de login para usuario: {}", request.getNombre());
         try {
             // Validación básica
             if (request.getNombre() == null || request.getNombre().trim().isEmpty()) {
-                log.warn("❌ Login fallido: nombre de usuario vacío");
+                log.warn("Login fallido: nombre de usuario vacío");
                 return ResponseEntity.badRequest()
                     .body(new ErrorResponse("Error de validación", "El nombre de usuario es obligatorio. Por favor, introduce tu nombre de usuario."));
             }
             if (request.getPassword() == null || request.getPassword().trim().isEmpty()) {
-                log.warn("❌ Login fallido: contraseña vacía");
+                log.warn("Login fallido: contraseña vacía");
                 return ResponseEntity.badRequest()
                     .body(new ErrorResponse("Error de validación", "La contraseña es obligatoria. Por favor, introduce tu contraseña."));
             }
 
-            log.debug("👉 Intentando autenticar usuario con AuthService");
+            log.debug("Intentando autenticar usuario con AuthService");
             AuthResponse response = authService.login(request);
-            log.info("✅ Login exitoso para usuario: {}", request.getNombre());
+            log.debug("Login exitoso para usuario: {}", request.getNombre());
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             log.error("Error en login: {} - {}", e.getClass().getSimpleName(), e.getMessage(), e);

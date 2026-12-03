@@ -95,12 +95,13 @@ public class AuthService {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         
         if (auth == null) {
-            log.warn("❌ No hay autenticación en el contexto de seguridad");
+            // Esperado en hilos @Async sin SecurityContext propagado
+            log.debug("No hay autenticación en el contexto de seguridad");
             return Optional.empty();
         }
         
         if (!auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
-            log.warn("❌ Usuario no autenticado o anónimo");
+            log.debug("Usuario no autenticado o anónimo");
             return Optional.empty();
         }
 

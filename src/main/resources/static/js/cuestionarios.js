@@ -1214,6 +1214,18 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
         const slotToEnum = { '1LS': '_1LS', '2NLS': '_2NLS', '3LS': '_3LS', '4NLS': '_4NLS' };
         const nivelEsperadoEspecifico = slotToEnum[nivelEsperado] || nivelEsperado;
 
+        if (estado && String(estado).toLowerCase() === 'verificada') {
+            const continuarVerificada = window.confirm(
+                'Atención: esta pregunta está en estado VERIFICADA (no APROBADA todavía).\n\n' +
+                `Pregunta ${id}: ${pregunta || '(sin texto)'}\n\n` +
+                'Si continúas, se marcará automáticamente como APROBADA y quedará reservada para este cuestionario.\n\n' +
+                '¿Quieres continuar y cambiar su estado a APROBADA?'
+            );
+            if (!continuarVerificada) {
+                return;
+            }
+        }
+
         // Si el nivel no coincide (incluye 5LS/5NLS), avisar y cambiar al del hueco elegido
         if (nivelActual !== nivelEsperadoEspecifico) {
             const mensajeNivel = 

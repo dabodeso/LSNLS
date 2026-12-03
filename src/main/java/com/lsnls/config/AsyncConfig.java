@@ -1,7 +1,10 @@
 package com.lsnls.config;
 
+import org.springframework.aop.interceptor.AsyncUncaughtExceptionHandler;
+import org.springframework.aop.interceptor.SimpleAsyncUncaughtExceptionHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.AsyncConfigurer;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
@@ -9,11 +12,13 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadPoolExecutor;
 
 /**
- * Configuración para operaciones asíncronas con timeouts y pools de threads
+ * Configuración para operaciones asíncronas con timeouts y pools de threads.
+ * Define un ejecutor por defecto para evitar el WARN de AnnotationAsyncExecutionInterceptor
+ * cuando hay varios TaskExecutor.
  */
 @Configuration
 @EnableAsync
-public class AsyncConfig {
+public class AsyncConfig implements AsyncConfigurer {
 
     /**
      * Pool de threads para operaciones de auditoría
@@ -99,4 +104,14 @@ public class AsyncConfig {
         executor.initialize();
         return executor;
     }
-} 
+
+    @Override
+    public Executor getAsyncExecutor() {
+        return auditTaskExecutor();
+    }
+
+    @Override
+    public AsyncUncaughtExceptionHandler getAsyncUncaughtExceptionHandler() {
+        return new SimpleAsyncUncaughtExceptionHandler();
+    }
+}
