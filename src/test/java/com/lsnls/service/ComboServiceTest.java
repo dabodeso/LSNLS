@@ -223,6 +223,18 @@ class ComboServiceTest {
         RuntimeException ex = assertThrows(RuntimeException.class,
             () -> comboService.agregarPregunta(1L, 5L, 2, 1));
         assertTrue(ex.getMessage().contains("aprobada"));
+        assertTrue(ex.getMessage().contains("borrador"));
+    }
+
+    @Test
+    void agregarPregunta_usadaPorEstadoBloqueaConMensajeClaro() {
+        Pregunta p = preguntaNivel5(5L);
+        p.setEstado(Pregunta.EstadoPregunta.usada);
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
+        RuntimeException ex = assertThrows(RuntimeException.class,
+            () -> comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertTrue(ex.getMessage().contains("usada"));
     }
 
     @Test

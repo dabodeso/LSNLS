@@ -722,7 +722,8 @@ public class PreguntaService {
      * {@code disponible} sigue bloqueada si hay junction.
      */
     public boolean bloqueaReasignacionPorEnlace(Long preguntaId, Pregunta.EstadoDisponibilidad disponibilidad) {
-        if (disponibilidad == Pregunta.EstadoDisponibilidad.liberada) {
+        // name()-safe: DevTools puede duplicar el enum entre classloaders
+        if (disponibilidad != null && disponibilidad.esLiberada()) {
             return false;
         }
         return estaAsignadaEnComboOCuestionario(preguntaId);

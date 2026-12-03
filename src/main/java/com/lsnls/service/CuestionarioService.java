@@ -262,24 +262,26 @@ public class CuestionarioService {
         Cuestionario cuestionario = cuestionarioOpt.get();
         Pregunta pregunta = preguntaOpt.get();
         
-        // Aprobada o verificada (se promociona a aprobada). Otros estados no se admiten.
+        // Aprobada o verificada (se promociona a aprobada). Comparar por name() (DevTools-safe).
         Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
-        if (estadoActual == Pregunta.EstadoPregunta.verificada) {
+        if (estadoActual != null && estadoActual.esVerificada()) {
             entityManager.createNativeQuery(
-                    "UPDATE preguntas SET estado = 'aprobada' WHERE id = ?1 AND estado = 'verificada'")
+                    "UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'")
                 .setParameter(1, preguntaId)
                 .executeUpdate();
             pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
             entityManager.flush();
-        } else if (estadoActual != Pregunta.EstadoPregunta.aprobada) {
-            throw new RuntimeException("La pregunta debe estar aprobada para ser agregada a un cuestionario");
+        } else if (estadoActual == null || !estadoActual.esAprobada()) {
+            String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
+            throw new RuntimeException(
+                "La pregunta debe estar aprobada o verificada para ser agregada a un cuestionario (estado actual: "
+                    + estadoTxt + ")");
         }
         
         // Verificar que la pregunta esté disponible o liberada (puede reutilizarse)
         // Tratar null como disponible para compatibilidad con datos antiguos
-        if (pregunta.getEstadoDisponibilidad() != null &&
-            pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.disponible && 
-            pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.liberada) {
+        if (pregunta.getEstadoDisponibilidad() != null
+                && !pregunta.getEstadoDisponibilidad().permiteReasignacion()) {
             throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
         }
 
@@ -749,20 +751,21 @@ public class CuestionarioService {
         // Verificar el estado de cada pregunta (promover 'verificada' -> 'aprobada' si aplica)
         for (Pregunta pregunta : preguntas) {
             Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
-            if (estadoActual == Pregunta.EstadoPregunta.verificada) {
+            if (estadoActual != null && estadoActual.esVerificada()) {
                 entityManager.createNativeQuery(
-                        "UPDATE preguntas SET estado = 'aprobada' WHERE id = ?1 AND estado = 'verificada'")
+                        "UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'")
                     .setParameter(1, pregunta.getId())
                     .executeUpdate();
                 pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
-            } else if (estadoActual != Pregunta.EstadoPregunta.aprobada) {
-                throw new IllegalArgumentException("La pregunta " + pregunta.getId() + " no está aprobada (estado: " + pregunta.getEstado() + ")");
+            } else if (estadoActual == null || !estadoActual.esAprobada()) {
+                throw new IllegalArgumentException("La pregunta " + pregunta.getId()
+                    + " no está aprobada/verificada (estado: "
+                    + (estadoActual != null ? estadoActual.name() : "null") + ")");
             }
             
             // Tratar null como disponible para compatibilidad con datos antiguos
-            if (pregunta.getEstadoDisponibilidad() != null &&
-                pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.disponible && 
-                pregunta.getEstadoDisponibilidad() != Pregunta.EstadoDisponibilidad.liberada) {
+            if (pregunta.getEstadoDisponibilidad() != null
+                    && !pregunta.getEstadoDisponibilidad().permiteReasignacion()) {
                 throw new IllegalArgumentException(mensajePreguntaNoAsignable(pregunta));
             }
             if (preguntaService.bloqueaReasignacionPorEnlace(pregunta.getId(), pregunta.getEstadoDisponibilidad())) {
@@ -1242,10 +1245,10 @@ public class CuestionarioService {
     private String mensajePreguntaNoAsignable(Pregunta pregunta) {
         Long id = pregunta.getId();
         Pregunta.EstadoDisponibilidad disp = pregunta.getEstadoDisponibilidad();
-        if (disp == Pregunta.EstadoDisponibilidad.usada) {
+        if (disp != null && disp.esUsada()) {
             return "La pregunta " + id + " ya está asignada a otro cuestionario o combo y no se puede volver a usar";
         }
-        if (disp == Pregunta.EstadoDisponibilidad.descartada) {
+        if (disp != null && disp.esDescartada()) {
             return "La pregunta " + id + " está descartada y no se puede asignar";
         }
         return "La pregunta " + id + " no está disponible para asignar (disponibilidad: " + disp + ")";

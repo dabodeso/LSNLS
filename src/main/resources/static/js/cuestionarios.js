@@ -1193,6 +1193,15 @@ function renderPreguntasModal(preguntas, currentPage, totalPages) {
     }
 }
 
+/** Normaliza estado de pregunta (string o {name}) para comparar sin depender del formato API. */
+function normalizarEstadoPregunta(estado) {
+    if (estado == null) return '';
+    if (typeof estado === 'object' && estado.name != null) {
+        return String(estado.name).toLowerCase();
+    }
+    return String(estado).toLowerCase();
+}
+
 function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, estado = null, nivel = null) {
     console.log('[FRONT] seleccionarPreguntaModal llamada con:', {id, pregunta, tematica, respuesta, subtema, estado, nivel, selectorPreguntaContext});
     // --- NUEVO: Si hay contexto de añadir pregunta a cuestionario, hacer petición AJAX ---
@@ -1213,8 +1222,9 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
         const nivelActual = nivel || '';
         const slotToEnum = { '1LS': '_1LS', '2NLS': '_2NLS', '3LS': '_3LS', '4NLS': '_4NLS' };
         const nivelEsperadoEspecifico = slotToEnum[nivelEsperado] || nivelEsperado;
+        const estadoNorm = normalizarEstadoPregunta(estado);
 
-        if (estado && String(estado).toLowerCase() === 'verificada') {
+        if (estadoNorm === 'verificada') {
             const continuarVerificada = window.confirm(
                 'Atención: esta pregunta está en estado VERIFICADA (no APROBADA todavía).\n\n' +
                 `Pregunta ${id}: ${pregunta || '(sin texto)'}\n\n` +
@@ -1273,7 +1283,7 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
                         window.UndoManager.record({ do: doAdd, undo: undoDelete, label: `Añadir pregunta ${id} a cuestionario ${cuestionarioId}` });
                     }
                     Toastify({ text: 'Pregunta añadida al cuestionario', duration: 3000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' } }).showToast();
-                    if (estado && String(estado).toLowerCase() === 'verificada') {
+                    if (estadoNorm === 'verificada') {
                         Toastify({ text: 'Aviso: La pregunta estaba VERIFICADA y se ha marcado como APROBADA automáticamente.', duration: 4000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ffc107, #ff9800)' } }).showToast();
                     }
                 } catch (err) {
@@ -1302,7 +1312,7 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
                 window.UndoManager.record({ do: doAdd, undo: undoDelete, label: `Añadir pregunta ${id} a cuestionario ${cuestionarioId}` });
             }
             Toastify({ text: 'Pregunta añadida al cuestionario', duration: 3000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' } }).showToast();
-            if (estado && String(estado).toLowerCase() === 'verificada') {
+            if (estadoNorm === 'verificada') {
                 Toastify({ text: 'Aviso: La pregunta estaba VERIFICADA y se ha marcado como APROBADA automáticamente.', duration: 4000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ffc107, #ff9800)' } }).showToast();
             }
         })

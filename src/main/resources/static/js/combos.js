@@ -1887,6 +1887,15 @@ function renderPreguntasModal(preguntas, currentPage, totalPages) {
     }
 }
 
+/** Normaliza estado de pregunta (string o {name}) para comparar sin depender del formato API. */
+function normalizarEstadoPregunta(estado) {
+    if (estado == null) return '';
+    if (typeof estado === 'object' && estado.name != null) {
+        return String(estado.name).toLowerCase();
+    }
+    return String(estado).toLowerCase();
+}
+
 function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, estado = null) {
     console.log('[FRONT] seleccionarPreguntaModal llamada con:', {id, pregunta, tematica, respuesta, subtema, selectorPreguntaContext});
     
@@ -1908,7 +1917,8 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
             await apiManager.delete(`/api/combos/${comboId}/preguntas/${id}`, { headers: authManager.getAuthHeaders() });
             await CombosManager.refrescarFila(comboId);
         };
-        if (estado && String(estado).toLowerCase() === 'verificada') {
+        const estadoNorm = normalizarEstadoPregunta(estado);
+        if (estadoNorm === 'verificada') {
             const continuar = window.confirm(
                 'Atención: esta pregunta está en estado VERIFICADA (no APROBADA todavía).\n\n' +
                 `Pregunta ${id}: ${pregunta || '(sin texto)'}\n\n` +
@@ -1925,7 +1935,7 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
                 window.UndoManager.record({ do: doAdd, undo: undoDelete, label: `Añadir pregunta ${id} a combo ${comboId}` });
             }
             Toastify({ text: 'Pregunta añadida al combo', duration: 3000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' } }).showToast();
-            if (estado && String(estado).toLowerCase() === 'verificada') {
+            if (estadoNorm === 'verificada') {
                 Toastify({ text: 'Aviso: La pregunta estaba VERIFICADA y se ha marcado como APROBADA automáticamente.', duration: 4000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ffc107, #ff9800)' } }).showToast();
             }
         })

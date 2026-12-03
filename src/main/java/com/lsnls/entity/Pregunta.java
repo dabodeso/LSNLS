@@ -110,11 +110,53 @@ public class Pregunta {
     }
 
     public enum EstadoPregunta {
-        borrador, para_verificar, verificada, revisar, corregir, rechazada, aprobada, para_aprobar, usada
+        borrador, para_verificar, verificada, revisar, corregir, rechazada, aprobada, para_aprobar, usada;
+
+        /**
+         * Comparar por {@link #name()} evita fallos de identidad ({@code ==}/{@code equals})
+         * cuando Spring DevTools carga el enum en varios classloaders.
+         */
+        public boolean es(String nombre) {
+            return nombre != null && nombre.equals(name());
+        }
+
+        public boolean esVerificada() {
+            return es("verificada");
+        }
+
+        public boolean esAprobada() {
+            return es("aprobada");
+        }
+
+        /** Aprobada o verificada (esta última se promociona al asignar). */
+        public boolean permiteAsignacionAGrupo() {
+            return esAprobada() || esVerificada();
+        }
     }
 
     public enum EstadoDisponibilidad {
-        disponible, usada, liberada, descartada
+        disponible, usada, liberada, descartada;
+
+        public boolean es(String nombre) {
+            return nombre != null && nombre.equals(name());
+        }
+
+        public boolean esLiberada() {
+            return es("liberada");
+        }
+
+        public boolean esUsada() {
+            return es("usada");
+        }
+
+        public boolean esDescartada() {
+            return es("descartada");
+        }
+
+        /** disponible, liberada o null (datos antiguos) permiten asignar. */
+        public boolean permiteReasignacion() {
+            return es("disponible") || esLiberada();
+        }
     }
 
     public enum FactorPregunta {
