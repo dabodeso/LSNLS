@@ -41,28 +41,25 @@ assert.ok(
 assert.ok(
   combos.includes('function normalizarEstadoPregunta')
     && combos.includes("estadoNorm === 'verificada'")
-    && combos.includes('marcará automáticamente como APROBADA')
-    && combos.includes("estadoNorm === 'usada'")
-    && combos.includes('estadoDisponibilidad'),
-  'combos.js confirma verificada/usada y muestra disponibilidad antes de asignar'
+    && combos.includes('marcará automáticamente como APROBADA'),
+  'combos.js confirma y normaliza estado verificada antes de asignar'
 );
 assert.ok(
   cuestionarios.includes('function normalizarEstadoPregunta')
-    && cuestionarios.includes("estadoNorm === 'verificada'")
-    && cuestionarios.includes("estadoNorm === 'usada'"),
-  'cuestionarios.js confirma verificada/usada antes de asignar'
+    && cuestionarios.includes("estadoNorm === 'verificada'"),
+  'cuestionarios.js confirma y normaliza estado verificada antes de asignar'
 );
 
 const staticDir = path.resolve(__dirname, '../../main/resources/static');
 const combosHtml = fs.readFileSync(path.join(staticDir, 'combos.html'), 'utf8');
 const cuestionariosHtml = fs.readFileSync(path.join(staticDir, 'cuestionarios.html'), 'utf8');
 assert.ok(
-  combosHtml.includes('js/combos.js?v=20261203-usada-reparar'),
-  'combos.html debe cache-bustear combos.js tras el fix de usada'
+  combosHtml.includes('js/combos.js?v=20261203-verificada-asignar'),
+  'combos.html debe cache-bustear combos.js tras el fix de verificada'
 );
 assert.ok(
-  cuestionariosHtml.includes('js/cuestionarios.js?v=20261203-usada-reparar'),
-  'cuestionarios.html debe cache-bustear cuestionarios.js tras el fix de usada'
+  cuestionariosHtml.includes('js/cuestionarios.js?v=20261203-verificada-asignar'),
+  'cuestionarios.html debe cache-bustear cuestionarios.js tras el fix de verificada'
 );
 
 console.log('OK borrador completo contratos');

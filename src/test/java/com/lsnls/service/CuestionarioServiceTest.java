@@ -41,7 +41,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
@@ -265,45 +264,6 @@ class CuestionarioServiceTest {
         when(preguntaCuestionarioRepository.existsById(any())).thenReturn(false);
 
         assertTrue(cuestionarioService.agregarPregunta(1L, 5L, 1));
-        verify(preguntaCuestionarioRepository).save(any(PreguntaCuestionario.class));
-    }
-
-    @Test
-    void agregarPregunta_usadaHuerfanaSeReparaYPermite() {
-        Pregunta p = preguntaAprobada(5L, Pregunta.NivelPregunta._1LS);
-        p.setEstado(Pregunta.EstadoPregunta.usada);
-        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
-        when(cuestionarioRepository.findById(1L)).thenReturn(Optional.of(cuestionarioBase()));
-        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
-        org.mockito.Mockito.doAnswer(inv -> {
-            Pregunta q = inv.getArgument(0);
-            q.setEstado(Pregunta.EstadoPregunta.aprobada);
-            q.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
-            return null;
-        }).when(preguntaService).forzarReparacionParaReasignacion(p);
-        when(preguntaCuestionarioRepository.existsById(any())).thenReturn(false);
-
-        assertTrue(cuestionarioService.agregarPregunta(1L, 5L, 1));
-        verify(preguntaCuestionarioRepository).save(any(PreguntaCuestionario.class));
-    }
-
-    @Test
-    void agregarPregunta_reasignaDesdeOtroCombo() {
-        Pregunta p = preguntaAprobada(3709L, Pregunta.NivelPregunta._1LS);
-        p.setEstado(Pregunta.EstadoPregunta.usada);
-        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
-        when(cuestionarioRepository.findById(1L)).thenReturn(Optional.of(cuestionarioBase()));
-        when(preguntaRepository.findById(3709L)).thenReturn(Optional.of(p));
-        when(preguntaCuestionarioRepository.existsById(any())).thenReturn(false);
-        org.mockito.Mockito.doAnswer(inv -> {
-            Pregunta q = inv.getArgument(0);
-            q.setEstado(Pregunta.EstadoPregunta.aprobada);
-            q.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
-            return null;
-        }).when(preguntaService).forzarReparacionParaReasignacion(p);
-
-        assertTrue(cuestionarioService.agregarPregunta(1L, 3709L, 1, true));
-        verify(preguntaService).exigirReasignacionSiHayOtras(eq(3709L), isNull(), eq(1L), eq(true));
         verify(preguntaCuestionarioRepository).save(any(PreguntaCuestionario.class));
     }
 

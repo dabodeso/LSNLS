@@ -199,51 +199,19 @@ public class ComboController {
                 Integer.valueOf(request.get("factorMultiplicacion").toString()) : 1;
             Integer posicion = request.get("posicion") != null ?
                 Integer.valueOf(request.get("posicion").toString()) : null;
-            boolean reasignar = parseReasignarFlag(request);
             
-            log.info("[AGREGAR PREGUNTA] Intentando agregar pregunta {} al combo {} (reasignar={})",
-                preguntaId, comboId, reasignar);
-            boolean exito = comboService.agregarPregunta(comboId, preguntaId, factorMultiplicacion, posicion, reasignar);
+            boolean exito = comboService.agregarPregunta(comboId, preguntaId, factorMultiplicacion, posicion);
             
             if (exito) {
-                log.info("[AGREGAR PREGUNTA] Pregunta {} agregada al combo {}", preguntaId, comboId);
                 return ResponseEntity.ok(Map.of("message", "Pregunta agregada exitosamente"));
             } else {
-                log.warn("[AGREGAR PREGUNTA] Fallo sin excepción: comboId={}, preguntaId={}", comboId, preguntaId);
                 return ResponseEntity.badRequest().body("Error al agregar pregunta: No se pudo completar la operación");
             }
-        } catch (com.lsnls.service.PreguntaReasignacionRequeridaException e) {
-            log.info("[AGREGAR PREGUNTA] Reasignación requerida comboId={} preguntaId={}: {}",
-                comboId, e.getPreguntaId(), e.getMessage());
-            Map<String, Object> body = new java.util.LinkedHashMap<>();
-            body.put("code", "REASIGNACION_REQUERIDA");
-            body.put("message", e.getMessage());
-            body.put("preguntaId", e.getPreguntaId());
-            body.put("asignaciones", e.getAsignaciones());
-            return ResponseEntity.status(409).body(body);
         } catch (RuntimeException e) {
-            log.warn("[AGREGAR PREGUNTA] Rechazada comboId={} body={}: {}",
-                comboId, request, MensajesUsuario.sanitizar(e.getMessage()));
             return ResponseEntity.badRequest().body("Error al agregar pregunta: " + MensajesUsuario.sanitizar(e.getMessage()));
         } catch (Exception e) {
-            log.warn("[AGREGAR PREGUNTA] Error interno comboId={}: {}",
-                comboId, MensajesUsuario.sanitizar(e.getMessage()));
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error interno del servidor: " + MensajesUsuario.sanitizar(e.getMessage()));
         }
-    }
-
-    private static boolean parseReasignarFlag(Map<String, Object> request) {
-        Object flag = request.get("reasignar");
-        if (flag == null) {
-            flag = request.get("force");
-        }
-        if (flag == null) {
-            return false;
-        }
-        if (flag instanceof Boolean) {
-            return (Boolean) flag;
-        }
-        return Boolean.parseBoolean(flag.toString());
     }
 
     @DeleteMapping("/{comboId}/preguntas/{preguntaId}")

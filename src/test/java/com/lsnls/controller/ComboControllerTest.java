@@ -344,7 +344,7 @@ class ComboControllerTest {
         when(authService.canCreateCuestionario()).thenReturn(true);
         when(authService.isAdmin()).thenReturn(true);
         when(comboService.estaAsignadoAJornada(1L)).thenReturn(true);
-        when(comboService.agregarPregunta(1L, 2L, 1, null, false)).thenReturn(true);
+        when(comboService.agregarPregunta(1L, 2L, 1, null)).thenReturn(true);
 
         ResponseEntity<?> response = comboController.agregarPregunta(1L, Collections.singletonMap("preguntaId", 2));
 
@@ -355,7 +355,7 @@ class ComboControllerTest {
     void agregarPregunta_ok_devuelve200() {
         when(authService.canCreateCuestionario()).thenReturn(true);
         when(comboService.estaAsignadoAJornada(1L)).thenReturn(false);
-        when(comboService.agregarPregunta(1L, 2L, 3, 1, false)).thenReturn(true);
+        when(comboService.agregarPregunta(1L, 2L, 3, 1)).thenReturn(true);
         Map<String, Object> request = new HashMap<>();
         request.put("preguntaId", 2);
         request.put("factorMultiplicacion", 3);
@@ -370,7 +370,7 @@ class ComboControllerTest {
     void agregarPregunta_fallo_devuelve400() {
         when(authService.canCreateCuestionario()).thenReturn(true);
         when(comboService.estaAsignadoAJornada(1L)).thenReturn(false);
-        when(comboService.agregarPregunta(1L, 2L, 1, null, false)).thenReturn(false);
+        when(comboService.agregarPregunta(1L, 2L, 1, null)).thenReturn(false);
 
         ResponseEntity<?> response = comboController.agregarPregunta(1L, Collections.singletonMap("preguntaId", 2));
 
@@ -381,7 +381,7 @@ class ComboControllerTest {
     void agregarPregunta_runtime_devuelve400() {
         when(authService.canCreateCuestionario()).thenReturn(true);
         when(comboService.estaAsignadoAJornada(1L)).thenReturn(false);
-        when(comboService.agregarPregunta(1L, 2L, 1, null, false)).thenThrow(new RuntimeException("fail"));
+        when(comboService.agregarPregunta(1L, 2L, 1, null)).thenThrow(new RuntimeException("fail"));
 
         ResponseEntity<?> response = comboController.agregarPregunta(1L, Collections.singletonMap("preguntaId", 2));
 

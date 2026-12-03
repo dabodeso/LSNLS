@@ -428,14 +428,6 @@ public class ComboService {
     }
 
     public boolean agregarPregunta(Long comboId, Long preguntaId, Integer factorMultiplicacion, Integer posicion) {
-        return agregarPregunta(comboId, preguntaId, factorMultiplicacion, posicion, false);
-    }
-
-    /**
-     * @param reasignar si true, quita la pregunta de otros combos/cuestionarios y la asigna aquí
-     */
-    public boolean agregarPregunta(Long comboId, Long preguntaId, Integer factorMultiplicacion,
-                                   Integer posicion, boolean reasignar) {
         Optional<Combo> comboOpt = comboRepository.findById(comboId);
         Optional<Pregunta> preguntaOpt = preguntaRepository.findById(preguntaId);
         
@@ -443,7 +435,7 @@ public class ComboService {
             Combo combo = comboOpt.get();
             Pregunta pregunta = preguntaOpt.get();
             
-            // Aprobada, verificada (se promociona) o usada (se repara tras limpiar enlaces).
+            // Aprobada o verificada (se promociona a aprobada). Comparar por name() (DevTools-safe).
             Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
             if (estadoActual != null && estadoActual.esVerificada()) {
                 entityManager.createNativeQuery(
@@ -452,30 +444,25 @@ public class ComboService {
                     .executeUpdate();
                 pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
                 entityManager.flush();
-            } else if (estadoActual != null && estadoActual.es("usada")) {
-                // Se repara tras exigir/ejecutar reasignación (abajo).
             } else if (estadoActual == null || !estadoActual.esAprobada()) {
                 String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
-                log.warn("[AGREGAR PREGUNTA] Rechazada: comboId={}, preguntaId={}, estado={}",
-                    comboId, preguntaId, estadoTxt);
                 throw new RuntimeException(
                     "La pregunta debe estar aprobada o verificada para ser agregada a un combo (estado actual: "
                         + estadoTxt + ")");
             }
-
-            if (pregunta.getEstadoDisponibilidad() != null
-                    && pregunta.getEstadoDisponibilidad().esDescartada()) {
-                throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
-            }
-
-            // Si sigue en otro combo/cuestionario: pedir confirmación o quitar enlaces.
-            preguntaService.exigirReasignacionSiHayOtras(preguntaId, comboId, null, reasignar);
-            // Tras limpiar junctions (o si ya era huérfana): reparar usada inconsistente.
-            preguntaService.forzarReparacionParaReasignacion(pregunta);
-
+            
+            // Verificar que la pregunta está disponible o liberada
+            // Tratar null como disponible para compatibilidad con datos antiguos
             if (pregunta.getEstadoDisponibilidad() != null
                     && !pregunta.getEstadoDisponibilidad().permiteReasignacion()) {
                 throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
+            }
+
+            // disponible: no reutilizar si sigue en un junction.
+            // liberada: sí (p. ej. no usada de un reciclaje cuyo hijo se abandonó).
+            if (preguntaService.bloqueaReasignacionPorEnlace(preguntaId, pregunta.getEstadoDisponibilidad())) {
+                throw new RuntimeException(
+                    "La pregunta " + preguntaId + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
             }
             
             // Verificar que la pregunta no est? ya en este combo
@@ -503,7 +490,7 @@ public class ComboService {
             preguntaComboRepository.save(pc);
             
             // Marcar pregunta como usada
-            entityManager.createNativeQuery(
+            int rowsUpdated = entityManager.createNativeQuery(
                 "UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' WHERE id = ?")
                 .setParameter(1, preguntaId)
                 .executeUpdate();

@@ -469,7 +469,7 @@ class CuestionarioControllerTest {
     void agregarPregunta_ok_devuelve200() {
         when(authorizationService.canCreateCuestionario()).thenReturn(true);
         when(cuestionarioService.estaAsignadoAJornada(1L)).thenReturn(false);
-        when(cuestionarioService.agregarPregunta(1L, 2L, 1, false)).thenReturn(true);
+        when(cuestionarioService.agregarPregunta(1L, 2L, 1)).thenReturn(true);
 
         ResponseEntity<?> response = cuestionarioController.agregarPregunta(1L, Collections.singletonMap("preguntaId", 2));
 
@@ -480,7 +480,7 @@ class CuestionarioControllerTest {
     void agregarPregunta_fallo_devuelve400() {
         when(authorizationService.canCreateCuestionario()).thenReturn(true);
         when(cuestionarioService.estaAsignadoAJornada(1L)).thenReturn(false);
-        when(cuestionarioService.agregarPregunta(1L, 2L, 2, false)).thenReturn(false);
+        when(cuestionarioService.agregarPregunta(1L, 2L, 2)).thenReturn(false);
         Map<String, Object> request = new HashMap<>();
         request.put("preguntaId", 2);
         request.put("factorMultiplicacion", 2);
@@ -494,7 +494,7 @@ class CuestionarioControllerTest {
     void agregarPregunta_runtime_devuelve400() {
         when(authorizationService.canCreateCuestionario()).thenReturn(true);
         when(cuestionarioService.estaAsignadoAJornada(1L)).thenReturn(false);
-        when(cuestionarioService.agregarPregunta(1L, 2L, 1, false)).thenThrow(new RuntimeException("fail"));
+        when(cuestionarioService.agregarPregunta(1L, 2L, 1)).thenThrow(new RuntimeException("fail"));
 
         ResponseEntity<?> response = cuestionarioController.agregarPregunta(1L, Collections.singletonMap("preguntaId", 2));
 

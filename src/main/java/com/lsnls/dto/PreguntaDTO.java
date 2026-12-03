@@ -27,6 +27,4 @@ public class PreguntaDTO {
     private String fechaCreacion;
     private String fechaVerificacion;
     private String estado;
-    /** disponible | usada | liberada | descartada */
-    private String estadoDisponibilidad;
 } 

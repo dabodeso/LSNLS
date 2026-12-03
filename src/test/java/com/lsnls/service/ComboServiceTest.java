@@ -40,11 +40,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -230,83 +227,14 @@ class ComboServiceTest {
     }
 
     @Test
-    void agregarPregunta_usadaEnOtroComboSinReasignarExigeConfirmacion() {
+    void agregarPregunta_usadaPorEstadoBloqueaConMensajeClaro() {
         Pregunta p = preguntaNivel5(5L);
         p.setEstado(Pregunta.EstadoPregunta.usada);
-        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
         when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
         when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
-        doThrow(new PreguntaReasignacionRequeridaException(5L,
-                Collections.singletonList(Map.of("tipo", "combo", "id", 916L, "estado", "grabado")),
-                "La pregunta 5 está en combo 916 (grabado). Se quitará de ahí y se asignará aquí."))
-            .when(preguntaService).exigirReasignacionSiHayOtras(eq(5L), eq(1L), isNull(), eq(false));
-
-        PreguntaReasignacionRequeridaException ex = assertThrows(PreguntaReasignacionRequeridaException.class,
-            () -> comboService.agregarPregunta(1L, 5L, 2, 1, false));
-        assertTrue(ex.getMessage().contains("916"));
-        assertEquals(5L, ex.getPreguntaId());
-    }
-
-    @Test
-    void agregarPregunta_reasignaDesdeOtroComboEstilo3709() {
-        Pregunta p = preguntaNivel5(3709L);
-        p.setEstado(Pregunta.EstadoPregunta.usada);
-        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
-        Combo destino = comboBase();
-        destino.setId(980L);
-        when(comboRepository.findById(980L)).thenReturn(Optional.of(destino));
-        when(preguntaRepository.findById(3709L)).thenReturn(Optional.of(p));
-        when(preguntaComboRepository.existsById(any())).thenReturn(false);
-        doAnswer(inv -> {
-            Pregunta q = inv.getArgument(0);
-            q.setEstado(Pregunta.EstadoPregunta.aprobada);
-            q.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
-            return null;
-        }).when(preguntaService).forzarReparacionParaReasignacion(p);
-
-        assertTrue(comboService.agregarPregunta(980L, 3709L, 2, 1, true));
-        verify(preguntaService).exigirReasignacionSiHayOtras(eq(3709L), eq(980L), isNull(), eq(true));
-        verify(preguntaService).forzarReparacionParaReasignacion(p);
-        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
-    }
-
-    @Test
-    void agregarPregunta_usadaHuerfanaSeReparaYPermite() {
-        Pregunta p = preguntaNivel5(5L);
-        p.setEstado(Pregunta.EstadoPregunta.usada);
-        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
-        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
-        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
-        doAnswer(inv -> {
-            Pregunta q = inv.getArgument(0);
-            q.setEstado(Pregunta.EstadoPregunta.aprobada);
-            q.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
-            return null;
-        }).when(preguntaService).forzarReparacionParaReasignacion(p);
-        when(preguntaComboRepository.existsById(any())).thenReturn(false);
-
-        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
-        assertEquals(Pregunta.EstadoPregunta.aprobada, p.getEstado());
-        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
-    }
-
-    @Test
-    void agregarPregunta_usadaConDisponibilidadLiberadaSeRepara() {
-        Pregunta p = preguntaNivel5(5L);
-        p.setEstado(Pregunta.EstadoPregunta.usada);
-        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
-        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
-        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
-        doAnswer(inv -> {
-            Pregunta q = inv.getArgument(0);
-            q.setEstado(Pregunta.EstadoPregunta.aprobada);
-            q.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
-            return null;
-        }).when(preguntaService).forzarReparacionParaReasignacion(p);
-        when(preguntaComboRepository.existsById(any())).thenReturn(false);
-
-        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
-        verify(preguntaComboRepository).save(any(PreguntaCombo.class));
+        RuntimeException ex = assertThrows(RuntimeException.class,
+            () -> comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertTrue(ex.getMessage().contains("usada"));
     }
 
     @Test
@@ -370,45 +298,29 @@ class ComboServiceTest {
     }
 
     @Test
-    void agregarPregunta_usadaBloqueaSiSigueUsadaTrasReparacion() {
+    void agregarPregunta_usadaBloquea() {
         Pregunta p = preguntaNivel5(5L);
         p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
         when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
         when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
-        // forzarReparacion no-op: sigue sin permitir reasignación
 
         RuntimeException ex = assertThrows(RuntimeException.class,
             () -> comboService.agregarPregunta(1L, 5L, 2, 1));
-        assertTrue(ex.getMessage().contains("ya está asignada") || ex.getMessage().contains("descartada")
-            || ex.getMessage().contains("no está disponible"));
+        assertTrue(ex.getMessage().contains("ya está asignada"));
     }
 
     @Test
-    void agregarPregunta_liberadaConJunctionSinReasignarExigeConfirmacion() {
+    void agregarPregunta_liberadaAunqueSigaEnJunctionPermite() {
         Pregunta p = preguntaNivel5(5L);
         p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
         when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
         when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
-        doThrow(new PreguntaReasignacionRequeridaException(5L,
-                Collections.singletonList(Map.of("tipo", "combo", "id", 916L, "estado", "grabado")),
-                "La pregunta 5 está en combo 916 (grabado). Se quitará de ahí y se asignará aquí."))
-            .when(preguntaService).exigirReasignacionSiHayOtras(eq(5L), eq(1L), isNull(), eq(false));
-
-        assertThrows(PreguntaReasignacionRequeridaException.class,
-            () -> comboService.agregarPregunta(1L, 5L, 2, 1, false));
-    }
-
-    @Test
-    void agregarPregunta_liberadaConJunctionReasignarLimpiaYPermite() {
-        Pregunta p = preguntaNivel5(5L);
-        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
-        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
-        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
+        when(preguntaService.bloqueaReasignacionPorEnlace(eq(5L), eq(Pregunta.EstadoDisponibilidad.liberada)))
+            .thenReturn(false);
         when(preguntaComboRepository.existsById(any())).thenReturn(false);
         when(nativeQuery.executeUpdate()).thenReturn(1);
 
-        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1, true));
-        verify(preguntaService).exigirReasignacionSiHayOtras(eq(5L), eq(1L), isNull(), eq(true));
+        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
         verify(preguntaComboRepository).save(any(PreguntaCombo.class));
     }
 
