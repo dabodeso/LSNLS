@@ -318,6 +318,55 @@ class PreguntaServiceTest {
     }
 
     @Test
+    void repararUsadaSiReasignable_huerfanaRepara() {
+        Pregunta p = new Pregunta();
+        p.setId(42L);
+        p.setEstado(EstadoPregunta.usada);
+        p.setEstadoDisponibilidad(EstadoDisponibilidad.usada);
+        when(nativeQuery.getSingleResult()).thenReturn(0L, 0L);
+
+        assertTrue(preguntaService.repararUsadaSiReasignable(p));
+        assertEquals(EstadoPregunta.aprobada, p.getEstado());
+        assertEquals(EstadoDisponibilidad.liberada, p.getEstadoDisponibilidad());
+        verify(nativeQuery).executeUpdate();
+        verify(entityManager).flush();
+    }
+
+    @Test
+    void repararUsadaSiReasignable_liberadaInconsistenteRepara() {
+        Pregunta p = new Pregunta();
+        p.setId(42L);
+        p.setEstado(EstadoPregunta.usada);
+        p.setEstadoDisponibilidad(EstadoDisponibilidad.liberada);
+
+        assertTrue(preguntaService.repararUsadaSiReasignable(p));
+        assertEquals(EstadoPregunta.aprobada, p.getEstado());
+        verify(nativeQuery).executeUpdate();
+    }
+
+    @Test
+    void repararUsadaSiReasignable_enUsoNoRepara() {
+        Pregunta p = new Pregunta();
+        p.setId(42L);
+        p.setEstado(EstadoPregunta.usada);
+        p.setEstadoDisponibilidad(EstadoDisponibilidad.usada);
+        when(nativeQuery.getSingleResult()).thenReturn(1L);
+
+        assertFalse(preguntaService.repararUsadaSiReasignable(p));
+        assertEquals(EstadoPregunta.usada, p.getEstado());
+        verify(nativeQuery, never()).executeUpdate();
+    }
+
+    @Test
+    void repararUsadaSiReasignable_noUsadaIgnora() {
+        Pregunta p = new Pregunta();
+        p.setId(42L);
+        p.setEstado(EstadoPregunta.aprobada);
+        assertFalse(preguntaService.repararUsadaSiReasignable(p));
+        verify(nativeQuery, never()).executeUpdate();
+    }
+
+    @Test
     void bloqueaReasignacionPorEnlace_liberadaNoBloquea() {
         when(nativeQuery.getSingleResult()).thenReturn(3L);
         assertFalse(preguntaService.bloqueaReasignacionPorEnlace(

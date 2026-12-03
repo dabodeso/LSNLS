@@ -1751,7 +1751,8 @@ function renderizarPreguntasModal(preguntas, totalPages, currentPage) {
                 <small class="text-muted">
                     Temática: ${pregunta.tematica || 'N/A'} |
                     Nivel: <span class="${nivelColor}">${Utils.formatearNivel(pregunta.nivel)}</span> |
-                    Estado: ${pregunta.estado}
+                    Estado: ${pregunta.estado || '-'} |
+                    Disp.: ${pregunta.estadoDisponibilidad || '-'}
                 </small>
             </td>
             <td>${Utils.resaltarCoincidencias(pregunta.respuesta ?? '', terminoBusqueda)}</td>
@@ -1767,7 +1768,8 @@ function renderizarPreguntasModal(preguntas, totalPages, currentPage) {
                 pregunta.tematica,
                 pregunta.respuesta,
                 pregunta.subtema,
-                pregunta.estado
+                pregunta.estado,
+                pregunta.estadoDisponibilidad
             );
         });
         
@@ -1896,8 +1898,8 @@ function normalizarEstadoPregunta(estado) {
     return String(estado).toLowerCase();
 }
 
-function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, estado = null) {
-    console.log('[FRONT] seleccionarPreguntaModal llamada con:', {id, pregunta, tematica, respuesta, subtema, selectorPreguntaContext});
+function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, estado = null, estadoDisponibilidad = null) {
+    console.log('[FRONT] seleccionarPreguntaModal llamada con:', {id, pregunta, tematica, respuesta, subtema, estado, estadoDisponibilidad, selectorPreguntaContext});
     
     // Si hay contexto de añadir pregunta a combo, hacer petición AJAX
     if (window.contextoAnadirPregunta) {
@@ -1918,6 +1920,7 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
             await CombosManager.refrescarFila(comboId);
         };
         const estadoNorm = normalizarEstadoPregunta(estado);
+        const dispNorm = normalizarEstadoPregunta(estadoDisponibilidad);
         if (estadoNorm === 'verificada') {
             const continuar = window.confirm(
                 'Atención: esta pregunta está en estado VERIFICADA (no APROBADA todavía).\n\n' +
@@ -1926,6 +1929,18 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
                 '¿Quieres continuar y cambiar su estado a APROBADA?'
             );
             if (!continuar) {
+                return;
+            }
+        } else if (estadoNorm === 'usada') {
+            const continuarUsada = window.confirm(
+                'Atención: esta pregunta está en estado USADA'
+                + (dispNorm ? ` (disponibilidad: ${dispNorm})` : '') + '.\n\n' +
+                `Pregunta ${id}: ${pregunta || '(sin texto)'}\n\n` +
+                'Si quedó libre tras borrar/liberar un combo (huérfana o liberada), el servidor la reparará a APROBADA y la asignará.\n' +
+                'Si sigue en otro combo/cuestionario, la operación fallará.\n\n' +
+                '¿Continuar?'
+            );
+            if (!continuarUsada) {
                 return;
             }
         }
@@ -1937,10 +1952,12 @@ function seleccionarPreguntaModal(id, pregunta, tematica, respuesta, subtema, es
             Toastify({ text: 'Pregunta añadida al combo', duration: 3000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #00b09b, #96c93d)' } }).showToast();
             if (estadoNorm === 'verificada') {
                 Toastify({ text: 'Aviso: La pregunta estaba VERIFICADA y se ha marcado como APROBADA automáticamente.', duration: 4000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ffc107, #ff9800)' } }).showToast();
+            } else if (estadoNorm === 'usada') {
+                Toastify({ text: 'Aviso: La pregunta estaba USADA y se ha reparado/reasignado automáticamente.', duration: 4000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ffc107, #ff9800)' } }).showToast();
             }
         })
         .catch(e => {
-            Toastify({ text: 'Error al añadir pregunta: ' + e.message, duration: 3000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' } }).showToast();
+            Toastify({ text: 'Error al añadir pregunta: ' + e.message, duration: 5000, close: true, gravity: 'top', position: 'right', style: { background: 'linear-gradient(to right, #ff0000, #cc0000)' } }).showToast();
         })
         .finally(() => {
             window.contextoAnadirPregunta = null;

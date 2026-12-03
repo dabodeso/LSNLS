@@ -268,6 +268,25 @@ class CuestionarioServiceTest {
     }
 
     @Test
+    void agregarPregunta_usadaHuerfanaSeReparaYPermite() {
+        Pregunta p = preguntaAprobada(5L, Pregunta.NivelPregunta._1LS);
+        p.setEstado(Pregunta.EstadoPregunta.usada);
+        p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
+        when(cuestionarioRepository.findById(1L)).thenReturn(Optional.of(cuestionarioBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
+        when(preguntaService.repararUsadaSiReasignable(p)).thenAnswer(inv -> {
+            Pregunta q = inv.getArgument(0);
+            q.setEstado(Pregunta.EstadoPregunta.aprobada);
+            q.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
+            return true;
+        });
+        when(preguntaCuestionarioRepository.existsById(any())).thenReturn(false);
+
+        assertTrue(cuestionarioService.agregarPregunta(1L, 5L, 1));
+        verify(preguntaCuestionarioRepository).save(any(PreguntaCuestionario.class));
+    }
+
+    @Test
     void quitarPregunta_ok() {
         Pregunta p = preguntaAprobada(5L, Pregunta.NivelPregunta._1LS);
         p.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);

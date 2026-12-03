@@ -436,6 +436,7 @@ public class ComboService {
             Pregunta pregunta = preguntaOpt.get();
             
             // Aprobada o verificada (se promociona a aprobada). Comparar por name() (DevTools-safe).
+            // usada huérfana/liberada: se repara a aprobada+liberada (reciclaje/borrado incompleto).
             Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
             if (estadoActual != null && estadoActual.esVerificada()) {
                 entityManager.createNativeQuery(
@@ -444,8 +445,21 @@ public class ComboService {
                     .executeUpdate();
                 pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
                 entityManager.flush();
+            } else if (estadoActual != null && estadoActual.es("usada")) {
+                if (!preguntaService.repararUsadaSiReasignable(pregunta)) {
+                    String dispTxt = pregunta.getEstadoDisponibilidad() != null
+                        ? pregunta.getEstadoDisponibilidad().name() : "null";
+                    log.warn("[AGREGAR PREGUNTA] Rechazada: comboId={}, preguntaId={}, estado=usada, disponibilidad={}",
+                        comboId, preguntaId, dispTxt);
+                    throw new RuntimeException(
+                        "La pregunta " + preguntaId
+                            + " está en estado USADA y sigue asignada a otro combo/cuestionario"
+                            + " (disponibilidad: " + dispTxt + "). Quítala de ahí o libérala antes de reasignarla.");
+                }
             } else if (estadoActual == null || !estadoActual.esAprobada()) {
                 String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
+                log.warn("[AGREGAR PREGUNTA] Rechazada: comboId={}, preguntaId={}, estado={}",
+                    comboId, preguntaId, estadoTxt);
                 throw new RuntimeException(
                     "La pregunta debe estar aprobada o verificada para ser agregada a un combo (estado actual: "
                         + estadoTxt + ")");

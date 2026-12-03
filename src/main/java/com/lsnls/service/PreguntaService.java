@@ -729,6 +729,40 @@ public class PreguntaService {
         return estaAsignadaEnComboOCuestionario(preguntaId);
     }
 
+    /**
+     * Si la pregunta quedó con {@code estado=usada} pero es reasignable
+     * (disponibilidad libre/liberada o huérfana sin junctions), la repara a
+     * {@code aprobada}+{@code liberada} y devuelve {@code true}.
+     * Si sigue realmente en uso, no toca nada y devuelve {@code false}.
+     */
+    public boolean repararUsadaSiReasignable(Pregunta pregunta) {
+        if (pregunta == null || pregunta.getId() == null) {
+            return false;
+        }
+        EstadoPregunta estado = pregunta.getEstado();
+        if (estado == null || !estado.es("usada")) {
+            return false;
+        }
+        EstadoDisponibilidad disp = pregunta.getEstadoDisponibilidad();
+        boolean dispLibre = disp == null || disp.permiteReasignacion();
+        boolean huerfana = !estaAsignadaEnComboOCuestionario(pregunta.getId());
+        if (!dispLibre && !huerfana) {
+            return false;
+        }
+        log.warn("[REPARAR USADA] Pregunta {} inconsistente (estado=usada, disponibilidad={}), "
+                + "reparando a aprobada+liberada antes de reasignar (dispLibre={}, huerfana={})",
+            pregunta.getId(), disp, dispLibre, huerfana);
+        entityManager.createNativeQuery(
+                "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' "
+                    + "WHERE id = ? AND estado = 'usada'")
+            .setParameter(1, pregunta.getId())
+            .executeUpdate();
+        pregunta.setEstado(EstadoPregunta.aprobada);
+        pregunta.setEstadoDisponibilidad(EstadoDisponibilidad.liberada);
+        entityManager.flush();
+        return true;
+    }
+
     private long contarAsignacionesNativo(String tabla, Long preguntaId) {
         Object result = entityManager.createNativeQuery(
                 "SELECT COUNT(*) FROM " + tabla + " WHERE pregunta_id = ?")
@@ -1178,6 +1212,7 @@ public class PreguntaService {
         dto.setFechaCreacion(p.getFechaCreacion() != null ? p.getFechaCreacion().toString() : null);
         dto.setFechaVerificacion(p.getFechaVerificacion() != null ? p.getFechaVerificacion().toString() : null);
         dto.setEstado(p.getEstado() != null ? p.getEstado().name() : null);
+        dto.setEstadoDisponibilidad(p.getEstadoDisponibilidad() != null ? p.getEstadoDisponibilidad().name() : null);
         dto.setVersion(p.getVersion());
         
         return dto;

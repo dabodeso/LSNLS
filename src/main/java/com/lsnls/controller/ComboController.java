@@ -200,16 +200,23 @@ public class ComboController {
             Integer posicion = request.get("posicion") != null ?
                 Integer.valueOf(request.get("posicion").toString()) : null;
             
+            log.info("[AGREGAR PREGUNTA] Intentando agregar pregunta {} al combo {}", preguntaId, comboId);
             boolean exito = comboService.agregarPregunta(comboId, preguntaId, factorMultiplicacion, posicion);
             
             if (exito) {
+                log.info("[AGREGAR PREGUNTA] Pregunta {} agregada al combo {}", preguntaId, comboId);
                 return ResponseEntity.ok(Map.of("message", "Pregunta agregada exitosamente"));
             } else {
+                log.warn("[AGREGAR PREGUNTA] Fallo sin excepción: comboId={}, preguntaId={}", comboId, preguntaId);
                 return ResponseEntity.badRequest().body("Error al agregar pregunta: No se pudo completar la operación");
             }
         } catch (RuntimeException e) {
+            log.warn("[AGREGAR PREGUNTA] Rechazada comboId={} body={}: {}",
+                comboId, request, MensajesUsuario.sanitizar(e.getMessage()));
             return ResponseEntity.badRequest().body("Error al agregar pregunta: " + MensajesUsuario.sanitizar(e.getMessage()));
         } catch (Exception e) {
+            log.warn("[AGREGAR PREGUNTA] Error interno comboId={}: {}",
+                comboId, MensajesUsuario.sanitizar(e.getMessage()));
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error interno del servidor: " + MensajesUsuario.sanitizar(e.getMessage()));
         }
     }

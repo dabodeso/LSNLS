@@ -163,6 +163,15 @@ public class DatabaseMigrationRunner {
     }
 
     private void migrarPreguntaUsadaCombo(String schemaName) {
+        // Timeout corto: no bloquear el arranque ~50s si hay lock en combos; se reintenta al reiniciar.
+        Integer lockTimeoutAnterior = null;
+        try {
+            lockTimeoutAnterior = jdbcTemplate.queryForObject(
+                    "SELECT @@SESSION.innodb_lock_wait_timeout", Integer.class);
+            jdbcTemplate.execute("SET SESSION innodb_lock_wait_timeout = 3");
+        } catch (Exception e) {
+            log.warn("[DB MIGRATION] No se pudo acortar innodb_lock_wait_timeout: {}", e.getMessage());
+        }
         try {
             Integer count = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'combos' AND COLUMN_NAME = 'pregunta_usada_id'",
@@ -173,7 +182,9 @@ public class DatabaseMigrationRunner {
                 log.info("[DB MIGRATION] Columna combos.pregunta_usada_id añadida.");
             }
         } catch (Exception e) {
-            log.warn("[DB MIGRATION] No se pudo añadir combos.pregunta_usada_id: {}", e.getMessage());
+            log.warn("[DB MIGRATION] No se pudo añadir combos.pregunta_usada_id (se reintentará al reiniciar): {}",
+                e.getMessage());
+            restaurarLockWaitTimeout(lockTimeoutAnterior);
             return;
         }
         try {
@@ -194,6 +205,19 @@ public class DatabaseMigrationRunner {
                             + "WHERE c.pregunta_usada_id IS NULL");
         } catch (Exception e) {
             log.warn("[DB MIGRATION] No se pudo rellenar combos.pregunta_usada_id desde historial: {}", e.getMessage());
+        } finally {
+            restaurarLockWaitTimeout(lockTimeoutAnterior);
+        }
+    }
+
+    private void restaurarLockWaitTimeout(Integer lockTimeoutAnterior) {
+        if (lockTimeoutAnterior == null) {
+            return;
+        }
+        try {
+            jdbcTemplate.execute("SET SESSION innodb_lock_wait_timeout = " + lockTimeoutAnterior);
+        } catch (Exception e) {
+            log.warn("[DB MIGRATION] No se pudo restaurar innodb_lock_wait_timeout: {}", e.getMessage());
         }
     }
 
