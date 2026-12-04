@@ -729,6 +729,51 @@ public class PreguntaService {
         }
     }
 
+    /**
+     * Al borrar el combo hijo, suelta las preguntas que solo siguen en el padre
+     * (o en ningún combo). Si están en otro combo o cuestionario, no se tocan:
+     * ese uso es real. {@code comboIgnoradoId} es el hijo que estamos borrando
+     * y puede seguir enlazado en el momento de la comprobación.
+     */
+    public void liberarSiSoloQuedanEnCombo(Iterable<Long> preguntaIds, Long comboPermitidoId, Long comboIgnoradoId) {
+        if (preguntaIds == null) {
+            return;
+        }
+        for (Long preguntaId : preguntaIds) {
+            if (preguntaId == null) {
+                continue;
+            }
+            if (contarCombosAjenos(preguntaId, comboPermitidoId, comboIgnoradoId) > 0L
+                    || contarAsignacionesNativo("cuestionarios_preguntas", preguntaId) > 0L) {
+                log.info("[LIBERAR] Pregunta {} sigue en otro combo o cuestionario; no se suelta al borrar el hijo",
+                    preguntaId);
+                continue;
+            }
+            forzarLiberadaParaReasignacion(preguntaId);
+        }
+    }
+
+    private long contarCombosAjenos(Long preguntaId, Long comboPermitidoId, Long comboIgnoradoId) {
+        StringBuilder sql = new StringBuilder(
+            "SELECT COUNT(*) FROM combos_preguntas WHERE pregunta_id = ?");
+        List<Long> extras = new ArrayList<>();
+        if (comboPermitidoId != null) {
+            sql.append(" AND combo_id <> ?");
+            extras.add(comboPermitidoId);
+        }
+        if (comboIgnoradoId != null && !comboIgnoradoId.equals(comboPermitidoId)) {
+            sql.append(" AND combo_id <> ?");
+            extras.add(comboIgnoradoId);
+        }
+        javax.persistence.Query query = entityManager.createNativeQuery(sql.toString());
+        query.setParameter(1, preguntaId);
+        for (int i = 0; i < extras.size(); i++) {
+            query.setParameter(i + 2, extras.get(i));
+        }
+        Object result = query.getSingleResult();
+        return result instanceof Number ? ((Number) result).longValue() : 0L;
+    }
+
     private void marcarLiberadaParaReasignacion(Long preguntaId) {
         if (preguntaId == null) {
             return;
@@ -745,6 +790,29 @@ public class PreguntaService {
                     + "OR estado_disponibilidad IS NULL)")
             .setParameter(1, preguntaId)
             .executeUpdate();
+    }
+
+    /**
+     * Pasa a aprobada+liberada aunque hoy esté disponible: el enlace que queda
+     * en el padre bloquea la reasignación si la disponibilidad no es liberada.
+     * Desvincula la entidad y acota la espera para que el commit no reescriba
+     * la usada de memoria ni se quede 50s en un lock de InnoDB.
+     */
+    private void forzarLiberadaParaReasignacion(Long preguntaId) {
+        if (preguntaId == null) {
+            return;
+        }
+        try (EsperaLock.Ventana espera = EsperaLock.abrir(entityManager)) {
+            desvincularPregunta(preguntaId);
+            entityManager.createNativeQuery(
+                    "UPDATE preguntas SET "
+                        + "estado = CASE WHEN estado = 'usada' THEN 'aprobada' ELSE estado END, "
+                        + "estado_disponibilidad = 'liberada' "
+                        + "WHERE id = ? AND estado <> 'rechazada' "
+                        + "AND (estado_disponibilidad IS NULL OR estado_disponibilidad <> 'descartada')")
+                .setParameter(1, preguntaId)
+                .executeUpdate();
+        }
     }
 
     public boolean estaAsignadaEnComboOCuestionario(Long preguntaId) {

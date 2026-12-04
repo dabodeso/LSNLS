@@ -1618,10 +1618,8 @@ public class JornadaService {
             accionesUndo.add(UndoService.accionInsertarFila("historial_jornadas", fila));
         }
 
-        comboRepository.findById(comboHijoId).ifPresent(hijo -> {
-            if (hijo.getPreguntas() == null) {
-                return;
-            }
+        Combo hijo = comboRepository.findById(comboHijoId).orElse(null);
+        if (hijo != null && hijo.getPreguntas() != null) {
             for (PreguntaCombo pc : hijo.getPreguntas()) {
                 if (pc.getPregunta() == null || pc.getPregunta().getId() == null) {
                     continue;
@@ -1638,7 +1636,7 @@ public class JornadaService {
                         ? pc.getPregunta().getEstadoDisponibilidad().name() : null);
                 accionesUndo.add(UndoService.accionActualizarCampos("preguntas", preguntaId, camposPrevios));
             }
-        });
+        }
 
         entityManager.createNativeQuery(
                 "DELETE FROM historial_jornadas WHERE jornada_id = ? AND combo_id = ? "
@@ -1654,15 +1652,15 @@ public class JornadaService {
                 .setParameter(2, comboPadreId)
                 .executeUpdate();
         }
-        entityManager.createNativeQuery("DELETE FROM combos_preguntas WHERE combo_id = ?")
-            .setParameter(1, comboHijoId)
-            .executeUpdate();
+        if (hijo != null) {
+            comboService.borrarEnlacesCombo(hijo);
+        }
         entityManager.flush();
         comboRepository.deleteById(comboHijoId);
         entityManager.flush();
-        // Las no usadas del reciclaje (las del hijo) vuelven a aprobada+liberada aunque
-        // sigan en el padre; liberada permite reasignarlas. La usada del padre no viene aquí.
-        preguntaService.liberarParaReasignacion(preguntaIds);
+        // Después de soltar los enlaces del hijo: si se desvincula la pregunta
+        // antes, el flush del orphanRemoval intenta persistir una entidad detached.
+        preguntaService.liberarSiSoloQuedanEnCombo(preguntaIds, comboPadreId, comboHijoId);
         if (comboPadreId != null) {
             final Long padreId = comboPadreId;
             comboRepository.findById(padreId).ifPresent(padre -> {

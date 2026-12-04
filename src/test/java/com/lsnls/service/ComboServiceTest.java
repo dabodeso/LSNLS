@@ -645,10 +645,18 @@ class ComboServiceTest {
             .thenReturn(Collections.singletonList("RECICLAJE_PARCIAL_COMBO_HIJO;PADRE:3"))
             .thenReturn(Collections.emptyList());
         when(nativeQuery.getSingleResult()).thenReturn(1L);
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.startsWith("DELETE FROM combos_preguntas")) {
+                assertTrue(hijo.getPreguntas() == null || hijo.getPreguntas().isEmpty(),
+                    "la colección debe vaciarse antes del DELETE nativo");
+            }
+            return nativeQuery;
+        });
 
         comboService.eliminar(9L);
 
-        verify(preguntaService).liberarParaReasignacion(Collections.singletonList(77L));
+        verify(preguntaService).liberarSiSoloQuedanEnCombo(Collections.singletonList(77L), 3L, 9L);
         verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains(
             "RECICLAJE_PARCIAL_COMBO_PADRE:%"));
         verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains(

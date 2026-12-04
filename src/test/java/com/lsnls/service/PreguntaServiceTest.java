@@ -326,6 +326,24 @@ class PreguntaServiceTest {
     }
 
     @Test
+    void liberarSiSoloQuedanEnCombo_noTocaSiEstaEnOtroCombo() {
+        when(nativeQuery.getSingleResult()).thenReturn(1L);
+        preguntaService.liberarSiSoloQuedanEnCombo(Collections.singletonList(42L), 3L, 9L);
+        verify(nativeQuery, never()).executeUpdate();
+    }
+
+    @Test
+    void liberarSiSoloQuedanEnCombo_liberaSiSoloEstaEnElPadre() {
+        when(nativeQuery.getSingleResult()).thenReturn(0L);
+        when(entityManager.getFlushMode()).thenReturn(FlushModeType.AUTO);
+        preguntaService.liberarSiSoloQuedanEnCombo(Collections.singletonList(42L), 3L, 9L);
+        verify(entityManager).createNativeQuery(org.mockito.ArgumentMatchers.argThat(sql ->
+            sql.contains("estado_disponibilidad = 'liberada'")
+                && !sql.contains("OR estado_disponibilidad = 'usada'")));
+        verify(nativeQuery, org.mockito.Mockito.atLeastOnce()).executeUpdate();
+    }
+
+    @Test
     void bloqueaReasignacionPorEnlace_liberadaNoBloquea() {
         when(nativeQuery.getSingleResult()).thenReturn(3L);
         assertFalse(preguntaService.bloqueaReasignacionPorEnlace(

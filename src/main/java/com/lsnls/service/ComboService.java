@@ -824,20 +824,19 @@ public class ComboService {
             log.warn("Advertencia: No se pudieron eliminar algunos registros del historial para el combo " + id + ": " + e.getMessage());
         }
 
-        // Borrar enlaces explícitamente (schema sin ON DELETE CASCADE) y luego el combo
-        entityManager.createNativeQuery("DELETE FROM combos_preguntas WHERE combo_id = ?")
-            .setParameter(1, id)
-            .executeUpdate();
-        if (combo.getPreguntas() != null) {
-            combo.getPreguntas().clear();
-        }
+        // El clear (orphanRemoval) va ANTES del DELETE nativo. Al revés, el flush
+        // intenta borrar filas que el nativo ya quitó y Hibernate lanza
+        // StaleStateException: el borrado entero hace rollback y las preguntas
+        // se quedan usadas o bloqueadas por el enlace del padre.
+        // La liberación va después: desvincular la pregunta mientras el
+        // PreguntaCombo sigue gestionado provoca "detached entity passed to persist".
+        borrarEnlacesCombo(combo);
         entityManager.flush();
         comboRepository.deleteById(id);
         entityManager.flush();
 
         if (eraDerivado) {
-            // Hijo abandonado: liberar no-usadas aunque sigan en el padre, y limpiar marcas PADRE
-            preguntaService.liberarParaReasignacion(preguntaIds);
+            preguntaService.liberarSiSoloQuedanEnCombo(preguntaIds, comboPadreId, id);
             if (comboPadreId != null) {
                 final Long padreId = comboPadreId;
                 Map<String, Object> preguntaUsadaAntes = null;
@@ -866,6 +865,27 @@ public class ComboService {
 
         // UNDO: registrar el borrado como operación deshacible (reinserta con el mismo id)
         undoService.registrar("eliminar_combo", "Eliminar combo " + id, accionesUndo);
+    }
+
+    /**
+     * Quita combos_preguntas del combo. Primero vacía la colección gestionada
+     * para que orphanRemoval borre cada enlace una sola vez; el DELETE nativo
+     * recoge filas que la colección no tuviera cargadas (no hay ON DELETE CASCADE).
+     */
+    void borrarEnlacesCombo(Combo combo) {
+        if (combo == null) {
+            return;
+        }
+        if (combo.getPreguntas() != null && !combo.getPreguntas().isEmpty()) {
+            combo.getPreguntas().clear();
+            entityManager.flush();
+        }
+        if (combo.getId() == null) {
+            return;
+        }
+        entityManager.createNativeQuery("DELETE FROM combos_preguntas WHERE combo_id = ?")
+            .setParameter(1, combo.getId())
+            .executeUpdate();
     }
 
     private static Long extraerComboPadreDesdeNotas(String notas) {

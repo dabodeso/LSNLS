@@ -1076,9 +1076,9 @@ class JornadaServiceTest {
 
         jornadaService.cancelarReciclajeCombo(1L, 9L);
 
-        verify(entityManager, atLeastOnce()).createNativeQuery(contains("DELETE FROM combos_preguntas"));
+        verify(comboService).borrarEnlacesCombo(hijo);
         verify(comboRepository).deleteById(9L);
-        verify(preguntaService).liberarParaReasignacion(Collections.singletonList(77L));
+        verify(preguntaService).liberarSiSoloQuedanEnCombo(Collections.singletonList(77L), 3L, 9L);
         assertNull(padre.getPreguntaUsadaId());
         verify(undoService).registrar(eq("cancelar_reciclaje_combo"), anyString(), any());
     }
