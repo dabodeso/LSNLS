@@ -1184,7 +1184,10 @@ public class ComboService {
         dto.put("respuesta", p.getRespuesta());
         dto.put("tematica", p.getTematica());
         dto.put("nivel", p.getNivel() != null ? p.getNivel().name() : null);
+        // La ficha del combo no debe pintar la usada que Hibernate tenga en memoria.
+        preguntaService.sincronizarEstadoDesdeBase(p);
         dto.put("estado", p.getEstado() != null ? p.getEstado().name() : null);
+        dto.put("estadoDisponibilidad", p.getEstadoDisponibilidad() != null ? p.getEstadoDisponibilidad().name() : null);
         dto.put("fuentes", p.getFuentes());
         dto.put("datosExtra", p.getDatosExtra());
         return dto;

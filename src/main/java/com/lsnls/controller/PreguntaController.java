@@ -688,8 +688,8 @@ public class PreguntaController {
                 }
             }
             
-            // Convertir a DTOs
-            Page<PreguntaDTO> preguntasDTO = preguntas.map(p -> preguntaService.mapPreguntaToDTO(p));
+            // Columnas de MySQL, no el estado que Hibernate tenga en memoria.
+            Page<PreguntaDTO> preguntasDTO = preguntaService.mapPage(preguntas);
             
             return ResponseEntity.ok(preguntasDTO);
         } catch (Exception e) {

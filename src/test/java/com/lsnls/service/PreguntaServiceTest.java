@@ -23,11 +23,18 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import javax.persistence.FlushModeType;
+import org.hibernate.FlushMode;
+import org.hibernate.Session;
+import org.hibernate.jdbc.ReturningWork;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import javax.persistence.EntityManager;
 import javax.persistence.Query;
 import javax.persistence.TypedQuery;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
@@ -47,6 +54,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -494,12 +502,72 @@ class PreguntaServiceTest {
         p.setEstado(EstadoPregunta.usada);
         p.setEstadoDisponibilidad(EstadoDisponibilidad.usada);
         when(nativeQuery.getResultList()).thenReturn(
-            Collections.singletonList(new Object[] {"aprobada", "liberada"}));
+            Collections.singletonList(new Object[] {1L, "aprobada", "liberada"}));
 
         preguntaService.sincronizarEstadoDesdeBase(p);
 
         assertEquals(EstadoPregunta.aprobada, p.getEstado());
         assertEquals(EstadoDisponibilidad.liberada, p.getEstadoDisponibilidad());
+        verify(nativeQuery).setFlushMode(FlushModeType.COMMIT);
+    }
+
+    @Test
+    void listadoMuestraColumnasMySQLAunqueLaEntidadEsteUsada() {
+        Pregunta p = preguntaBase();
+        p.setId(3709L);
+        p.setEstado(EstadoPregunta.usada);
+        p.setEstadoDisponibilidad(EstadoDisponibilidad.usada);
+        when(preguntaRepository.findAll(any(Pageable.class)))
+            .thenReturn(new PageImpl<>(Collections.singletonList(p)));
+        when(nativeQuery.getResultList()).thenReturn(
+            Collections.singletonList(new Object[] {3709L, "aprobada", "liberada"}));
+        when(entityManager.contains(p)).thenReturn(true);
+
+        PreguntaDTO dto = preguntaService.obtenerPaginadasDTO(PageRequest.of(0, 25)).getContent().get(0);
+
+        assertEquals("aprobada", dto.getEstado());
+        assertEquals("liberada", dto.getEstadoDisponibilidad());
+        assertEquals(EstadoPregunta.aprobada, p.getEstado());
+        assertEquals(EstadoDisponibilidad.liberada, p.getEstadoDisponibilidad());
+        verify(entityManager).detach(p);
+    }
+
+    @Test
+    void listadoLeePorJdbcAunqueLaEntidadEsteUsada() throws Exception {
+        Pregunta p = preguntaBase();
+        p.setId(3709L);
+        p.setEstado(EstadoPregunta.usada);
+        p.setEstadoDisponibilidad(EstadoDisponibilidad.usada);
+        when(preguntaRepository.findAll(any(Pageable.class)))
+            .thenReturn(new PageImpl<>(Collections.singletonList(p)));
+        when(entityManager.contains(p)).thenReturn(true);
+
+        Session session = mock(Session.class);
+        when(entityManager.unwrap(Session.class)).thenReturn(session);
+        when(session.getHibernateFlushMode()).thenReturn(FlushMode.AUTO);
+        Connection connection = mock(Connection.class);
+        PreparedStatement ps = mock(PreparedStatement.class);
+        ResultSet rs = mock(ResultSet.class);
+        when(connection.prepareStatement(anyString())).thenReturn(ps);
+        when(ps.executeQuery()).thenReturn(rs);
+        when(rs.next()).thenReturn(true, false);
+        when(rs.getLong(1)).thenReturn(3709L);
+        when(rs.wasNull()).thenReturn(false);
+        when(rs.getString(2)).thenReturn("aprobada");
+        when(rs.getString(3)).thenReturn("liberada");
+        when(session.doReturningWork(any())).thenAnswer(inv -> {
+            ReturningWork<?> work = inv.getArgument(0);
+            return work.execute(connection);
+        });
+
+        PreguntaDTO dto = preguntaService.obtenerPaginadasDTO(PageRequest.of(0, 25)).getContent().get(0);
+
+        assertEquals("aprobada", dto.getEstado());
+        assertEquals("liberada", dto.getEstadoDisponibilidad());
+        verify(session).setHibernateFlushMode(FlushMode.MANUAL);
+        verify(session).setHibernateFlushMode(FlushMode.AUTO);
+        verify(entityManager).detach(p);
+        verify(entityManager, never()).createNativeQuery(anyString());
     }
 
     @Test

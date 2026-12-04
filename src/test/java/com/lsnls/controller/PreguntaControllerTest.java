@@ -1214,7 +1214,7 @@ class PreguntaControllerTest {
         PreguntaDTO mapped = dto(1L);
         when(preguntaService.buscarPreguntasPaginadas(any(), any(), any(), any(), any(), any(), any(Pageable.class)))
                 .thenReturn(page);
-        when(preguntaService.mapPreguntaToDTO(p)).thenReturn(mapped);
+        when(preguntaService.mapPage(any())).thenReturn(new PageImpl<>(Collections.singletonList(mapped)));
 
         ResponseEntity<Page<PreguntaDTO>> response =
                 preguntaController.buscarPreguntas(null, null, null, null, null, null, 0, 20);
@@ -1227,6 +1227,7 @@ class PreguntaControllerTest {
     void buscarPreguntas_okVacio_devuelve200() {
         when(preguntaService.buscarPreguntasPaginadas(any(), any(), any(), any(), any(), any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(Collections.emptyList()));
+        when(preguntaService.mapPage(any())).thenReturn(new PageImpl<>(Collections.emptyList()));
 
         ResponseEntity<Page<PreguntaDTO>> response =
                 preguntaController.buscarPreguntas(null, null, null, null, null, null, 0, 20);

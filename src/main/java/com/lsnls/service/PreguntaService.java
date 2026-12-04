@@ -30,8 +30,16 @@ import java.util.stream.Collectors;
 import com.lsnls.config.MensajesUsuario;
 import com.lsnls.dto.PreguntaDTO;
 import javax.persistence.EntityManager;
+import javax.persistence.FlushModeType;
 import javax.persistence.Query;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Locale;
+import org.hibernate.FlushMode;
+import org.hibernate.Session;
 import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.Collections;
 import java.util.Map;
@@ -752,38 +760,204 @@ public class PreguntaService {
      * {@code disponible} sigue bloqueada si hay junction.
      */
     /**
-     * La UI y {@code agregarPregunta} leen la entidad JPA. Si esa instancia ya estaba
-     * en el persistence context como {@code usada} (combo padre, flush pendiente o enum
-     * de otro classloader de DevTools), {@code name()} dice usada aunque MySQL tenga
-     * {@code aprobada}/{@code liberada}. Aquí manda la fila de {@code preguntas}.
+     * La UI y {@code agregarPregunta} leían la entidad JPA. Si esa instancia ya estaba
+     * en el persistence context como {@code usada}, un SELECT nativo con flush AUTO
+     * vuelca antes esa usada y la vuelve a leer: la pantalla dice usada y, si el
+     * commit llega, MySQL también. Aquí manda la fila de {@code preguntas}, leída
+     * sin volcar la memoria. Si la entidad sigue managed y no coincide, se desvincula
+     * para que el commit no escriba la usada obsoleta.
      */
     public void sincronizarEstadoDesdeBase(Pregunta pregunta) {
         if (pregunta == null || pregunta.getId() == null) {
             return;
         }
-        @SuppressWarnings("unchecked")
-        List<?> rows = entityManager.createNativeQuery(
-                "SELECT estado, estado_disponibilidad FROM preguntas WHERE id = ?")
-            .setParameter(1, pregunta.getId())
-            .getResultList();
-        if (rows == null || rows.isEmpty() || !(rows.get(0) instanceof Object[])) {
+        String[] fila = leerColumnasEstado(Collections.singletonList(pregunta.getId())).get(pregunta.getId());
+        if (fila == null) {
             return;
         }
-        Object[] cols = (Object[]) rows.get(0);
-        String estadoSql = cols.length > 0 && cols[0] != null ? cols[0].toString().trim().toLowerCase() : null;
-        String dispSql = cols.length > 1 && cols[1] != null ? cols[1].toString().trim().toLowerCase() : null;
+        aplicarColumnasSql(pregunta, fila[0], fila[1]);
+    }
+
+    /**
+     * id → {estado, estado_disponibilidad} tal como están en MySQL.
+     * Null si no se pudo leer (el llamador conserva la entidad).
+     */
+    private Map<Long, String[]> leerColumnasEstado(Collection<Long> ids) {
+        List<Long> limpios = new ArrayList<>();
+        if (ids != null) {
+            for (Long id : ids) {
+                if (id != null && !limpios.contains(id)) {
+                    limpios.add(id);
+                }
+            }
+        }
+        if (limpios.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, String[]> jdbc = leerColumnasPorJdbc(limpios);
+        if (jdbc != null) {
+            return jdbc;
+        }
+        return leerColumnasPorNativo(limpios);
+    }
+
+    /**
+     * JDBC directo y sin flush: no pasa por el ensamblado de Hibernate, que puede
+     * devolver el valor que la entidad ya tiene en la sesión.
+     * @return null si esta vía no está disponible (tests sin Session)
+     */
+    private Map<Long, String[]> leerColumnasPorJdbc(List<Long> ids) {
+        Session session;
+        try {
+            session = entityManager.unwrap(Session.class);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+        if (session == null) {
+            return null;
+        }
+        FlushMode anterior = session.getHibernateFlushMode();
+        session.setHibernateFlushMode(FlushMode.MANUAL);
+        try {
+            return session.doReturningWork(connection -> consultarColumnas(connection, ids));
+        } catch (RuntimeException ex) {
+            log.warn("[ESTADO] No se pudieron leer las columnas por JDBC: {}", ex.toString());
+            return null;
+        } finally {
+            session.setHibernateFlushMode(anterior);
+        }
+    }
+
+    private Map<Long, String[]> consultarColumnas(java.sql.Connection connection, List<Long> ids) throws SQLException {
+        Map<Long, String[]> out = new HashMap<>();
+        int desde = 0;
+        while (desde < ids.size()) {
+            int hasta = Math.min(ids.size(), desde + 400);
+            List<Long> trozo = ids.subList(desde, hasta);
+            StringBuilder sql = new StringBuilder(
+                "SELECT id, estado, estado_disponibilidad FROM preguntas WHERE id IN (");
+            for (int i = 0; i < trozo.size(); i++) {
+                if (i > 0) {
+                    sql.append(',');
+                }
+                sql.append('?');
+            }
+            sql.append(')');
+            try (PreparedStatement ps = connection.prepareStatement(sql.toString())) {
+                for (int i = 0; i < trozo.size(); i++) {
+                    ps.setLong(i + 1, trozo.get(i));
+                }
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        long id = rs.getLong(1);
+                        if (rs.wasNull()) {
+                            continue;
+                        }
+                        out.put(id, new String[] {
+                            normalizarSql(rs.getString(2)),
+                            normalizarSql(rs.getString(3))
+                        });
+                    }
+                }
+            }
+            desde = hasta;
+        }
+        return out;
+    }
+
+    private Map<Long, String[]> leerColumnasPorNativo(List<Long> ids) {
+        StringBuilder sql = new StringBuilder(
+            "SELECT id, estado, estado_disponibilidad FROM preguntas WHERE id IN (");
+        for (int i = 0; i < ids.size(); i++) {
+            if (i > 0) {
+                sql.append(',');
+            }
+            sql.append('?');
+        }
+        sql.append(')');
+        Query query = entityManager.createNativeQuery(sql.toString());
+        // COMMIT: no auto-flush. Si la entidad está sucia como usada, AUTO la
+        // escribiría antes del SELECT y leeríamos esa usada.
+        query.setFlushMode(FlushModeType.COMMIT);
+        for (int i = 0; i < ids.size(); i++) {
+            query.setParameter(i + 1, ids.get(i));
+        }
+        List<?> rows = query.getResultList();
+        Map<Long, String[]> out = new HashMap<>();
+        if (rows == null) {
+            return out;
+        }
+        for (Object row : rows) {
+            if (!(row instanceof Object[])) {
+                log.warn("[ESTADO] Fila SQL inesperada ({}). Se ignora.",
+                    row == null ? "null" : row.getClass().getName());
+                continue;
+            }
+            Object[] cols = (Object[]) row;
+            if (cols.length < 3) {
+                continue;
+            }
+            Long id = aLong(cols[0]);
+            if (id == null) {
+                continue;
+            }
+            out.put(id, new String[] { normalizarSql(cols[1]), normalizarSql(cols[2]) });
+        }
+        return out;
+    }
+
+    private static Long aLong(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value.toString().trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static String normalizarSql(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String texto;
+        if (value instanceof byte[]) {
+            texto = new String((byte[]) value, java.nio.charset.StandardCharsets.UTF_8);
+        } else {
+            texto = value.toString();
+        }
+        texto = texto.trim().toLowerCase(Locale.ROOT);
+        return texto.isEmpty() ? null : texto;
+    }
+
+    private void aplicarColumnasSql(Pregunta pregunta, String estadoSql, String dispSql) {
+        if (pregunta == null) {
+            return;
+        }
+        boolean distinto = !mismoNombre(pregunta.getEstado(), estadoSql)
+            || !mismoNombre(pregunta.getEstadoDisponibilidad(), dispSql);
+        if (distinto && gestionada(pregunta)) {
+            log.warn("[ESTADO] Pregunta {} en memoria era {}/{} pero MySQL es {}/{}. "
+                    + "No se vuelca la memoria.",
+                pregunta.getId(),
+                nombreEstado(pregunta.getEstado()),
+                nombreEstado(pregunta.getEstadoDisponibilidad()),
+                estadoSql,
+                dispSql);
+            entityManager.detach(pregunta);
+        }
         if (estadoSql != null) {
             try {
                 EstadoPregunta enBase = EstadoPregunta.valueOf(estadoSql);
                 if (pregunta.getEstado() == null || !pregunta.getEstado().es(enBase.name())) {
-                    log.warn("[ESTADO] Pregunta {} en memoria era {} pero MySQL.estado es {}. Se usa MySQL.",
-                        pregunta.getId(),
-                        pregunta.getEstado() != null ? pregunta.getEstado().name() : "null",
-                        enBase.name());
                     pregunta.setEstado(enBase);
                 }
             } catch (IllegalArgumentException ignored) {
-                // La consulta nativa compartida en tests puede devolver otra fila.
+                // Valor que no es del enum: el DTO igual muestra el texto de la columna.
             }
         }
         if (dispSql != null) {
@@ -791,16 +965,31 @@ public class PreguntaService {
                 EstadoDisponibilidad enBase = EstadoDisponibilidad.valueOf(dispSql);
                 if (pregunta.getEstadoDisponibilidad() == null
                         || !pregunta.getEstadoDisponibilidad().es(enBase.name())) {
-                    log.warn("[ESTADO] Pregunta {} disponibilidad en memoria era {} pero MySQL es {}.",
-                        pregunta.getId(),
-                        pregunta.getEstadoDisponibilidad() != null ? pregunta.getEstadoDisponibilidad().name() : "null",
-                        enBase.name());
                     pregunta.setEstadoDisponibilidad(enBase);
                 }
             } catch (IllegalArgumentException ignored) {
-                // Igual que arriba: no pisar el estado con un resultado que no es un enum.
+                // Igual que arriba.
             }
         }
+    }
+
+    private boolean gestionada(Pregunta pregunta) {
+        try {
+            return entityManager.contains(pregunta);
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    private static boolean mismoNombre(Enum<?> valor, String sql) {
+        if (sql == null) {
+            return valor == null;
+        }
+        return valor != null && sql.equals(valor.name());
+    }
+
+    private static String nombreEstado(Enum<?> valor) {
+        return valor == null ? null : valor.name();
     }
 
     /**
@@ -1165,7 +1354,7 @@ public class PreguntaService {
             tematica, subtema, pregunta, respuesta, autoria, texto);
 
         List<Pregunta> preguntas = preguntaRepository.findAll(spec, Sort.by(Sort.Direction.DESC, "id"));
-        return preguntas.stream().map(this::mapPreguntaToDTO).collect(Collectors.toList());
+        return mapPreguntasToDTO(preguntas);
     }
 
     public Page<PreguntaDTO> filtrarPreguntasCompletoPaginado(String nivel, String factor, String estado, 
@@ -1182,7 +1371,7 @@ public class PreguntaService {
         log.debug("[FILTRAR] Resultado tras filtrar - total: {}, pagina: {}, tamPagina: {}",
             page.getTotalElements(), pageable.getPageNumber(), pageable.getPageSize());
 
-        return page.map(this::mapPreguntaToDTO);
+        return mapPage(page);
     }
 
     private Pregunta.NivelPregunta parseNivel(String nivel) {
@@ -1299,6 +1488,47 @@ public class PreguntaService {
 
     // --- MÉTODO DE MAPEADO DTO ---
     public PreguntaDTO mapPreguntaToDTO(Pregunta p) {
+        if (p == null) {
+            return null;
+        }
+        Map<Long, String[]> columnas = p.getId() == null
+            ? Collections.emptyMap()
+            : leerColumnasEstado(Collections.singletonList(p.getId()));
+        return aDto(p, columnas.get(p.getId()), columnas.containsKey(p.getId()));
+    }
+
+    public List<PreguntaDTO> mapPreguntasToDTO(List<Pregunta> preguntas) {
+        if (preguntas == null || preguntas.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Long> ids = new ArrayList<>();
+        for (Pregunta p : preguntas) {
+            if (p != null && p.getId() != null) {
+                ids.add(p.getId());
+            }
+        }
+        Map<Long, String[]> columnas = leerColumnasEstado(ids);
+        List<PreguntaDTO> dtos = new ArrayList<>();
+        for (Pregunta p : preguntas) {
+            if (p == null) {
+                continue;
+            }
+            boolean leida = p.getId() != null && columnas.containsKey(p.getId());
+            dtos.add(aDto(p, leida ? columnas.get(p.getId()) : null, leida));
+        }
+        return dtos;
+    }
+
+    public Page<PreguntaDTO> mapPage(Page<Pregunta> page) {
+        if (page == null) {
+            return Page.empty();
+        }
+        List<PreguntaDTO> dtos = mapPreguntasToDTO(page.getContent());
+        return new org.springframework.data.domain.PageImpl<>(
+            dtos, page.getPageable(), page.getTotalElements());
+    }
+
+    private PreguntaDTO aDto(Pregunta p, String[] columnas, boolean leidasDeSql) {
         PreguntaDTO dto = new PreguntaDTO();
         dto.setId(p.getId());
         dto.setTematica(p.getTematica());
@@ -1318,17 +1548,25 @@ public class PreguntaService {
         dto.setVerificacion(p.getVerificacion());
         dto.setFechaCreacion(p.getFechaCreacion() != null ? p.getFechaCreacion().toString() : null);
         dto.setFechaVerificacion(p.getFechaVerificacion() != null ? p.getFechaVerificacion().toString() : null);
-        sincronizarEstadoDesdeBase(p);
-        dto.setEstado(p.getEstado() != null ? p.getEstado().name() : null);
-        dto.setEstadoDisponibilidad(p.getEstadoDisponibilidad() != null ? p.getEstadoDisponibilidad().name() : null);
+        String estado;
+        String disponibilidad;
+        if (leidasDeSql) {
+            estado = columnas != null ? columnas[0] : null;
+            disponibilidad = columnas != null && columnas.length > 1 ? columnas[1] : null;
+            aplicarColumnasSql(p, estado, disponibilidad);
+        } else {
+            estado = nombreEstado(p.getEstado());
+            disponibilidad = nombreEstado(p.getEstadoDisponibilidad());
+        }
+        dto.setEstado(estado);
+        dto.setEstadoDisponibilidad(disponibilidad);
         dto.setVersion(p.getVersion());
-        
         return dto;
     }
 
     // Modificar obtenerTodas para devolver DTOs
     public List<PreguntaDTO> obtenerTodasDTO() {
-        return obtenerTodas().stream().map(this::mapPreguntaToDTO).collect(java.util.stream.Collectors.toList());
+        return mapPreguntasToDTO(obtenerTodas());
     }
 
     // Método para obtener preguntas paginadas como DTOs
@@ -1342,7 +1580,7 @@ public class PreguntaService {
             log.debug("[PAGINADAS] Consulta exitosa - Total elementos: {}, Total páginas: {}",
                 preguntasPage.getTotalElements(), preguntasPage.getTotalPages());
             
-            return preguntasPage.map(this::mapPreguntaToDTO);
+            return mapPage(preguntasPage);
         } catch (Exception e) {
             log.error("[PAGINADAS] Error al obtener preguntas paginadas: {}", e.getMessage(), e);
             throw e;
@@ -1382,10 +1620,7 @@ public class PreguntaService {
         
         log.debug("✅ Encontradas " + preguntasCoincidentes.size() + " coincidencias");
         
-        // Convertir a DTOs para la respuesta
-        return preguntasCoincidentes.stream()
-            .map(this::mapPreguntaToDTO)
-            .collect(Collectors.toList());
+        return mapPreguntasToDTO(preguntasCoincidentes);
     }
 
     /**
