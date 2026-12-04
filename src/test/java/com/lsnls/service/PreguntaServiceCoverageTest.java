@@ -195,6 +195,50 @@ class PreguntaServiceCoverageTest {
     }
 
     @Test
+    void cambiarEstadoAtomico_unSoloUpdateYTimeoutCorto() {
+        when(nativeQuery.getSingleResult()).thenReturn(50);
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return nativeQuery;
+        });
+        when(nativeQuery.executeUpdate()).thenReturn(1);
+        Pregunta gestionada = preguntaBase();
+        when(entityManager.find(Pregunta.class, 1L)).thenReturn(gestionada);
+
+        assertTrue(preguntaService.cambiarEstadoAtomico(
+            1L, EstadoPregunta.borrador, EstadoPregunta.aprobada, null));
+
+        assertEquals(1, sqls.stream().filter(sql -> sql.startsWith("UPDATE preguntas")).count());
+        int acorta = sqls.indexOf("SET SESSION innodb_lock_wait_timeout = 2");
+        int update = -1;
+        for (int i = 0; i < sqls.size(); i++) {
+            if (sqls.get(i).startsWith("UPDATE preguntas")) {
+                update = i;
+                break;
+            }
+        }
+        int restaura = sqls.indexOf("SET SESSION innodb_lock_wait_timeout = 50");
+        assertTrue(acorta >= 0 && acorta < update);
+        assertTrue(restaura > update);
+        verify(entityManager).detach(gestionada);
+    }
+
+    @Test
+    void cambiarEstadoAtomico_lockWait_relanzaSinSegundoUpdate() {
+        when(nativeQuery.getSingleResult()).thenReturn(50);
+        when(nativeQuery.executeUpdate())
+            .thenReturn(1)
+            .thenThrow(new RuntimeException("Lock wait timeout exceeded; try restarting transaction"));
+        when(entityManager.find(Pregunta.class, 1L)).thenReturn(preguntaBase());
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+            () -> preguntaService.cambiarEstadoAtomico(1L, EstadoPregunta.borrador, EstadoPregunta.aprobada, null));
+        assertTrue(ex.getMessage().toLowerCase().contains("lock wait"));
+        verify(entityManager, org.mockito.Mockito.never()).refresh(any());
+    }
+
+    @Test
     void buscarYFiltrarPaginado() {
         Pregunta p = preguntaBase();
         Page<Pregunta> page = new PageImpl<>(Collections.singletonList(p));

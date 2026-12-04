@@ -437,11 +437,14 @@ public class ComboService {
         }
         Combo combo = comboOpt.get();
         Pregunta pregunta = preguntaOpt.get();
-        preguntaService.sincronizarEstadoDesdeBase(pregunta);
-        // Si la entidad sigue managed y sucia, el auto-flush de los SELECT siguientes
-        // escribe preguntas. Luego el INSERT de combos_preguntas toma un lock compartido
-        // de la FK y el UPDATE pide el exclusivo: dos POST de la misma pregunta deadlockean.
+        // Fuera del persistence context antes de tocarlas. Si siguen managed,
+        // el flush del commit (o el auto-flush de un nativo) hace un segundo UPDATE
+        // de preguntas después del INSERT: la FK de combos_preguntas, la nueva y la
+        // del padre, ya tiene un lock compartido sobre preguntas.id y ese UPDATE
+        // espera el exclusivo hasta el timeout.
+        entityManager.detach(combo);
         entityManager.detach(pregunta);
+        preguntaService.sincronizarEstadoDesdeBase(pregunta);
 
         boolean sobranteReciclaje = preguntaService.esSobranteDeReciclaje(preguntaId);
         boolean conservarLiberada = (combo.getPreguntaUsadaId() != null
@@ -489,16 +492,12 @@ public class ComboService {
             throw new RuntimeException("La pregunta ya est? agregada a este combo");
         }
 
-        Integer timeoutAnterior = leerLockTimeoutSeguro();
-        boolean timeoutAcortado = false;
-        try {
-            if (timeoutAnterior != null && timeoutAnterior > 3) {
-                fijarLockTimeout(3);
-                timeoutAcortado = true;
-            }
-            // Una sola escritura de la fila, y siempre ANTES del INSERT.
-            // Asignar al combo nuevo la marca usada. El padre reciclado, si esta
-            // pregunta no es la consumida, la deja aprobada y liberada.
+        // Una sola escritura de la fila, y siempre ANTES del INSERT.
+        // Asignar al combo nuevo la marca usada. El padre reciclado, si esta
+        // pregunta no es la consumida, la deja aprobada y liberada.
+        // El timeout corto vale solo para estas dos sentencias: si otra transacción
+        // tiene la fila, se falla enseguida en vez de encadenar 50s de espera.
+        try (EsperaLock.Ventana espera = EsperaLock.abrir(entityManager)) {
             String sqlEstado = conservarLiberada
                 ? "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?"
                 : "UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' WHERE id = ?";
@@ -507,14 +506,6 @@ public class ComboService {
                 .executeUpdate();
             insertarPreguntaCombo(comboId, preguntaId, factorMultiplicacion, posicion);
             return true;
-        } finally {
-            if (timeoutAcortado) {
-                try {
-                    fijarLockTimeout(timeoutAnterior);
-                } catch (RuntimeException e) {
-                    log.warn("[AGREGAR PREGUNTA] No se pudo restaurar innodb_lock_wait_timeout: {}", e.getMessage());
-                }
-            }
         }
     }
 
@@ -547,24 +538,6 @@ public class ComboService {
             }
             throw e;
         }
-    }
-
-    private Integer leerLockTimeoutSeguro() {
-        try {
-            Object value = entityManager.createNativeQuery("SELECT @@SESSION.innodb_lock_wait_timeout")
-                .getSingleResult();
-            if (value instanceof Number) {
-                int segundos = ((Number) value).intValue();
-                return segundos > 0 ? segundos : null;
-            }
-        } catch (RuntimeException e) {
-            log.warn("[AGREGAR PREGUNTA] No se pudo leer innodb_lock_wait_timeout: {}", e.getMessage());
-        }
-        return null;
-    }
-
-    private void fijarLockTimeout(int segundos) {
-        entityManager.createNativeQuery("SET SESSION innodb_lock_wait_timeout = " + segundos).executeUpdate();
     }
 
     private static boolean mensajeContiene(Throwable error, String fragmento) {

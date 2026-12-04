@@ -660,6 +660,23 @@ class PreguntaControllerTest {
     }
 
     @Test
+    void cambiarEstado_lockWait_diceOcupada() {
+        Pregunta p = pregunta(1L, Pregunta.EstadoPregunta.borrador);
+        when(preguntaService.obtenerPorId(1L)).thenReturn(Optional.of(p));
+        when(authService.canChangeEstadoPregunta(Pregunta.EstadoPregunta.borrador, Pregunta.EstadoPregunta.para_verificar))
+                .thenReturn(true);
+        when(authService.getCurrentUser()).thenReturn(Optional.of(usuario(Usuario.RolUsuario.ROLE_GUION)));
+        doThrow(new RuntimeException("Lock wait timeout exceeded; try restarting transaction"))
+                .when(preguntaService).cambiarEstadoAtomico(any(), any(), any(), any());
+
+        ResponseEntity<?> response = preguntaController.cambiarEstado(1L, Pregunta.EstadoPregunta.para_verificar);
+
+        assertEquals(400, response.getStatusCodeValue());
+        assertTrue(response.getBody().toString().contains("ocupada un momento"));
+        assertFalse(response.getBody().toString().contains("Lock wait"));
+    }
+
+    @Test
     void eliminarPregunta_sinPermiso_devuelve403() {
         when(authService.canDelete()).thenReturn(false);
 

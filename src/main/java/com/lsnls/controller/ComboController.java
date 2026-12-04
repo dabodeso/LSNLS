@@ -209,8 +209,13 @@ public class ComboController {
                 return ResponseEntity.badRequest().body("Error al agregar pregunta: No se pudo completar la operación");
             }
         } catch (RuntimeException e) {
-            log.error("[AGREGAR PREGUNTA] comboId={} preguntaId={} causa={}",
-                comboId, preguntaId, MensajesUsuario.causaRaiz(e), e);
+            if (MensajesUsuario.esBloqueo(e)) {
+                log.warn("[AGREGAR PREGUNTA] comboId={} preguntaId={} ocupada (sqlState={})",
+                    comboId, preguntaId, MensajesUsuario.sqlState(e));
+            } else {
+                log.error("[AGREGAR PREGUNTA] comboId={} preguntaId={} causa={}",
+                    comboId, preguntaId, MensajesUsuario.causaRaiz(e), e);
+            }
             return ResponseEntity.badRequest().body("Error al agregar pregunta: " + MensajesUsuario.paraExcepcion(e));
         } catch (Exception e) {
             log.error("[AGREGAR PREGUNTA] comboId={} preguntaId={} causa={}",

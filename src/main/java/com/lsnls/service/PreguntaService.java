@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.lsnls.config.MensajesUsuario;
 import com.lsnls.dto.PreguntaDTO;
 import javax.persistence.EntityManager;
 import javax.persistence.Query;
@@ -434,7 +435,24 @@ public class PreguntaService {
     @Transactional
     public boolean cambiarEstadoAtomico(Long id, EstadoPregunta estadoActualEsperado, 
                                        EstadoPregunta nuevoEstado, Usuario usuarioActual) {
+        try (EsperaLock.Ventana espera = EsperaLock.abrir(entityManager)) {
+            return cambiarEstadoAtomicoUnaVez(id, estadoActualEsperado, nuevoEstado, usuarioActual);
+        } catch (RuntimeException e) {
+            if (MensajesUsuario.esBloqueo(e)) {
+                log.warn("[CAMBIO ESTADO] Pregunta {} ocupada (sqlState={})", id, MensajesUsuario.sqlState(e));
+            }
+            throw e;
+        }
+    }
 
+    /**
+     * Un solo UPDATE nativo. La pregunta se desvincula antes para que el flush
+     * del commit no lance un segundo UPDATE de la misma fila (el de Hibernate
+     * pelea con el nativo, y con el lock compartido de combos_preguntas si el
+     * alta del combo sigue abierto).
+     */
+    private boolean cambiarEstadoAtomicoUnaVez(Long id, EstadoPregunta estadoActualEsperado,
+                                              EstadoPregunta nuevoEstado, Usuario usuarioActual) {
         if (nuevoEstado == EstadoPregunta.para_verificar
             && estadoActualEsperado != EstadoPregunta.para_verificar) {
             Pregunta pregunta = preguntaRepository.findById(id)
@@ -442,6 +460,7 @@ public class PreguntaService {
             validarRequisitosParaVerificar(
                 pregunta.getTematica(), pregunta.getPregunta(), pregunta.getRespuesta(), pregunta.getFuentes());
         }
+        desvincularPregunta(id);
         
         // Construir query base. version sube para que un guardado posterior vea este cambio.
         StringBuilder query = new StringBuilder(
@@ -587,6 +606,16 @@ public class PreguntaService {
      * El UPDATE nativo no actualiza la pregunta que ya está en memoria.
      * Sin esta recarga, la respuesta del cambio de estado trae el estado anterior.
      */
+    private void desvincularPregunta(Long id) {
+        if (id == null) {
+            return;
+        }
+        Pregunta gestionada = entityManager.find(Pregunta.class, id);
+        if (gestionada != null) {
+            entityManager.detach(gestionada);
+        }
+    }
+
     private void refrescarPregunta(Long id) {
         if (id == null) {
             return;

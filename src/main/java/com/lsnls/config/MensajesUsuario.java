@@ -124,6 +124,24 @@ public final class MensajesUsuario {
         return false;
     }
 
+    /** SQLState de la causa JDBC (p. ej. 40001 en un lock wait), o cadena vacía. */
+    public static String sqlState(Throwable error) {
+        Throwable actual = error;
+        int saltos = 0;
+        while (actual != null && saltos++ < 12) {
+            if (actual instanceof java.sql.SQLException) {
+                String state = ((java.sql.SQLException) actual).getSQLState();
+                return state == null ? "" : state;
+            }
+            Throwable siguiente = actual.getCause();
+            if (siguiente == actual) {
+                break;
+            }
+            actual = siguiente;
+        }
+        return "";
+    }
+
     public static String causaRaiz(Throwable error) {
         if (error == null) {
             return "";

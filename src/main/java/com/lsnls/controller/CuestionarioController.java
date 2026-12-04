@@ -309,6 +309,7 @@ public class CuestionarioController {
     public ResponseEntity<?> agregarPregunta(
             @PathVariable Long cuestionarioId,
             @RequestBody Map<String, Object> request) {
+        Long preguntaId = null;
         try {
             if (!authorizationService.canCreateCuestionario()) {
                 return ResponseEntity.status(403).body("No tienes permisos para agregar preguntas a cuestionarios. Solo usuarios con rol GUION o DIRECCION pueden agregar preguntas a cuestionarios.");
@@ -319,7 +320,7 @@ public class CuestionarioController {
                 return ResponseEntity.status(409).body("Este cuestionario está asignado a una jornada y no se puede modificar.");
             }
             
-            Long preguntaId = Long.valueOf(request.get("preguntaId").toString());
+            preguntaId = Long.valueOf(request.get("preguntaId").toString());
             Integer factorMultiplicacion = request.get("factorMultiplicacion") != null ? 
                 Integer.valueOf(request.get("factorMultiplicacion").toString()) : 1;
             
@@ -331,7 +332,11 @@ public class CuestionarioController {
                 return ResponseEntity.badRequest().body("Error al agregar pregunta: No se pudo completar la operación");
             }
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body("Error al agregar pregunta: " + MensajesUsuario.sanitizar(e.getMessage()));
+            if (MensajesUsuario.esBloqueo(e)) {
+                log.warn("[AGREGAR PREGUNTA] cuestionarioId={} preguntaId={} ocupada (sqlState={})",
+                    cuestionarioId, preguntaId, MensajesUsuario.sqlState(e));
+            }
+            return ResponseEntity.badRequest().body("Error al agregar pregunta: " + MensajesUsuario.paraExcepcion(e));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error interno del servidor: " + MensajesUsuario.sanitizar(e.getMessage()));
         }

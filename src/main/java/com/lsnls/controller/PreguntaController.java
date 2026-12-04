@@ -365,6 +365,9 @@ public class PreguntaController {
             log.error("[CAMBIO ESTADO] Error de bloqueo optimista: {}", e.getMessage());
             return ResponseEntity.status(409).body("La pregunta ha sido modificada por otro usuario mientras intentabas cambiar su estado. Por favor, recarga e intenta nuevamente.");
         } catch (Exception e) {
+            if (MensajesUsuario.esBloqueo(e)) {
+                return ResponseEntity.badRequest().body("Error al cambiar estado: " + MensajesUsuario.OCUPADA);
+            }
             log.error("[CAMBIO ESTADO] Error general: {}", e.getMessage(), e);
             return ResponseEntity.badRequest().body("Error al cambiar estado: " + MensajesUsuario.sanitizar(e.getMessage()));
         }
@@ -496,7 +499,10 @@ public class PreguntaController {
         } catch (ObjectOptimisticLockingFailureException e) {
             return ResponseEntity.status(409).body("La pregunta ha sido modificada por otro usuario mientras intentabas aprobarla. Por favor, recarga y verifica su estado actual.");
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body("Error interno al aprobar pregunta: " + MensajesUsuario.sanitizar(e.getMessage()));
+            if (!MensajesUsuario.esBloqueo(e)) {
+                log.error("[APROBAR] Error general: {}", e.getMessage(), e);
+            }
+            return ResponseEntity.badRequest().body("Error interno al aprobar pregunta: " + MensajesUsuario.paraExcepcion(e));
         }
     }
 

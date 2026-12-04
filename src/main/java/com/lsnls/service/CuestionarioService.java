@@ -261,85 +261,92 @@ public class CuestionarioService {
         
         Cuestionario cuestionario = cuestionarioOpt.get();
         Pregunta pregunta = preguntaOpt.get();
+        // Igual que en el combo: si la pregunta sigue managed, el save de la junction
+        // inserta primero (lock compartido de la FK sobre preguntas.id) y el UPDATE
+        // posterior pide el exclusivo y espera hasta el timeout.
+        entityManager.detach(cuestionario);
+        entityManager.detach(pregunta);
         preguntaService.sincronizarEstadoDesdeBase(pregunta);
 
         boolean sobranteReciclaje = preguntaService.esSobranteDeReciclaje(preguntaId);
         boolean liberada = pregunta.getEstadoDisponibilidad() != null
                 && pregunta.getEstadoDisponibilidad().esLiberada();
+        boolean reutilizable = sobranteReciclaje || liberada;
 
-        // Aprobada o verificada (se promociona a aprobada). Comparar por name() (DevTools-safe).
         Pregunta.EstadoPregunta estadoActual = pregunta.getEstado();
-        if (estadoActual != null && estadoActual.esVerificada()) {
-            entityManager.createNativeQuery(
-                    "UPDATE preguntas SET estado = 'aprobada' WHERE id = ? AND estado = 'verificada'")
-                .setParameter(1, preguntaId)
-                .executeUpdate();
-            pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
-            entityManager.flush();
-        } else if (estadoActual == null || !estadoActual.esAprobada()) {
-            if (sobranteReciclaje || liberada) {
-                log.info("[AGREGAR PREGUNTA] Pregunta {} reutilizable en cuestionario (sobranteReciclaje={}, liberada={})",
-                    preguntaId, sobranteReciclaje, liberada);
-                pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
-                pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
-            } else {
-                String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
+        boolean estadoOk = estadoActual != null && estadoActual.permiteAsignacionAGrupo();
+        if (!estadoOk && !reutilizable) {
+            String estadoTxt = estadoActual != null ? estadoActual.name() : "null";
+            throw new RuntimeException(
+                "La pregunta debe estar aprobada o verificada para ser agregada a un cuestionario (estado actual: "
+                    + estadoTxt + ")");
+        }
+        if (!estadoOk && reutilizable) {
+            log.info("[AGREGAR PREGUNTA] Pregunta {} reutilizable en cuestionario (sobranteReciclaje={}, liberada={})",
+                preguntaId, sobranteReciclaje, liberada);
+        }
+
+        if (!reutilizable) {
+            if (pregunta.getEstadoDisponibilidad() != null
+                    && !pregunta.getEstadoDisponibilidad().permiteReasignacion()) {
+                throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
+            }
+            if (preguntaService.bloqueaReasignacionPorEnlace(preguntaId, pregunta.getEstadoDisponibilidad())) {
                 throw new RuntimeException(
-                    "La pregunta debe estar aprobada o verificada para ser agregada a un cuestionario (estado actual: "
-                        + estadoTxt + ")");
+                    "La pregunta " + preguntaId + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
             }
         }
-        
-        // Verificar que la pregunta esté disponible o liberada (puede reutilizarse)
-        // Tratar null como disponible para compatibilidad con datos antiguos
-        if (pregunta.getEstadoDisponibilidad() != null
-                && !pregunta.getEstadoDisponibilidad().permiteReasignacion()) {
-            throw new RuntimeException(mensajePreguntaNoAsignable(pregunta));
-        }
 
-        if (preguntaService.bloqueaReasignacionPorEnlace(preguntaId, pregunta.getEstadoDisponibilidad())) {
-            throw new RuntimeException(
-                "La pregunta " + preguntaId + " ya está asignada a otro cuestionario o combo y no se puede volver a usar");
-        }
-        
-        // Verificar que la pregunta no esté ya en este cuestionario
         PreguntaCuestionario.PreguntaCuestionarioId checkId = new PreguntaCuestionario.PreguntaCuestionarioId();
         checkId.setPreguntaId(preguntaId);
         checkId.setCuestionarioId(cuestionarioId);
-        
-        boolean yaExiste = preguntaCuestionarioRepository.existsById(checkId);
-        
-        if (yaExiste) {
+        if (preguntaCuestionarioRepository.existsById(checkId)) {
             throw new RuntimeException("La pregunta ya está agregada a este cuestionario");
         }
-        
-        try {
-            // Crear la relación pregunta-cuestionario
-            PreguntaCuestionario pc = new PreguntaCuestionario();
-            PreguntaCuestionario.PreguntaCuestionarioId id = new PreguntaCuestionario.PreguntaCuestionarioId();
-            id.setPreguntaId(preguntaId);
-            id.setCuestionarioId(cuestionarioId);
-            
-            pc.setId(id);
-            pc.setPregunta(pregunta);
-            pc.setCuestionario(cuestionario);
-            pc.setFactorMultiplicacion(factorMultiplicacion != null ? factorMultiplicacion : 1);
-            
-            // Guardar la relación en la base de datos
-            preguntaCuestionarioRepository.save(pc);
-            
-            // Marcar pregunta como usada usando consulta SQL directa para evitar validaciones
+
+        // Una sola escritura de la pregunta, siempre antes del INSERT. Asignar la marca usada.
+        try (EsperaLock.Ventana espera = EsperaLock.abrir(entityManager)) {
             entityManager.createNativeQuery(
-                "UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' WHERE id = ?")
+                    "UPDATE preguntas SET estado = 'usada', estado_disponibilidad = 'usada' WHERE id = ?")
                 .setParameter(1, preguntaId)
                 .executeUpdate();
-            
+            insertarPreguntaCuestionario(cuestionarioId, preguntaId, factorMultiplicacion);
             return true;
-            
-        } catch (Exception e) {
-            log.warn("Error al agregar pregunta: " + e.getMessage());
-            throw new RuntimeException("Error al agregar pregunta: " + e.getMessage());
         }
+    }
+
+    private void insertarPreguntaCuestionario(Long cuestionarioId, Long preguntaId, Integer factorMultiplicacion) {
+        int factor = factorMultiplicacion != null ? factorMultiplicacion : 1;
+        try {
+            entityManager.createNativeQuery(
+                    "INSERT INTO cuestionarios_preguntas (cuestionario_id, pregunta_id, factor_multiplicacion) VALUES (?, ?, ?)")
+                .setParameter(1, cuestionarioId)
+                .setParameter(2, preguntaId)
+                .setParameter(3, factor)
+                .executeUpdate();
+        } catch (RuntimeException e) {
+            if (mensajeContiene(e, "duplicate")) {
+                throw new RuntimeException("La pregunta ya está agregada a este cuestionario");
+            }
+            throw e;
+        }
+    }
+
+    private static boolean mensajeContiene(Throwable error, String fragmento) {
+        Throwable actual = error;
+        int saltos = 0;
+        while (actual != null && saltos++ < 12) {
+            String mensaje = actual.getMessage();
+            if (mensaje != null && mensaje.toLowerCase(java.util.Locale.ROOT).contains(fragmento)) {
+                return true;
+            }
+            Throwable siguiente = actual.getCause();
+            if (siguiente == actual) {
+                break;
+            }
+            actual = siguiente;
+        }
+        return false;
     }
 
     public boolean quitarPregunta(Long cuestionarioId, Long preguntaId) {

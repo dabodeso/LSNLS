@@ -43,6 +43,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -250,9 +251,19 @@ class CuestionarioServiceTest {
         when(preguntaRepository.findById(5L)).thenReturn(Optional.of(p));
         when(preguntaCuestionarioRepository.existsById(any())).thenReturn(false);
 
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return nativeQuery;
+        });
+
         assertTrue(cuestionarioService.agregarPregunta(1L, 5L, null));
-        verify(preguntaCuestionarioRepository).save(any(PreguntaCuestionario.class));
-        verify(nativeQuery, org.mockito.Mockito.atLeastOnce()).executeUpdate();
+        assertEquals(Pregunta.EstadoPregunta.verificada, p.getEstado());
+        verify(preguntaCuestionarioRepository, never()).save(any(PreguntaCuestionario.class));
+        assertEquals(1, sqls.stream().filter(sql -> sql.startsWith("UPDATE preguntas")).count());
+        assertTrue(sqls.stream().anyMatch(sql -> sql.contains("estado = 'usada'")));
+        assertTrue(sqls.indexOf("SET SESSION innodb_lock_wait_timeout = 2") < indiceDe(sqls, "UPDATE preguntas"));
+        assertTrue(indiceDe(sqls, "UPDATE preguntas") < indiceDe(sqls, "INSERT INTO cuestionarios_preguntas"));
     }
 
     @Test
@@ -264,7 +275,18 @@ class CuestionarioServiceTest {
         when(preguntaCuestionarioRepository.existsById(any())).thenReturn(false);
 
         assertTrue(cuestionarioService.agregarPregunta(1L, 5L, 1));
-        verify(preguntaCuestionarioRepository).save(any(PreguntaCuestionario.class));
+        verify(preguntaCuestionarioRepository, never()).save(any(PreguntaCuestionario.class));
+        verify(entityManager, atLeastOnce()).createNativeQuery(
+            org.mockito.ArgumentMatchers.contains("INSERT INTO cuestionarios_preguntas"));
+    }
+
+    private static int indiceDe(java.util.List<String> sqls, String prefijo) {
+        for (int i = 0; i < sqls.size(); i++) {
+            if (sqls.get(i).startsWith(prefijo)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     @Test

@@ -389,7 +389,7 @@ class ComboServiceTest {
         when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
         when(preguntaRepository.findById(5L)).thenReturn(Optional.of(preguntaNivel5(5L)));
         when(preguntaComboRepository.existsById(any())).thenReturn(false);
-        when(nativeQuery.executeUpdate()).thenReturn(1).thenThrow(
+        when(nativeQuery.executeUpdate()).thenReturn(1).thenReturn(1).thenThrow(
             new RuntimeException("could not execute statement",
                 new RuntimeException("Duplicate entry '1-5' for key 'PRIMARY'")));
 
@@ -412,12 +412,33 @@ class ComboServiceTest {
 
         assertTrue(comboService.agregarPregunta(1L, 5L, null, null));
 
-        int acorta = sqls.indexOf("SET SESSION innodb_lock_wait_timeout = 3");
+        int acorta = sqls.indexOf("SET SESSION innodb_lock_wait_timeout = 2");
         int restaura = sqls.indexOf("SET SESSION innodb_lock_wait_timeout = 50");
         assertTrue(acorta >= 0 && acorta < indiceUpdatePreguntas(sqls));
         assertTrue(restaura > indiceInsertCombo(sqls));
         assertTrue(sqls.stream().anyMatch(sql ->
             sql.startsWith("INSERT INTO combos_preguntas (pregunta_id, combo_id, factor_multiplicacion) VALUES")));
+    }
+
+    @Test
+    void agregarPregunta_acortaLockTimeoutAunqueElValorVengaComoTexto() {
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(preguntaNivel5(5L)));
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+        when(nativeQuery.getSingleResult()).thenReturn("50");
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return nativeQuery;
+        });
+
+        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
+
+        int acorta = sqls.indexOf("SET SESSION innodb_lock_wait_timeout = 2");
+        int restaura = sqls.indexOf("SET SESSION innodb_lock_wait_timeout = 50");
+        assertTrue(acorta >= 0 && acorta < indiceUpdatePreguntas(sqls));
+        assertTrue(restaura > indiceInsertCombo(sqls));
+        assertEquals(1, sqls.stream().filter(sql -> sql.startsWith("UPDATE preguntas")).count());
     }
 
     private static int indiceUpdatePreguntas(java.util.List<String> sqls) {
