@@ -85,6 +85,7 @@ const CombosManager = {
         } catch (error) {
             this.modoDestacado = false;
             this.ocultarAvisoDestacado();
+            this.limpiarIdUrl();
             Toastify({
                 text: `Error: ${error.message}`,
                 duration: 3000,
@@ -139,9 +140,10 @@ const CombosManager = {
     
     async cargarCombos(resetear = true, mantenerPagina = false) {
         try {
-            // Vista directa (?id=): no sustituir por el listado paginado completo
-            if (this.modoDestacado) {
-                const idDestacado = this.obtenerIdDesdeUrl?.() || (this.combos[0] && this.combos[0].id);
+            // Vista directa (?id=): la URL manda aunque el flag se haya perdido
+            const idUrl = this.obtenerIdDesdeUrl?.() || null;
+            if (this.modoDestacado || idUrl != null) {
+                const idDestacado = idUrl || (this.combos[0] && this.combos[0].id);
                 if (idDestacado != null) {
                     await this.cargarDestacado(idDestacado);
                     return;
@@ -401,8 +403,9 @@ const CombosManager = {
     },
 
     async recargarConFiltros() {
-        if (this.modoDestacado) {
-            const idDestacado = this.obtenerIdDesdeUrl?.() || (this.combos[0] && this.combos[0].id);
+        const idUrl = this.obtenerIdDesdeUrl?.() || null;
+        if (this.modoDestacado || idUrl != null) {
+            const idDestacado = idUrl || (this.combos[0] && this.combos[0].id);
             if (idDestacado != null) {
                 await this.cargarDestacado(idDestacado);
                 return;
@@ -749,6 +752,11 @@ const CombosManager = {
     },
 
     async refrescarFila(id) {
+        const idUrl = this.obtenerIdDesdeUrl?.();
+        if (idUrl != null && Number(idUrl) === Number(id) && !(this.modoDestacado && this.combos.length === 1)) {
+            await this.cargarDestacado(idUrl);
+            return;
+        }
         try {
             const response = await fetch(`/api/combos/${id}`, { headers: authManager.getAuthHeaders() });
             if (!response.ok) throw new Error('No se pudo obtener el combo');

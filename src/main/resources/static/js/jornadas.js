@@ -143,11 +143,117 @@ const JornadasManager = {
     totalJornadas: 0,
     totalPaginas: 0,
     cargando: false,
+    modoDestacado: false,
+
+    obtenerIdDesdeUrl() {
+        const id = new URLSearchParams(window.location.search).get('id');
+        if (!id || !/^\d+$/.test(String(id).trim())) return null;
+        return parseInt(id, 10);
+    },
+
+    limpiarIdUrl() {
+        try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('id');
+            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        } catch (_) {}
+    },
+
+    mostrarAvisoDestacado(id) {
+        let aviso = document.getElementById('aviso-jornada-destacada');
+        if (!aviso) {
+            const lista = document.getElementById('listaJornadas');
+            const contenedor = lista?.parentElement;
+            if (!contenedor) return;
+            aviso = document.createElement('div');
+            aviso.id = 'aviso-jornada-destacada';
+            aviso.className = 'alert alert-info d-flex justify-content-between align-items-center py-2 mb-2';
+            contenedor.insertBefore(aviso, lista);
+        }
+        aviso.innerHTML = `
+            <span><i class="fas fa-link me-1"></i> Vista directa de la jornada <strong>#${id}</strong></span>
+            <button type="button" class="btn btn-sm btn-outline-primary" onclick="JornadasManager.salirModoDestacado()">Ver listado completo</button>
+        `;
+        aviso.style.display = '';
+    },
+
+    ocultarAvisoDestacado() {
+        const aviso = document.getElementById('aviso-jornada-destacada');
+        if (aviso) aviso.style.display = 'none';
+    },
+
+    salirModoDestacado() {
+        this.modoDestacado = false;
+        this.ocultarAvisoDestacado();
+        this.limpiarIdUrl();
+        this.paginaActual = 0;
+        return this.cargarDatos(true, { forzarListado: true });
+    },
+
+    async cargarDestacado(id) {
+        try {
+            this.cargando = true;
+            const yaVisible = this.modoDestacado && this.jornadas.length === 1 && Number(this.jornadas[0]?.id) === Number(id);
+            if (!yaVisible) this.mostrarEstadoCarga();
+            const response = await apiManager.get(`/api/jornadas/${id}`);
+            const jornada = response?.datos || response;
+            if (!jornada?.id) throw new Error('Jornada no encontrada');
+            this.modoDestacado = true;
+            this.jornadas = [jornada];
+            this.totalJornadas = 1;
+            this.totalPaginas = 1;
+            this.paginaActual = 0;
+            this.lastFocusJornadaId = jornada.id;
+            this.mostrarAvisoDestacado(jornada.id);
+            this.mostrarJornadas();
+            this.actualizarPaginacion();
+        } catch (error) {
+            console.error('❌ [JORNADAS] Error al cargar jornada destacada:', error);
+            this.modoDestacado = false;
+            this.ocultarAvisoDestacado();
+            this.limpiarIdUrl();
+            Utils.showAlert(error.message || 'No se pudo abrir esa jornada', 'error');
+            await this.cargarDatos(true, { forzarListado: true });
+        } finally {
+            this.cargando = false;
+            this.ocultarEstadoCarga();
+        }
+    },
+
+    async refrescarJornadaEnVista(id) {
+        const destino = id || this.jornadaEditando?.id || this.lastFocusJornadaId || this.obtenerIdDesdeUrl();
+        if (destino == null) {
+            await this.cargarDatos(true, { forzarListado: true });
+            return;
+        }
+        this.lastFocusJornadaId = destino;
+        const idUrl = this.obtenerIdDesdeUrl();
+        if (this.modoDestacado || (idUrl != null && Number(idUrl) === Number(destino))) {
+            await this.cargarDestacado(destino);
+            this.restoreScrollOrFocus();
+            return;
+        }
+        try {
+            const response = await apiManager.get(`/api/jornadas/${destino}`);
+            const jornada = response?.datos || response;
+            if (jornada?.id != null) {
+                this.pintarJornadaGuardada(jornada, false);
+                this.restoreScrollOrFocus();
+            }
+        } catch (error) {
+            console.warn('[JORNADAS] No se pudo refrescar la jornada', destino, error);
+        }
+    },
 
     async init() {
         console.log('🚀 [JORNADAS] Inicializando gestión de jornadas');
         try {
-            await this.cargarDatos(true);
+            const idUrl = this.obtenerIdDesdeUrl();
+            if (idUrl) {
+                await this.cargarDestacado(idUrl);
+            } else {
+                await this.cargarDatos(true);
+            }
             this.configurarEventos();
             this.configurarPermisos();
             console.log('✅ [JORNADAS] Inicialización completada');
@@ -320,6 +426,16 @@ const JornadasManager = {
     async cargarDatos(resetear = false, opciones = {}) {
         console.log('📡 [JORNADAS] Cargando datos...');
         try {
+            if (!opciones.forzarListado) {
+                const idUrl = this.obtenerIdDesdeUrl();
+                if (this.modoDestacado || idUrl != null) {
+                    const idDestacado = idUrl || (this.jornadas[0] && this.jornadas[0].id);
+                    if (idDestacado != null) {
+                        await this.cargarDestacado(idDestacado);
+                        return;
+                    }
+                }
+            }
             if (resetear) {
                 this.paginaActual = 0;
                 this.jornadas = [];
@@ -489,6 +605,13 @@ const JornadasManager = {
             return;
         }
 
+        if (this.modoDestacado && this.jornadas.length === 1) {
+            const texto = `Jornada #${this.jornadas[0].id} (vista directa)`;
+            infosPaginacion.forEach(el => { el.textContent = texto; });
+            paginacionContainer.innerHTML = '';
+            return;
+        }
+
         // Actualizar información de paginación (arriba y abajo)
         const inicio = (this.paginaActual * this.tamanioPagina) + 1;
         const fin = Math.min((this.paginaActual + 1) * this.tamanioPagina, this.totalJornadas);
@@ -543,6 +666,11 @@ const JornadasManager = {
     },
 
     irAPagina(pagina) {
+        if (this.modoDestacado || this.obtenerIdDesdeUrl() != null) {
+            this.modoDestacado = false;
+            this.ocultarAvisoDestacado();
+            this.limpiarIdUrl();
+        }
         if (pagina < 0 || pagina >= this.totalPaginas || pagina === this.paginaActual) {
             return;
         }
@@ -555,10 +683,15 @@ const JornadasManager = {
     cambiarTamanioPagina() {
         const select = document.getElementById('tamanio-pagina-jornadas');
         if (select) {
+            if (this.modoDestacado || this.obtenerIdDesdeUrl() != null) {
+                this.modoDestacado = false;
+                this.ocultarAvisoDestacado();
+                this.limpiarIdUrl();
+            }
             this.tamanioPagina = parseInt(select.value);
             console.log(`🔄 [PAGINACION] Cambiando tamaño de página a ${this.tamanioPagina}`);
             this.paginaActual = 0;
-            this.cargarDatos();
+            this.cargarDatos(true, { forzarListado: true });
         }
     },
 
@@ -1028,15 +1161,11 @@ const JornadasManager = {
             };
             const doWrapped = async () => {
                 await doAction();
-                await this.cargarDatos(true);
-                this.mostrarJornadas();
-                this.restoreScrollOrFocus();
+                await this.refrescarJornadaEnVista((typeof jornadaId !== 'undefined' ? jornadaId : null) || (typeof jid !== 'undefined' ? jid : null));
             };
             const undoWrapped = async () => {
                 await undoAction();
-                await this.cargarDatos(true);
-                this.mostrarJornadas();
-                this.restoreScrollOrFocus();
+                await this.refrescarJornadaEnVista((typeof jornadaId !== 'undefined' ? jornadaId : null) || (typeof jid !== 'undefined' ? jid : null));
             };
             await doWrapped();
             if (window.UndoManager) window.UndoManager.record({ do: doWrapped, undo: undoWrapped, label: `Quitar cuestionario ${cuestionarioId} de jornada ${jornadaId}` });
@@ -1094,15 +1223,11 @@ const JornadasManager = {
             };
             const doWrapped = async () => {
                 await doAction();
-                await this.cargarDatos(true);
-                this.mostrarJornadas();
-                this.restoreScrollOrFocus();
+                await this.refrescarJornadaEnVista((typeof jornadaId !== 'undefined' ? jornadaId : null) || (typeof jid !== 'undefined' ? jid : null));
             };
             const undoWrapped = async () => {
                 await undoAction();
-                await this.cargarDatos(true);
-                this.mostrarJornadas();
-                this.restoreScrollOrFocus();
+                await this.refrescarJornadaEnVista((typeof jornadaId !== 'undefined' ? jornadaId : null) || (typeof jid !== 'undefined' ? jid : null));
             };
             await doWrapped();
             if (window.UndoManager) window.UndoManager.record({ do: doWrapped, undo: undoWrapped, label: `Quitar combo ${comboId} de jornada ${jornadaId}` });
@@ -1327,6 +1452,25 @@ const JornadasManager = {
         if (!jornada || jornada.id == null) return;
         const id = Number(jornada.id);
         const fila = { ...jornada, id };
+        const idUrl = this.obtenerIdDesdeUrl();
+        if (this.modoDestacado || (idUrl != null && idUrl === id) || (esNueva && idUrl != null)) {
+            if (esNueva && idUrl !== id) {
+                try {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('id', String(id));
+                    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+                } catch (_) {}
+            }
+            this.modoDestacado = true;
+            this.jornadas = [fila];
+            this.totalJornadas = 1;
+            this.totalPaginas = 1;
+            this.paginaActual = 0;
+            this.mostrarAvisoDestacado(id);
+            this.mostrarJornadas();
+            this.actualizarPaginacion();
+            return;
+        }
         const idx = this.jornadas.findIndex(j => Number(j.id) === id);
         if (!this.jornadaCabeEnFiltro(fila)) {
             if (idx !== -1) {
@@ -1421,9 +1565,13 @@ const JornadasManager = {
         try {
             await apiManager.deleteUndoable(`/api/jornadas/${id}`, { label: `Eliminar jornada ${id}` });
             Utils.showAlert('Jornada eliminada exitosamente', 'success');
-            
-            await this.cargarDatos(true);
-            this.mostrarJornadas();
+
+            if (Number(this.obtenerIdDesdeUrl()) === Number(id) || this.modoDestacado) {
+                this.modoDestacado = false;
+                this.ocultarAvisoDestacado();
+                this.limpiarIdUrl();
+            }
+            await this.cargarDatos(true, { forzarListado: true });
             
         } catch (error) {
             console.error('❌ [JORNADAS] Error al eliminar:', error);
@@ -1470,9 +1618,8 @@ const JornadasManager = {
             }
 
             Utils.showAlert('Estado actualizado exitosamente', 'success');
-            
-            await this.cargarDatos(true);
-            this.mostrarJornadas();
+
+            await this.refrescarJornadaEnVista(id);
             
         } catch (error) {
             console.error('❌ [JORNADAS] Error al cambiar estado:', error);
@@ -1489,16 +1636,14 @@ const JornadasManager = {
             const msg = (error.message || '').toLowerCase();
             if (msg.includes('403') || msg.includes('permiso') || msg.includes('forbidden')) {
                 Utils.showAlert(Utils.avisoPermiso('No tienes permiso para cambiar el estado'), 'error');
-                await this.cargarDatos(true);
-                this.mostrarJornadas();
+                await this.refrescarJornadaEnVista(id);
                 return;
             }
             
             // Extraer mensaje de error de la respuesta JSON
             const mensajeError = this.extraerMensajeError(error.message, 'cambiar el estado');
             Utils.showAlert(mensajeError, 'error');
-            await this.cargarDatos(true);
-            this.mostrarJornadas();
+            await this.refrescarJornadaEnVista(id);
         }
     },
 
@@ -1906,9 +2051,7 @@ const JornadasManager = {
                         cuestionarioIds: nuevaLista,
                         comboIds: jAct.comboIds || []
                     });
-                    await this.cargarDatos(true);
-                    this.mostrarJornadas();
-                    this.restoreScrollOrFocus();
+                    await this.refrescarJornadaEnVista(jid);
                     await this.refrescarModalEdicionJornada(jid);
                 };
                 const undoAction = async () => {
@@ -1923,9 +2066,7 @@ const JornadasManager = {
                         cuestionarioIds: prevLista,
                         comboIds: jAct.comboIds || []
                     });
-                    await this.cargarDatos(true);
-                    this.mostrarJornadas();
-                    this.restoreScrollOrFocus();
+                    await this.refrescarJornadaEnVista(jid);
                     await this.refrescarModalEdicionJornada(jid);
                 };
 
@@ -1934,8 +2075,7 @@ const JornadasManager = {
                 } catch (e) {
                     console.error('[AÑADIR] Error al añadir cuestionario:', e);
                     Utils.showAlert(Utils.mensajeErrorApi(e, 'añadir el cuestionario a la jornada'), 'error');
-                    await this.cargarDatos(true);
-                    this.mostrarJornadas();
+                    await this.refrescarJornadaEnVista(jid);
                     await this.refrescarModalEdicionJornada(jid);
                     return;
                 }
@@ -2018,9 +2158,7 @@ const JornadasManager = {
                         cuestionarioIds: jAct.cuestionarioIds || [],
                         comboIds: nuevaLista
                     });
-                    await this.cargarDatos(true);
-                    this.mostrarJornadas();
-                    this.restoreScrollOrFocus();
+                    await this.refrescarJornadaEnVista(jid);
                     await this.refrescarModalEdicionJornada(jid);
                 };
                 const undoAction = async () => {
@@ -2035,9 +2173,7 @@ const JornadasManager = {
                         cuestionarioIds: jAct.cuestionarioIds || [],
                         comboIds: prevLista
                     });
-                    await this.cargarDatos(true);
-                    this.mostrarJornadas();
-                    this.restoreScrollOrFocus();
+                    await this.refrescarJornadaEnVista(jid);
                     await this.refrescarModalEdicionJornada(jid);
                 };
 
@@ -2046,8 +2182,7 @@ const JornadasManager = {
                 } catch (e) {
                     console.error('[AÑADIR] Error al añadir combo:', e);
                     Utils.showAlert(Utils.mensajeErrorApi(e, 'añadir el combo a la jornada'), 'error');
-                    await this.cargarDatos(true);
-                    this.mostrarJornadas();
+                    await this.refrescarJornadaEnVista(jid);
                     await this.refrescarModalEdicionJornada(jid);
                     return;
                 }
@@ -2427,9 +2562,7 @@ const JornadasManager = {
                             comboIds: Array.isArray(jAct?.comboIds) ? jAct.comboIds : snapshot.comboIds
                         };
                         await apiManager.put(`/api/jornadas/${snapshot.id}`, d);
-                        await this.cargarDatos(true);
-                        this.mostrarJornadas();
-                        this.restoreScrollOrFocus();
+                        await this.refrescarJornadaEnVista(snapshot.id);
                         await this.refrescarModalEdicionJornada(snapshot.id);
                     };
                     const deshacer = async () => {
@@ -2444,9 +2577,7 @@ const JornadasManager = {
                             comboIds: Array.isArray(jAct?.comboIds) ? jAct.comboIds : snapshot.comboIds
                         };
                         await apiManager.put(`/api/jornadas/${snapshot.id}`, d);
-                        await this.cargarDatos(true);
-                        this.mostrarJornadas();
-                        this.restoreScrollOrFocus();
+                        await this.refrescarJornadaEnVista(snapshot.id);
                         await this.refrescarModalEdicionJornada(snapshot.id);
                     };
                     console.log('[UNDO][record][cuestionarios] Registrando acción:', label, { prevLista, nuevaLista, snapshot, hasUndoManager: !!window.UndoManager });
@@ -2455,9 +2586,7 @@ const JornadasManager = {
             }
 
             // Recargar datos para mostrar los cambios
-            await this.cargarDatos(true);
-            this.mostrarJornadas();
-            this.restoreScrollOrFocus();
+            await this.refrescarJornadaEnVista(jid);
             await this.refrescarModalEdicionJornada(jid);
             
         } catch (error) {
@@ -2545,9 +2674,7 @@ const JornadasManager = {
                             comboIds: nuevaLista
                         };
                         await apiManager.put(`/api/jornadas/${snapshot.id}`, d);
-                        await this.cargarDatos(true);
-                        this.mostrarJornadas();
-                        this.restoreScrollOrFocus();
+                        await this.refrescarJornadaEnVista(snapshot.id);
                         await this.refrescarModalEdicionJornada(snapshot.id);
                     };
                     const deshacer = async () => {
@@ -2562,9 +2689,7 @@ const JornadasManager = {
                             comboIds: prevLista
                         };
                         await apiManager.put(`/api/jornadas/${snapshot.id}`, d);
-                        await this.cargarDatos(true);
-                        this.mostrarJornadas();
-                        this.restoreScrollOrFocus();
+                        await this.refrescarJornadaEnVista(snapshot.id);
                         await this.refrescarModalEdicionJornada(snapshot.id);
                     };
                     console.log('[UNDO][record][combos] Registrando acción:', label, { prevLista, nuevaLista, snapshot, hasUndoManager: !!window.UndoManager });
@@ -2573,9 +2698,7 @@ const JornadasManager = {
             }
 
             // Recargar datos para mostrar los cambios
-            await this.cargarDatos(true);
-            this.mostrarJornadas();
-            this.restoreScrollOrFocus();
+            await this.refrescarJornadaEnVista(jid);
             await this.refrescarModalEdicionJornada(jid);
             
         } catch (error) {
@@ -2614,8 +2737,13 @@ const JornadasManager = {
 
     async aplicarFiltros() {
         console.log('🔍 [JORNADAS] Aplicando filtros...');
-        // Resetear paginación y recargar datos
-        await this.cargarDatos(true);
+        if (this.modoDestacado || this.obtenerIdDesdeUrl() != null) {
+            this.modoDestacado = false;
+            this.ocultarAvisoDestacado();
+            this.limpiarIdUrl();
+        }
+        this.paginaActual = 0;
+        await this.cargarDatos(true, { forzarListado: true });
     },
 
     async verDetalle(id) {

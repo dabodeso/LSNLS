@@ -355,8 +355,16 @@ assert.ok(
   'hay refresco de concursantes que respeta la vista directa'
 );
 assert.ok(
-  /if \(modoConcursanteDestacado\)[\s\S]*cargarConcursanteDestacado/.test(concursantesJs),
-  'cargarConcursantes en modo destacado no pide el listado completo'
+  /if \(modoConcursanteDestacado \|\| idUrl != null\)[\s\S]*cargarConcursanteDestacado/.test(concursantesJs),
+  'cargarConcursantes con ?id= no pide el listado completo'
+);
+assert.ok(
+  /await apiManager\.put\(`\/api\/concursantes\/\$\{id\}`, nextPayload\); await pintarConcursanteGuardado\(id, false\)/.test(concursantesJs),
+  'editar una celda pinta solo ese concursante'
+);
+assert.ok(
+  !/await apiManager\.put\(`\/api\/concursantes\/\$\{id\}`, nextPayload\); await cargarConcursantes\(true\)/.test(concursantesJs),
+  'editar una celda no recarga el listado'
 );
 assert.ok(
   programasJs.includes('concursantes.html?id=') && programasJs.includes('irAConcursante'),
@@ -380,6 +388,11 @@ const cargarDatos = jornadasJs.slice(
 assert.ok(cargarDatos.includes('/api/jornadas?'), 'la lista sigue pidiendo las jornadas');
 assert.ok(!cargarDatos.includes('cuestionarios-disponibles'), 'la lista no baja el catálogo de cuestionarios');
 assert.ok(!cargarDatos.includes('combos-disponibles'), 'la lista no baja el catálogo de combos');
+assert.ok(
+  /if \(!opciones\.forzarListado\)[\s\S]*obtenerIdDesdeUrl\(\)[\s\S]*cargarDestacado/.test(jornadasJs),
+  'la lista de jornadas respeta ?id= y no sustituye la vista directa'
+);
+assert.ok(jornadasJs.includes('async refrescarJornadaEnVista'), 'un cambio de jornada refresca esa jornada');
 assert.ok(jornadasJs.includes('async cargarCuestionariosDisponibles'), 'el catálogo de cuestionarios se pide aparte');
 assert.ok(jornadasJs.includes('async cargarCombosDisponibles'), 'el catálogo de combos se pide aparte');
 const abrirCuestionarios = jornadasJs.slice(

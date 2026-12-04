@@ -127,6 +127,27 @@ const PreguntasManager = {
         if (!pregunta || pregunta.id == null) return;
         const id = Number(pregunta.id);
         const fila = { ...pregunta, id };
+        const idUrl = this.obtenerIdDesdeUrl?.() || null;
+        const vistaDirecta = this.modoDestacado || idUrl != null;
+        const yaEsLaUnica = this.modoDestacado && this.preguntas.length === 1 && Number(this.preguntas[0].id) === id;
+        if (vistaDirecta && (esNuevo || (idUrl == null || idUrl === id)) && !yaEsLaUnica) {
+            if (esNuevo || idUrl == null || idUrl !== id) {
+                try {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('id', String(id));
+                    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+                } catch (_) {}
+            }
+            this.modoDestacado = true;
+            this.preguntas = [fila];
+            this.paginaActual = 0;
+            this.totalPaginas = 1;
+            this.totalPreguntas = 1;
+            this.mostrarAvisoDestacado(id);
+            this.mostrarPreguntas();
+            this.actualizarPaginacion();
+            return;
+        }
         const idx = this.preguntas.findIndex(p => Number(p.id) === id);
         if (!this.preguntaVisibleConFiltros(fila)) {
             if (idx !== -1) {
@@ -181,12 +202,15 @@ const PreguntasManager = {
 
     async cargarPreguntas(resetear = true) {
         try {
-            // Vista directa (?id=): no sustituir por el listado paginado completo
-            if (this.modoDestacado) {
-                const idDestacado = this.obtenerIdDesdeUrl?.() || (this.preguntas[0] && this.preguntas[0].id);
+            // Vista directa (?id=): la URL manda aunque el flag se haya perdido
+            const idUrl = this.obtenerIdDesdeUrl?.() || null;
+            if (this.modoDestacado || idUrl != null) {
+                const idDestacado = idUrl || (this.preguntas[0] && this.preguntas[0].id);
                 if (idDestacado != null) {
-                    await this.irAPreguntaPorId(idDestacado);
-                    return;
+                    const ok = await this.irAPreguntaPorId(idDestacado);
+                    if (ok) return;
+                    this.modoDestacado = false;
+                    this.limpiarIdUrl();
                 }
             }
             this.lastScrollY = window.scrollY || window.pageYOffset || 0;
@@ -669,11 +693,14 @@ const PreguntasManager = {
     // Función para recargar manteniendo los filtros activos
     async recargarConFiltros() {
         try {
-            if (this.modoDestacado) {
-                const idDestacado = this.obtenerIdDesdeUrl?.() || (this.preguntas[0] && this.preguntas[0].id);
+            const idUrl = this.obtenerIdDesdeUrl?.() || null;
+            if (this.modoDestacado || idUrl != null) {
+                const idDestacado = idUrl || (this.preguntas[0] && this.preguntas[0].id);
                 if (idDestacado != null) {
-                    await this.irAPreguntaPorId(idDestacado);
-                    return;
+                    const ok = await this.irAPreguntaPorId(idDestacado);
+                    if (ok) return;
+                    this.modoDestacado = false;
+                    this.limpiarIdUrl();
                 }
             }
             this.filtros = this.leerFiltrosDesdeDom();
@@ -758,10 +785,8 @@ const PreguntasManager = {
             this.mostrarPreguntas();
             this.actualizarPaginacion();
             const fila = document.querySelector(`#tabla-preguntas tr[data-id='${idPregunta}']`);
-            if (fila) {
-                this.resaltarFilaPregunta(fila);
-                return true;
-            }
+            if (fila) this.resaltarFilaPregunta(fila);
+            return true;
         } catch (e) {
             console.warn('[PREGUNTAS] No se pudo cargar la pregunta por id:', e);
         }

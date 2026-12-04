@@ -119,10 +119,19 @@ async function refrescarListaConcursantes(paginaAntes) {
     }
 }
 
-/** Recarga la vista actual: un solo concursante si estamos en ?id=, si no el listado. */
+function quitarIdConcursanteDeUrl() {
+    try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('id');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch (_) {}
+}
+
+/** Recarga la vista actual: un solo concursante si la URL trae ?id=, si no el listado. */
 async function refrescarVistaConcursantes() {
-    if (modoConcursanteDestacado) {
-        const id = obtenerIdConcursanteDesdeUrl() || (concursantes[0] && concursantes[0].id);
+    const idUrl = obtenerIdConcursanteDesdeUrl();
+    if (modoConcursanteDestacado || idUrl != null) {
+        const id = idUrl || (concursantes[0] && concursantes[0].id);
         if (id != null) {
             await cargarConcursanteDestacado(id);
             return;
@@ -686,11 +695,7 @@ function ocultarAvisoConcursanteDestacado() {
 function salirModoConcursanteDestacado() {
     modoConcursanteDestacado = false;
     ocultarAvisoConcursanteDestacado();
-    try {
-        const url = new URL(window.location.href);
-        url.searchParams.delete('id');
-        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
-    } catch (_) {}
+    quitarIdConcursanteDeUrl();
     paginaActual = 0;
     return cargarConcursantes(true);
 }
@@ -708,6 +713,7 @@ async function cargarConcursanteDestacado(id) {
             mostrarError(`Concursante ${id} no encontrado`);
             modoConcursanteDestacado = false;
             ocultarAvisoConcursanteDestacado();
+            quitarIdConcursanteDeUrl();
             await cargarConcursantes(true);
             return;
         }
@@ -731,6 +737,7 @@ async function cargarConcursanteDestacado(id) {
         mostrarError('Error al cargar concursante: ' + (error.message || error));
         modoConcursanteDestacado = false;
         ocultarAvisoConcursanteDestacado();
+        quitarIdConcursanteDeUrl();
         await cargarConcursantes(true);
     } finally {
         cargando = false;
@@ -839,9 +846,10 @@ function aplicarRestriccionProgramacionFormulario() {
 // Carga de datos
 async function cargarConcursantes(resetear = true) {
 try {
-        // Vista directa (?id=): no sustituir por el listado paginado completo
-        if (modoConcursanteDestacado) {
-            const idDestacado = obtenerIdConcursanteDesdeUrl() || (concursantes[0] && concursantes[0].id);
+        // Vista directa (?id=): la URL manda aunque el flag se haya perdido
+        const idUrl = obtenerIdConcursanteDesdeUrl();
+        if (modoConcursanteDestacado || idUrl != null) {
+            const idDestacado = idUrl || (concursantes[0] && concursantes[0].id);
             if (idDestacado != null) {
                 await cargarConcursanteDestacado(idDestacado);
                 return;
@@ -1383,14 +1391,10 @@ async function navegarAlConcursante(idBuscado) {
 }
 
 function filtrarConcursantes() {
-    if (modoConcursanteDestacado) {
+    if (modoConcursanteDestacado || obtenerIdConcursanteDesdeUrl() != null) {
         modoConcursanteDestacado = false;
         ocultarAvisoConcursanteDestacado();
-        try {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('id');
-            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
-        } catch (_) {}
+        quitarIdConcursanteDeUrl();
     }
     // Reiniciar paginación y solicitar datos filtrados al backend
     paginaActual = 0;
@@ -1769,10 +1773,46 @@ function leerFotoParaGuardar(esEdicion) {
 }
 
 // Guardar concursante con gestión de errores mejorada
+function fijarIdConcursanteEnUrl(id) {
+    try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('id', String(id));
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch (_) {}
+}
+
+function mostrarSoloConcursante(fresco) {
+    modoConcursanteDestacado = true;
+    concursantes = [fresco];
+    totalConcursantes = 1;
+    totalPaginas = 1;
+    paginaActual = 0;
+    mostrarAvisoConcursanteDestacado(fresco.id);
+    mostrarConcursantes();
+    actualizarPaginacion();
+    const fila = document.querySelector(`#tabla-concursantes tr[data-id='${fresco.id}']`);
+    if (fila) {
+        fila.classList.add('table-warning');
+        fila.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+}
+
 async function pintarConcursanteGuardado(id, esNuevo) {
     if (!id) return;
     const fresco = await apiManager.get(`/api/concursantes/${id}`);
     if (!fresco || fresco.id == null) return;
+    const idUrl = obtenerIdConcursanteDesdeUrl();
+    const vistaDirecta = modoConcursanteDestacado || idUrl != null;
+    if (vistaDirecta && esNuevo) {
+        fijarIdConcursanteEnUrl(fresco.id);
+        mostrarSoloConcursante(fresco);
+        return;
+    }
+    if (vistaDirecta && (idUrl == null || Number(idUrl) === Number(fresco.id))) {
+        if (idUrl == null) fijarIdConcursanteEnUrl(fresco.id);
+        mostrarSoloConcursante(fresco);
+        return;
+    }
     const idx = concursantes.findIndex(c => c && Number(c.id) === Number(fresco.id));
     if (idx !== -1) {
         concursantes[idx] = fresco;
@@ -2028,12 +2068,12 @@ $(document).on('change', '.estado-select', async function() {
         // Usamos el endpoint genérico de actualización de campo
         const doAction = async () => {
             await apiManager.patch(`/api/concursantes/${id}/campo`, { estado: nuevoEstado || null });
-            await cargarConcursantes(true);
+            await pintarConcursanteGuardado(id, false);
         };
         const undoAction = async () => {
             if (estadoPrevio !== null) {
                 await apiManager.patch(`/api/concursantes/${id}/campo`, { estado: estadoPrevio });
-                await cargarConcursantes(true);
+                await pintarConcursanteGuardado(id, false);
             }
         };
         await doAction();
@@ -2064,11 +2104,11 @@ $(document).on('change', '.xusoker-select', async function() {
 
         const doAction = async () => {
             await apiManager.patch(`/api/concursantes/${id}/campo`, { xusoker: nuevoValor });
-            await cargarConcursantes(true);
+            await pintarConcursanteGuardado(id, false);
         };
         const undoAction = async () => {
             await apiManager.patch(`/api/concursantes/${id}/campo`, { xusoker: valorPrevio });
-            await cargarConcursantes(true);
+            await pintarConcursanteGuardado(id, false);
         };
 
         await doAction();
@@ -2106,7 +2146,16 @@ async function eliminarConcursante(id) {
         // El backend registra la operación deshacible y restaura el concursante
         // con su mismo id (y los estados de cuestionario/combo) al deshacer
         await conAnclaUndoConcursante(id, () => apiManager.deleteUndoable(`/api/concursantes/${id}`, { label: `Eliminar concursante ${id}` }));
-        await cargarConcursantes(true);
+        const eraEnlace = obtenerIdConcursanteDesdeUrl() === Number(id) || modoConcursanteDestacado;
+        if (eraEnlace) {
+            await salirModoConcursanteDestacado();
+        } else {
+            concursantes = (concursantes || []).filter(c => c && Number(c.id) !== Number(id));
+            if (totalConcursantes > 0) totalConcursantes--;
+            totalPaginas = Math.max(1, Math.ceil((totalConcursantes || 0) / tamanioPagina));
+            mostrarConcursantes();
+            actualizarPaginacion();
+        }
         mostrarExito('Concursante eliminado correctamente');
     } catch (error) {
         mostrarError(Utils.mensajeErrorApi(error, 'eliminar concursantes'));
@@ -2314,8 +2363,8 @@ concursante.programa = prog ? { id: prog.id } : null;
         const nextSource = { ...snapshot, [campo]: valorConvertido };
         const nextPayload = buildConcursantePayload(nextSource, id);
 
-        const doAction = async () => { await apiManager.put(`/api/concursantes/${id}`, nextPayload); await cargarConcursantes(true); };
-        const undoAction = async () => { await apiManager.put(`/api/concursantes/${id}`, prevPayload); await cargarConcursantes(true); };
+        const doAction = async () => { await apiManager.put(`/api/concursantes/${id}`, nextPayload); await pintarConcursanteGuardado(id, false); };
+        const undoAction = async () => { await apiManager.put(`/api/concursantes/${id}`, prevPayload); await pintarConcursanteGuardado(id, false); };
 
         await doAction();
         if (window.UndoManager) window.UndoManager.record(accionUndoConcursante(id, { do: doAction, undo: undoAction, label: `Actualizar concursante ${id} - ${campo}` }));
@@ -2654,7 +2703,7 @@ async function iniciarReciclajeParcialDesdePreview() {
                         concursanteActual.comboReciclado = true;
                     }
                     await actualizarBotonReciclarCombo(comboId);
-                    await cargarConcursantes(true);
+                    if (concursanteActual?.id) await pintarConcursanteGuardado(concursanteActual.id, false);
                 } else {
                     mostrarError(r?.mensaje || 'No se pudo reciclar el combo');
                 }
@@ -3524,7 +3573,7 @@ async function confirmarReciclajeComboDesdeFormulario(comboId, jornadaId) {
                 }
             }));
             if (concursanteActual?.id) {
-                await cargarConcursantes(true);
+                await pintarConcursanteGuardado(concursanteActual.id, false);
             }
             if (concursanteActual && String(concursanteActual.comboId) === String(comboId)) {
                 concursanteActual.comboReciclado = true;
@@ -4117,11 +4166,7 @@ if (concursanteActual && concursanteActual.id === concursanteId) {
     }
 }
 
-// Actualizar la vista de la tabla
-        await cargarConcursantes();
-        // Reiniciar paginación y cargar desde el servidor
-        paginaActual = 0;
-        await cargarConcursantes(true);
+        await pintarConcursanteGuardado(concursanteId, false);
 mostrarExito('Foto subida correctamente');
 
 } catch (error) {
