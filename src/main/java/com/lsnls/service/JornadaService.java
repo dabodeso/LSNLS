@@ -364,7 +364,6 @@ public class JornadaService {
                     }
                 }
                 entityManager.flush();
-                aplicarEstadoCascadaNativo(jornada.getId(), "grabado");
             } else if (estado == Jornada.EstadoJornada.lista
                     || estado == Jornada.EstadoJornada.preparacion) {
                 if (jornada.getCuestionarios() != null) {
@@ -388,7 +387,6 @@ public class JornadaService {
                     }
                 }
                 entityManager.flush();
-                aplicarEstadoCascadaNativo(jornada.getId(), "adjudicado");
             }
 
         if (estadoAnterior == null || !estadoAnterior.name().equals(nuevoEstado)) {
@@ -413,32 +411,6 @@ public class JornadaService {
                     + "' de la jornada " + jornadaId
                     + " (en base de datos quedó: " + persistido + "). "
                     + "Revisa que el ENUM de jornadas.estado incluya ese valor.");
-        }
-    }
-
-    private void aplicarEstadoCascadaNativo(Long jornadaId, String estadoObjetivo) {
-        try {
-            int updatedC = entityManager.createNativeQuery(
-                "UPDATE cuestionarios SET estado = ? WHERE id IN ("
-                    + "SELECT cuestionario_id FROM jornadas_cuestionarios WHERE jornada_id = ?) "
-                    + "AND estado <> ?")
-                .setParameter(1, estadoObjetivo)
-                .setParameter(2, jornadaId)
-                .setParameter(3, estadoObjetivo)
-                .executeUpdate();
-            int updatedCb = entityManager.createNativeQuery(
-                "UPDATE combos SET estado = ? WHERE id IN ("
-                    + "SELECT combo_id FROM jornadas_combos WHERE jornada_id = ?) "
-                    + "AND estado <> ?")
-                .setParameter(1, estadoObjetivo)
-                .setParameter(2, jornadaId)
-                .setParameter(3, estadoObjetivo)
-                .executeUpdate();
-            log.debug("🟡 [JORNADA ESTADO] Batch {} → cuestionarios: {}, combos: {}",
-                estadoObjetivo, updatedC, updatedCb);
-        } catch (Exception e) {
-            throw new IllegalStateException(
-                "Error al actualizar estados en cascada a '" + estadoObjetivo + "': " + e.getMessage(), e);
         }
     }
 
