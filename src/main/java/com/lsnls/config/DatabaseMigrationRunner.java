@@ -127,8 +127,47 @@ public class DatabaseMigrationRunner {
             // 9) La tabla antigua tematicas pasa a tematicas_combos y se elimina
             migrarTematicasACombos();
 
+            // 10) ENUM jornadas.estado con todos los valores actuales (lista, en_grabacion, …)
+            migrarEnumEstadoJornada(schemaName);
+
         } catch (Exception e) {
             log.error("[DB MIGRATION] Error ejecutando migraciones: {}", e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Asegura que {@code jornadas.estado} admite preparacion/lista/en_grabacion/completada/archivada.
+     * Sin esto, un ENUM antiguo puede hacer fallar o no persistir el paso a Lista.
+     */
+    private void migrarEnumEstadoJornada(String schemaName) {
+        try {
+            String columnType = jdbcTemplate.queryForObject(
+                    "SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS "
+                            + "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'jornadas' AND COLUMN_NAME = 'estado'",
+                    String.class,
+                    schemaName);
+            if (columnType == null) {
+                log.warn("[DB MIGRATION] No se encontró jornadas.estado; se omite arreglo de ENUM.");
+                return;
+            }
+            String tipo = columnType.toLowerCase();
+            boolean completo = tipo.contains("'preparacion'")
+                    && tipo.contains("'lista'")
+                    && tipo.contains("'en_grabacion'")
+                    && tipo.contains("'completada'")
+                    && tipo.contains("'archivada'");
+            if (completo) {
+                log.info("[DB MIGRATION] ENUM jornadas.estado ya está completo. No se realizan cambios.");
+                return;
+            }
+            log.info("[DB MIGRATION] Actualizando ENUM jornadas.estado (era: {}) ...", columnType);
+            jdbcTemplate.execute(
+                    "ALTER TABLE jornadas MODIFY estado "
+                            + "ENUM('preparacion', 'lista', 'en_grabacion', 'completada', 'archivada') "
+                            + "NOT NULL DEFAULT 'preparacion'");
+            log.info("[DB MIGRATION] ENUM jornadas.estado actualizado correctamente.");
+        } catch (Exception e) {
+            log.warn("[DB MIGRATION] No se pudo actualizar ENUM jornadas.estado: {}", e.getMessage());
         }
     }
 

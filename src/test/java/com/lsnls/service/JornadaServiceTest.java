@@ -84,9 +84,12 @@ class JornadaServiceTest {
     @InjectMocks
     private JornadaService jornadaService;
 
+    private final String[] estadoPersistidoParaTest = { null };
+
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
+        estadoPersistidoParaTest[0] = null;
         when(entityManager.createQuery(anyString(), any(Class.class))).thenReturn((TypedQuery) typedQuery);
         when(entityManager.createQuery(anyString())).thenReturn(typedQuery);
         when(typedQuery.setParameter(anyString(), nullable(Object.class))).thenReturn(typedQuery);
@@ -95,7 +98,20 @@ class JornadaServiceTest {
         when(typedQuery.getSingleResult()).thenReturn(0L);
         when(typedQuery.getResultList()).thenReturn(Collections.emptyList());
 
-        when(entityManager.createNativeQuery(anyString())).thenReturn(nativeQuery);
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql != null && sql.contains("SELECT estado FROM jornadas")) {
+                Query estadoQuery = org.mockito.Mockito.mock(Query.class);
+                when(estadoQuery.setParameter(anyInt(), nullable(Object.class))).thenReturn(estadoQuery);
+                when(estadoQuery.setParameter(anyString(), nullable(Object.class))).thenReturn(estadoQuery);
+                when(estadoQuery.getSingleResult()).thenAnswer(a -> {
+                    // El último save deja el estado esperado en la jornada mockeada
+                    return estadoPersistidoParaTest[0] != null ? estadoPersistidoParaTest[0] : "preparacion";
+                });
+                return estadoQuery;
+            }
+            return nativeQuery;
+        });
         when(nativeQuery.setParameter(anyString(), nullable(Object.class))).thenReturn(nativeQuery);
         when(nativeQuery.setParameter(anyInt(), nullable(Object.class))).thenReturn(nativeQuery);
         when(nativeQuery.getSingleResult()).thenReturn(0L);
@@ -108,6 +124,9 @@ class JornadaServiceTest {
             Jornada j = inv.getArgument(0);
             if (j.getId() == null) {
                 j.setId(1L);
+            }
+            if (j.getEstado() != null) {
+                estadoPersistidoParaTest[0] = j.getEstado().name();
             }
             return j;
         });
@@ -637,6 +656,7 @@ class JornadaServiceTest {
     @Test
     void exportarExcel_ok() throws Exception {
         Jornada j = jornadaBase();
+        j.setEstado(Jornada.EstadoJornada.lista);
         when(jornadaRepository.findById(1L)).thenReturn(Optional.of(j));
         when(excelExportService.exportarJornada(eq(j), nullable(Map.class))).thenReturn(new byte[]{1, 2, 3});
 
@@ -648,8 +668,21 @@ class JornadaServiceTest {
     }
 
     @Test
+    void exportarExcel_enPreparacionFalla() throws Exception {
+        Jornada j = jornadaBase();
+        j.setEstado(Jornada.EstadoJornada.preparacion);
+        when(jornadaRepository.findById(1L)).thenReturn(Optional.of(j));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> jornadaService.exportarExcel(1L));
+        assertTrue(ex.getMessage().contains("Lista"));
+        verify(excelExportService, never()).exportarJornada(any(), nullable(Map.class));
+    }
+
+    @Test
     void exportarExcel_preCompletadaHidrataNotasDireccionDesdeBbdd() throws Exception {
         Jornada j = jornadaBase();
+        j.setEstado(Jornada.EstadoJornada.lista);
         Cuestionario cuestEnGrafo = new Cuestionario();
         cuestEnGrafo.setId(101L);
         cuestEnGrafo.setNotasDireccion(null); // simula grafo sin nota
@@ -746,10 +779,11 @@ class JornadaServiceTest {
     }
 
     @Test
-    void exportarExcel_noEncontradaEnvuelveRuntime() {
+    void exportarExcel_noEncontradaLanzaIllegalArgument() {
         when(jornadaRepository.findById(1L)).thenReturn(Optional.empty());
-        RuntimeException ex = assertThrows(RuntimeException.class, () -> jornadaService.exportarExcel(1L));
-        assertTrue(ex.getMessage().contains("Error al generar Excel"));
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> jornadaService.exportarExcel(1L));
+        assertTrue(ex.getMessage().contains("no encontrada"));
     }
 
     @Test
@@ -1431,34 +1465,56 @@ class JornadaServiceTest {
     }
 
     @Test
-    void elegirAlrededor_tomaDetrasDelanteYLaSiguienteMasCercana() {
-        List<Long> orden = Arrays.asList(10L, 11L, 12L, 13L, 14L, 15L, 16L);
-        assertEquals(Arrays.asList(12L, 11L, 10L, 14L, 15L, 16L), JornadaService.elegirAlrededor(orden, 13L, 3, 3));
-        assertEquals(Arrays.asList(11L, 12L, 13L), JornadaService.elegirAlrededor(orden, 10L, 3, 3));
-        assertEquals(Arrays.asList(15L, 14L, 13L), JornadaService.elegirAlrededor(orden, 16L, 3, 3));
-    }
+    void listarContenidoOtras_soloMismaSemanaNatural() {
+        // Semana lun 12 – dom 18 ene 2026; actual = miércoles 14
+        Jornada domingoAnterior = jornadaBase();
+        domingoAnterior.setId(10L);
+        domingoAnterior.setFechaJornada(LocalDate.of(2026, 1, 11));
+        domingoAnterior.setNombre("J10");
+        ponerCuestionarioLibre(domingoAnterior, 100L);
 
-    @Test
-    void listarContenidoOtras_soloTresJornadasContiguas() {
-        Jornada[] jornadas = new Jornada[7];
-        for (int i = 0; i < jornadas.length; i++) {
-            Jornada jornada = jornadaBase();
-            jornada.setId(10L + i);
-            jornada.setFechaJornada(LocalDate.of(2026, 1, 1).plusDays(i));
-            jornada.setNombre("J" + jornada.getId());
-            jornadas[i] = jornada;
-        }
-        ponerCuestionarioLibre(jornadas[0], 100L);
-        ponerCuestionarioLibre(jornadas[2], 120L);
-        ponerCuestionarioLibre(jornadas[4], 140L);
-        ponerCuestionarioLibre(jornadas[6], 160L);
-        stubAlrededor(jornadas);
+        Jornada lunes = jornadaBase();
+        lunes.setId(11L);
+        lunes.setFechaJornada(LocalDate.of(2026, 1, 12));
+        lunes.setNombre("J11");
+        ponerCuestionarioLibre(lunes, 110L);
+
+        Jornada martes = jornadaBase();
+        martes.setId(12L);
+        martes.setFechaJornada(LocalDate.of(2026, 1, 13));
+        martes.setNombre("J12");
+        ponerCuestionarioLibre(martes, 120L);
+
+        Jornada actual = jornadaBase();
+        actual.setId(13L);
+        actual.setFechaJornada(LocalDate.of(2026, 1, 14));
+        actual.setNombre("J13");
+
+        Jornada viernes = jornadaBase();
+        viernes.setId(14L);
+        viernes.setFechaJornada(LocalDate.of(2026, 1, 16));
+        viernes.setNombre("J14");
+        ponerCuestionarioLibre(viernes, 140L);
+
+        Jornada domingo = jornadaBase();
+        domingo.setId(15L);
+        domingo.setFechaJornada(LocalDate.of(2026, 1, 18));
+        domingo.setNombre("J15");
+        ponerCuestionarioLibre(domingo, 150L);
+
+        Jornada lunesSiguiente = jornadaBase();
+        lunesSiguiente.setId(16L);
+        lunesSiguiente.setFechaJornada(LocalDate.of(2026, 1, 19));
+        lunesSiguiente.setNombre("J16");
+        ponerCuestionarioLibre(lunesSiguiente, 160L);
+
+        stubAlrededor(domingoAnterior, lunes, martes, actual, viernes, domingo, lunesSiguiente);
 
         List<Long> ids = new java.util.ArrayList<>();
         for (Map<String, Object> item : jornadaService.listarContenidoOtras(13L, "cuestionarios")) {
             ids.add((Long) item.get("id"));
         }
-        assertEquals(Arrays.asList(120L, 100L, 140L, 160L), ids);
+        assertEquals(Arrays.asList(110L, 120L, 140L, 150L), ids);
     }
 
     @Test

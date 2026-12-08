@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -44,7 +45,6 @@ public class BackupController {
     public ResponseEntity<Map<String, Object>> createBackup() {
         try {
             String backupFile = backupService.createBackup();
-            backupService.cleanupOldBackups();
             
             return ResponseEntity.ok(Map.of(
                 "success", true,
@@ -57,6 +57,13 @@ public class BackupController {
                 "success", false,
                 "message", "Error al crear backup: " + MensajesUsuario.sanitizar(e.getMessage())
             ));
+        } finally {
+            // Limpieza (retención + ficheros de 0 B) aunque el backup falle
+            try {
+                backupService.cleanupOldBackups();
+            } catch (Exception e) {
+                log.warn("Error en limpieza tras crear backup", e);
+            }
         }
     }
 
@@ -125,13 +132,14 @@ public class BackupController {
                 .mapToLong(BackupService.BackupInfo::getSize)
                 .sum();
             
-            return ResponseEntity.ok(Map.of(
-                "totalBackups", backups.size(),
-                "totalSize", totalSize,
-                "formattedTotalSize", formatSize(totalSize),
-                "latestBackup", backups.isEmpty() ? null : backups.get(0),
-                "backups", backups
-            ));
+            // listBackups() ya excluye los ficheros de 0 B (no son backups válidos)
+            Map<String, Object> status = new LinkedHashMap<>();
+            status.put("totalBackups", backups.size());
+            status.put("totalSize", totalSize);
+            status.put("formattedTotalSize", formatSize(totalSize));
+            status.put("latestBackup", backups.isEmpty() ? null : backups.get(0));
+            status.put("backups", backups);
+            return ResponseEntity.ok(status);
         } catch (Exception e) {
             log.error("Error al obtener estado de backup", e);
             return ResponseEntity.internalServerError().body("Error interno al obtener estado de backup: " + MensajesUsuario.sanitizar(e.getMessage()));

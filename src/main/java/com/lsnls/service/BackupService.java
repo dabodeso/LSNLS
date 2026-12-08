@@ -5,17 +5,18 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
@@ -36,6 +37,21 @@ public class BackupService {
     @Value("${lsnls.backup.retention-days:7}")
     private int retentionDays;
 
+    /**
+     * Ruta (o nombre si esta en el PATH) del ejecutable mysqldump.
+     * En Windows suele hacer falta la ruta absoluta, p.ej.
+     * C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe
+     */
+    @Value("${lsnls.backup.mysqldump-path:mysqldump}")
+    private String mysqldumpPath = "mysqldump";
+
+    /** Ruta (o nombre si esta en el PATH) del cliente mysql, usado en la restauracion. */
+    @Value("${lsnls.backup.mysql-path:mysql}")
+    private String mysqlPath = "mysql";
+
+    /** Los ficheros de 0 B mas recientes que esto se respetan (puede haber un dump en curso). */
+    private static final long EMPTY_FILE_GRACE_MILLIS = 5 * 60 * 1000L;
+
     private static final DateTimeFormatter TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
     /**
@@ -46,15 +62,19 @@ public class BackupService {
         log.info("🔄 Iniciando backup automático programado");
         try {
             String backupFile = createBackup();
-            cleanupOldBackups();
             log.info("✅ Backup automático completado: {}", backupFile);
         } catch (Exception e) {
             log.error("❌ Error en backup automático", e);
+        } finally {
+            // La limpieza debe correr aunque el backup falle (retención + ficheros vacíos)
+            cleanupOldBackups();
         }
     }
 
     /**
-     * Crea un backup manual de la base de datos
+     * Crea un backup manual de la base de datos.
+     * Si mysqldump falla, termina con código != 0 o genera un fichero vacío, el .sql
+     * parcial se elimina y se lanza IOException.
      */
     public String createBackup() throws IOException {
         log.info("📦 Iniciando creación de backup");
@@ -74,13 +94,62 @@ public class BackupService {
         // Extraer configuración de la base de datos
         DatabaseConfig dbConfig = extractDatabaseConfig();
 
-        // Comando mysqldump
-        List<String> command = Arrays.asList(
-            "mysqldump",
+        List<String> command = buildDumpCommand(dbConfig);
+
+        log.info("🔧 Ejecutando comando: {} -h {} -P {} -u {} {}",
+                command.get(0), dbConfig.host, dbConfig.port, dbConfig.username, dbConfig.database);
+
+        boolean success = false;
+        try {
+            ProcessBuilder processBuilder = new ProcessBuilder(command);
+            // La contraseña va por entorno: no aparece en la lista de procesos
+            processBuilder.environment().put("MYSQL_PWD", dbConfig.password == null ? "" : dbConfig.password);
+            processBuilder.redirectOutput(backupFile.toFile());
+            processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+            Process process = startProcess(processBuilder);
+            int exitCode;
+            try {
+                exitCode = process.waitFor();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Backup interrumpido", e);
+            }
+
+            if (exitCode != 0) {
+                throw new IOException("Error en mysqldump. Código de salida: " + exitCode);
+            }
+
+            long fileSize = Files.exists(backupFile) ? Files.size(backupFile) : 0L;
+            if (fileSize == 0) {
+                throw new IOException("mysqldump terminó sin error pero generó un backup vacío");
+            }
+
+            log.info("✅ Backup creado exitosamente: {} ({} bytes)", backupFileName, fileSize);
+            success = true;
+        } finally {
+            if (!success) {
+                deleteQuietly(backupFile);
+            }
+        }
+
+        // Comprimir backup
+        compressBackup(backupFile);
+
+        return backupFileName;
+    }
+
+    /** Punto de extensión para poder simular el lanzamiento del proceso en tests. */
+    Process startProcess(ProcessBuilder processBuilder) throws IOException {
+        return processBuilder.start();
+    }
+
+    private List<String> buildDumpCommand(DatabaseConfig dbConfig) {
+        return Arrays.asList(
+            resolveExecutable(mysqldumpPath, "mysqldump"),
             "-h", dbConfig.host,
             "-P", dbConfig.port,
             "-u", dbConfig.username,
-            "-p" + dbConfig.password,
             "--single-transaction",
             "--routines",
             "--triggers",
@@ -93,34 +162,19 @@ public class BackupService {
             "--default-character-set=utf8mb4",
             dbConfig.database
         );
+    }
 
-        log.info("🔧 Ejecutando comando: mysqldump -h {} -P {} -u {} -p*** {}", 
-                dbConfig.host, dbConfig.port, dbConfig.username, dbConfig.database);
+    private static String resolveExecutable(String configured, String fallback) {
+        return (configured == null || configured.isBlank()) ? fallback : configured.trim();
+    }
 
-        // Ejecutar comando
-        ProcessBuilder processBuilder = new ProcessBuilder(command);
-        processBuilder.redirectOutput(backupFile.toFile());
-        processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
-
-        Process process = processBuilder.start();
-        int exitCode;
+    private void deleteQuietly(Path file) {
         try {
-            exitCode = process.waitFor();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Backup interrumpido", e);
-        }
-
-        if (exitCode == 0) {
-            long fileSize = Files.size(backupFile);
-            log.info("✅ Backup creado exitosamente: {} ({} bytes)", backupFileName, fileSize);
-            
-            // Comprimir backup
-            compressBackup(backupFile);
-            
-            return backupFileName;
-        } else {
-            throw new IOException("Error en mysqldump. Código de salida: " + exitCode);
+            if (Files.deleteIfExists(file)) {
+                log.warn("🗑️ Eliminado backup incompleto/vacío: {}", file.getFileName());
+            }
+        } catch (IOException e) {
+            log.warn("⚠️ No se pudo eliminar el backup incompleto: {}", file.getFileName(), e);
         }
     }
 
@@ -154,7 +208,8 @@ public class BackupService {
     }
 
     /**
-     * Limpia backups antiguos según la política de retención
+     * Limpia backups antiguos según la política de retención y elimina los
+     * ficheros de backup de 0 B (restos de ejecuciones fallidas).
      */
     public void cleanupOldBackups() {
         log.info("🧹 Iniciando limpieza de backups antiguos (retención: {} días)", retentionDays);
@@ -167,24 +222,33 @@ public class BackupService {
             }
 
             LocalDateTime cutoffDate = LocalDateTime.now().minusDays(retentionDays);
+            long emptyCutoffMillis = System.currentTimeMillis() - EMPTY_FILE_GRACE_MILLIS;
             int deletedCount = 0;
 
             // Buscar archivos de backup
-            List<Path> backupFiles = Files.list(backupPath)
-                .filter(path -> {
-                    String fileName = path.getFileName().toString();
-                    return fileName.startsWith("lsnls_backup_") && 
-                           (fileName.endsWith(".sql") || fileName.endsWith(".zip"));
-                })
-                .collect(Collectors.toList());
+            List<Path> backupFiles;
+            try (Stream<Path> stream = Files.list(backupPath)) {
+                backupFiles = stream.filter(BackupService::isBackupFile).collect(Collectors.toList());
+            }
 
             for (Path backupFile : backupFiles) {
                 try {
-                    LocalDateTime fileDate = extractDateFromFileName(backupFile.getFileName().toString());
-                    if (fileDate.isBefore(cutoffDate)) {
+                    boolean delete = false;
+                    String reason = "antiguo";
+
+                    if (Files.size(backupFile) == 0
+                            && Files.getLastModifiedTime(backupFile).toMillis() < emptyCutoffMillis) {
+                        delete = true;
+                        reason = "vacío (0 B)";
+                    } else {
+                        LocalDateTime fileDate = extractDateFromFileName(backupFile.getFileName().toString());
+                        delete = fileDate.isBefore(cutoffDate);
+                    }
+
+                    if (delete) {
                         Files.delete(backupFile);
                         deletedCount++;
-                        log.info("🗑️ Eliminado backup antiguo: {}", backupFile.getFileName());
+                        log.info("🗑️ Eliminado backup {}: {}", reason, backupFile.getFileName());
                     }
                 } catch (Exception e) {
                     log.warn("⚠️ Error al procesar archivo: {}", backupFile.getFileName(), e);
@@ -198,8 +262,15 @@ public class BackupService {
         }
     }
 
+    private static boolean isBackupFile(Path path) {
+        String fileName = path.getFileName().toString();
+        return fileName.startsWith("lsnls_backup_") &&
+               (fileName.endsWith(".sql") || fileName.endsWith(".zip"));
+    }
+
     /**
-     * Lista todos los backups disponibles
+     * Lista los backups disponibles. Los ficheros de 0 B no se devuelven
+     * (no son backups válidos y los eliminará la limpieza).
      */
     public List<BackupInfo> listBackups() {
         try {
@@ -208,15 +279,14 @@ public class BackupService {
                 return List.of();
             }
 
-            return Files.list(backupPath)
-                .filter(path -> {
-                    String fileName = path.getFileName().toString();
-                    return fileName.startsWith("lsnls_backup_") && 
-                           (fileName.endsWith(".sql") || fileName.endsWith(".zip"));
-                })
-                .map(this::createBackupInfo)
-                .sorted(Comparator.comparing(BackupInfo::getCreatedAt).reversed())
-                .collect(Collectors.toList());
+            try (Stream<Path> stream = Files.list(backupPath)) {
+                return stream
+                    .filter(BackupService::isBackupFile)
+                    .map(this::createBackupInfo)
+                    .filter(info -> info.getSize() > 0)
+                    .sorted(Comparator.comparing(BackupInfo::getCreatedAt).reversed())
+                    .collect(Collectors.toList());
+            }
 
         } catch (Exception e) {
             log.error("❌ Error al listar backups", e);
@@ -239,6 +309,11 @@ public class BackupService {
                 return false;
             }
 
+            if (Files.size(backupFile) == 0) {
+                log.error("❌ El archivo de backup está vacío (0 B), no se restaura: {}", backupFile);
+                return false;
+            }
+
             // Crear backup de seguridad antes de restaurar
             String safetyBackup = createBackup();
             log.info("🛡️ Backup de seguridad creado: {}", safetyBackup);
@@ -247,22 +322,22 @@ public class BackupService {
             DatabaseConfig dbConfig = extractDatabaseConfig();
 
             // Comando mysql para restaurar
-            List<String> command = Arrays.asList(
-                "mysql",
+            List<String> command = new ArrayList<>(Arrays.asList(
+                resolveExecutable(mysqlPath, "mysql"),
                 "-h", dbConfig.host,
                 "-P", dbConfig.port,
                 "-u", dbConfig.username,
-                "-p" + dbConfig.password,
                 dbConfig.database
-            );
+            ));
 
             log.info("🔧 Ejecutando restauración...");
 
             ProcessBuilder processBuilder = new ProcessBuilder(command);
+            processBuilder.environment().put("MYSQL_PWD", dbConfig.password == null ? "" : dbConfig.password);
             processBuilder.redirectInput(backupFile.toFile());
             processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
 
-            Process process = processBuilder.start();
+            Process process = startProcess(processBuilder);
             int exitCode = process.waitFor();
 
             if (exitCode == 0) {
@@ -367,10 +442,13 @@ public class BackupService {
         public LocalDateTime getCreatedAt() { return createdAt; }
         public long getSize() { return size; }
         public boolean isCompressed() { return compressed; }
+        /** Un backup de 0 B no es válido. */
+        public boolean isValid() { return size > 0; }
+
         public String getFormattedSize() {
             if (size < 1024) return size + " B";
             if (size < 1024 * 1024) return String.format("%.1f KB", size / 1024.0);
             return String.format("%.1f MB", size / (1024.0 * 1024.0));
         }
     }
-} 
+}

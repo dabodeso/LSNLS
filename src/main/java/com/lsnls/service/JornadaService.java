@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.HashMap;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.Comparator;
 import javax.persistence.EntityManager;
@@ -333,19 +334,19 @@ public class JornadaService {
 
         jornada.setEstado(estado);
         jornada = jornadaRepository.save(jornada);
+        entityManager.flush();
+        verificarEstadoPersistido(id, estado);
         log.debug("✅ [JORNADA ESTADO] Jornada " + id + " guardada con estado " + estado);
 
         // Archivada → grabado. Lista/preparación → adjudicado.
         // En grabación y completada no pisan el estado de cuestionarios/combos.
         if (estado == Jornada.EstadoJornada.archivada) {
-                int totalC = 0, totalCmb = 0;
                 if (jornada.getCuestionarios() != null) {
                     log.debug("ℹ️ [JORNADA ESTADO] (GRABADA) Cuestionarios asignados a jornada " + id + ": " + jornada.getCuestionarios().size());
                     for (Cuestionario c : jornada.getCuestionarios()) {
                         log.debug("   • Cuestionario " + c.getId() + " estado actual: " + c.getEstado());
                         if (c.getEstado() != Cuestionario.EstadoCuestionario.grabado) {
                             c.setEstado(Cuestionario.EstadoCuestionario.grabado);
-                            totalC++;
                             log.debug("   → Cuestionario " + c.getId() + " marcado como GRABADO");
                         }
                         cuestionarioRepository.save(c);
@@ -357,35 +358,20 @@ public class JornadaService {
                         log.debug("   • Combo " + combo.getId() + " estado actual: " + combo.getEstado());
                         if (combo.getEstado() != Combo.EstadoCombo.grabado) {
                             combo.setEstado(Combo.EstadoCombo.grabado);
-                            totalCmb++;
                             log.debug("   → Combo " + combo.getId() + " marcado como GRABADO");
                         }
                         comboRepository.save(combo);
                     }
                 }
-                try { entityManager.flush(); } catch (Exception ignored) {}
-                try {
-                    int updatedC = entityManager.createNativeQuery(
-                        "UPDATE cuestionarios SET estado='grabado' WHERE id IN (SELECT cuestionario_id FROM jornadas_cuestionarios WHERE jornada_id = ?) AND estado <> 'grabado'")
-                        .setParameter(1, jornada.getId())
-                        .executeUpdate();
-                    int updatedCb = entityManager.createNativeQuery(
-                        "UPDATE combos SET estado='grabado' WHERE id IN (SELECT combo_id FROM jornadas_combos WHERE jornada_id = ?) AND estado <> 'grabado'")
-                        .setParameter(1, jornada.getId())
-                        .executeUpdate();
-                    log.debug("🟢 [JORNADA ESTADO] Batch grabado → cuestionarios: " + updatedC + ", combos: " + updatedCb);
-                } catch (Exception e) {
-                    log.warn("⚠️ [JORNADA ESTADO] Error batch (grabado): " + e.getMessage());
-                }
+                entityManager.flush();
+                aplicarEstadoCascadaNativo(jornada.getId(), "grabado");
             } else if (estado == Jornada.EstadoJornada.lista
                     || estado == Jornada.EstadoJornada.preparacion) {
-                int totalC = 0, totalCmb = 0;
                 if (jornada.getCuestionarios() != null) {
                     log.debug("ℹ️ [JORNADA ESTADO] (NO GRABADA) Cuestionarios asignados a jornada " + id + ": " + jornada.getCuestionarios().size());
                     for (Cuestionario c : jornada.getCuestionarios()) {
                         if (c.getEstado() != Cuestionario.EstadoCuestionario.adjudicado) {
                             c.setEstado(Cuestionario.EstadoCuestionario.adjudicado);
-                            totalC++;
                             log.debug("   → Cuestionario " + c.getId() + " marcado como ADJUDICADO");
                         }
                         cuestionarioRepository.save(c);
@@ -396,26 +382,13 @@ public class JornadaService {
                     for (Combo combo : jornada.getCombos()) {
                         if (combo.getEstado() != Combo.EstadoCombo.adjudicado) {
                             combo.setEstado(Combo.EstadoCombo.adjudicado);
-                            totalCmb++;
                             log.debug("   → Combo " + combo.getId() + " marcado como ADJUDICADO");
                         }
                         comboRepository.save(combo);
                     }
                 }
-                try { entityManager.flush(); } catch (Exception ignored) {}
-                try {
-                    int updatedC = entityManager.createNativeQuery(
-                        "UPDATE cuestionarios SET estado='adjudicado' WHERE id IN (SELECT cuestionario_id FROM jornadas_cuestionarios WHERE jornada_id = ?) AND estado <> 'adjudicado'")
-                        .setParameter(1, jornada.getId())
-                        .executeUpdate();
-                    int updatedCb = entityManager.createNativeQuery(
-                        "UPDATE combos SET estado='adjudicado' WHERE id IN (SELECT combo_id FROM jornadas_combos WHERE jornada_id = ?) AND estado <> 'adjudicado'")
-                        .setParameter(1, jornada.getId())
-                        .executeUpdate();
-                    log.debug("🟡 [JORNADA ESTADO] Batch adjudicado → cuestionarios: " + updatedC + ", combos: " + updatedCb);
-                } catch (Exception e) {
-                    log.warn("⚠️ [JORNADA ESTADO] Error batch (adjudicado): " + e.getMessage());
-                }
+                entityManager.flush();
+                aplicarEstadoCascadaNativo(jornada.getId(), "adjudicado");
             }
 
         if (estadoAnterior == null || !estadoAnterior.name().equals(nuevoEstado)) {
@@ -426,6 +399,47 @@ public class JornadaService {
         }
 
         return convertirADTO(jornada);
+    }
+
+    /** Comprueba en BBDD que el estado quedó guardado (detecta ENUM incompleto u otros fallos silenciosos). */
+    private void verificarEstadoPersistido(Long jornadaId, Jornada.EstadoJornada esperado) {
+        Object raw = entityManager.createNativeQuery("SELECT estado FROM jornadas WHERE id = ?")
+            .setParameter(1, jornadaId)
+            .getSingleResult();
+        String persistido = raw == null ? null : String.valueOf(raw);
+        if (esperado == null || persistido == null || !esperado.name().equals(persistido)) {
+            throw new IllegalStateException(
+                "No se pudo guardar el estado '" + (esperado != null ? esperado.name() : "?")
+                    + "' de la jornada " + jornadaId
+                    + " (en base de datos quedó: " + persistido + "). "
+                    + "Revisa que el ENUM de jornadas.estado incluya ese valor.");
+        }
+    }
+
+    private void aplicarEstadoCascadaNativo(Long jornadaId, String estadoObjetivo) {
+        try {
+            int updatedC = entityManager.createNativeQuery(
+                "UPDATE cuestionarios SET estado = ? WHERE id IN ("
+                    + "SELECT cuestionario_id FROM jornadas_cuestionarios WHERE jornada_id = ?) "
+                    + "AND estado <> ?")
+                .setParameter(1, estadoObjetivo)
+                .setParameter(2, jornadaId)
+                .setParameter(3, estadoObjetivo)
+                .executeUpdate();
+            int updatedCb = entityManager.createNativeQuery(
+                "UPDATE combos SET estado = ? WHERE id IN ("
+                    + "SELECT combo_id FROM jornadas_combos WHERE jornada_id = ?) "
+                    + "AND estado <> ?")
+                .setParameter(1, estadoObjetivo)
+                .setParameter(2, jornadaId)
+                .setParameter(3, estadoObjetivo)
+                .executeUpdate();
+            log.debug("🟡 [JORNADA ESTADO] Batch {} → cuestionarios: {}, combos: {}",
+                estadoObjetivo, updatedC, updatedCb);
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                "Error al actualizar estados en cascada a '" + estadoObjetivo + "': " + e.getMessage(), e);
+        }
     }
 
     /**
@@ -449,6 +463,11 @@ public class JornadaService {
         try {
             Jornada jornada = jornadaRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Jornada no encontrada"));
+            if (jornada.getEstado() == null
+                    || jornada.getEstado() == Jornada.EstadoJornada.preparacion) {
+                throw new IllegalArgumentException(
+                    "No se puede exportar el Excel hasta que Dirección pase la jornada a Lista");
+            }
 
             Map<String, Object> opcionesExport = opciones == null ? new HashMap<>() : new HashMap<>(opciones);
             opcionesExport.put(ExcelExportService.OPCION_ANCESTROS_COMBO, ancestrosCombosDeJornada(jornada));
@@ -468,6 +487,8 @@ public class JornadaService {
                 hidratarNotasDireccionParaExport(jornada);
             }
             return excelExportService.exportarJornada(jornada, opcionesExport);
+        } catch (IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             throw new RuntimeException("Error al generar Excel: " + e.getMessage(), e);
         }
@@ -1814,19 +1835,19 @@ public class JornadaService {
     public List<Map<String, Object>> listarContenidoOtras(Long jornadaId, String tipo) {
         boolean listarCombos = tipo != null && tipo.toLowerCase().startsWith("combo");
         List<Map<String, Object>> resultado = new ArrayList<>();
-        List<Long> alrededor = idsJornadasAlrededor(jornadaId, 3, 3);
-        if (alrededor.isEmpty()) {
+        List<Long> mismaSemana = idsJornadasMismaSemana(jornadaId);
+        if (mismaSemana.isEmpty()) {
             return resultado;
         }
         Map<Long, Jornada> porId = new HashMap<>();
-        for (Jornada jornada : jornadaRepository.findAllById(alrededor)) {
+        for (Jornada jornada : jornadaRepository.findAllById(mismaSemana)) {
             if (jornada.getId() != null) {
                 porId.put(jornada.getId(), jornada);
             }
         }
         Set<Long> combosDerivados = listarCombos ? idsCombosDerivados() : Collections.emptySet();
-        for (Long idAlrededor : alrededor) {
-            Jornada jornada = porId.get(idAlrededor);
+        for (Long idMismaSemana : mismaSemana) {
+            Jornada jornada = porId.get(idMismaSemana);
             if (jornada == null || jornada.getId() == null || jornada.getId().equals(jornadaId)) {
                 continue;
             }
@@ -1864,43 +1885,45 @@ public class JornadaService {
         return resultado;
     }
 
-    /** Tres jornadas por detrás y tres por delante, por fecha de uso. Sin fecha no cuentan. */
-    private List<Long> idsJornadasAlrededor(Long jornadaId, int porDetras, int porDelante) {
+    /**
+     * Otras jornadas de la misma semana natural (lunes–domingo) según fechaJornada.
+     * Sin fecha la jornada actual no aporta candidatas.
+     */
+    private List<Long> idsJornadasMismaSemana(Long jornadaId) {
         List<JornadaRepository.JornadaFechaVista> vistas = new ArrayList<>();
+        LocalDate fechaActual = null;
         for (JornadaRepository.JornadaFechaVista vista : jornadaRepository.findIdYFecha()) {
-            if (vista.getId() != null && vista.getFechaJornada() != null) {
-                vistas.add(vista);
+            if (vista.getId() == null || vista.getFechaJornada() == null) {
+                continue;
+            }
+            vistas.add(vista);
+            if (jornadaId != null && jornadaId.equals(vista.getId())) {
+                fechaActual = vista.getFechaJornada();
             }
         }
-        vistas.sort(Comparator
-            .comparing(JornadaRepository.JornadaFechaVista::getFechaJornada)
-            .thenComparing(JornadaRepository.JornadaFechaVista::getId));
-        List<Long> orden = new ArrayList<>();
-        for (JornadaRepository.JornadaFechaVista vista : vistas) {
-            orden.add(vista.getId());
-        }
-        return elegirAlrededor(orden, jornadaId, porDetras, porDelante);
-    }
-
-    static List<Long> elegirAlrededor(List<Long> ordenAscendente, Long actualId, int porDetras, int porDelante) {
-        int indice = -1;
-        for (int i = 0; i < ordenAscendente.size(); i++) {
-            if (actualId != null && actualId.equals(ordenAscendente.get(i))) {
-                indice = i;
-                break;
-            }
-        }
-        if (indice < 0) {
+        if (fechaActual == null) {
             return Collections.emptyList();
         }
-        List<Long> elegidas = new ArrayList<>();
-        for (int distancia = 1; distancia <= porDetras && indice - distancia >= 0; distancia++) {
-            elegidas.add(ordenAscendente.get(indice - distancia));
+        LocalDate lunes = fechaActual.with(DayOfWeek.MONDAY);
+        LocalDate domingo = fechaActual.with(DayOfWeek.SUNDAY);
+        List<JornadaRepository.JornadaFechaVista> enSemana = new ArrayList<>();
+        for (JornadaRepository.JornadaFechaVista vista : vistas) {
+            if (jornadaId != null && jornadaId.equals(vista.getId())) {
+                continue;
+            }
+            LocalDate fecha = vista.getFechaJornada();
+            if (!fecha.isBefore(lunes) && !fecha.isAfter(domingo)) {
+                enSemana.add(vista);
+            }
         }
-        for (int distancia = 1; distancia <= porDelante && indice + distancia < ordenAscendente.size(); distancia++) {
-            elegidas.add(ordenAscendente.get(indice + distancia));
+        enSemana.sort(Comparator
+            .comparing(JornadaRepository.JornadaFechaVista::getFechaJornada)
+            .thenComparing(JornadaRepository.JornadaFechaVista::getId));
+        List<Long> ids = new ArrayList<>();
+        for (JornadaRepository.JornadaFechaVista vista : enSemana) {
+            ids.add(vista.getId());
         }
-        return elegidas;
+        return ids;
     }
 
     /** Estados que ConcursanteService admite al asignar un cuestionario. */

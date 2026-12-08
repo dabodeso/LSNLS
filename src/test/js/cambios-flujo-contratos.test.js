@@ -331,6 +331,13 @@ assert.ok(borrarCombo.includes('disabled'), 'no se borra un combo asignado');
 const borrarComboLibre = JM.htmlBotonBorrarCombo(comboLibre, jornada);
 assert.ok(borrarComboLibre.includes('eliminarComboDeJornada'), 'combo libre sí se quita');
 
+assert.ok(JM.puedeExportarExcel(jornada), 'lista permite Excel');
+assert.ok(!JM.puedeExportarExcel({ id: 2, estado: 'preparacion' }), 'preparacion no permite Excel');
+const excelLista = JM.htmlBotonExcel(jornada);
+assert.ok(excelLista.includes('exportarExcel'), 'botón Excel activo en lista');
+const excelPrep = JM.htmlBotonExcel({ id: 2, estado: 'preparacion' });
+assert.ok(excelPrep.includes('disabled'), 'botón Excel deshabilitado en preparacion');
+
 const persistirCampo = programasJs.match(/async function persistirCampoPrograma\([\s\S]*?\n\}/);
 assert.ok(persistirCampo, 'existe persistirCampoPrograma');
 assert.ok(

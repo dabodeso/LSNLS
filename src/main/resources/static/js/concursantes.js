@@ -2892,7 +2892,7 @@ const modoOtras = !!selectorModoOtrasJornadas;
 const filtro = (document.getElementById('buscador-cuestionario')?.value || '').trim().toLowerCase();
 const tbodyInicio = document.getElementById('tabla-selector-cuestionario');
 if (tbodyInicio) {
-    tbodyInicio.innerHTML = `<tr><td colspan="${modoOtras ? 7 : 6}" class="text-center">${modoOtras ? 'Buscando en las 3 jornadas de detrás y las 3 de delante…' : 'Buscando…'}</td></tr>`;
+    tbodyInicio.innerHTML = `<tr><td colspan="${modoOtras ? 7 : 6}" class="text-center">${modoOtras ? 'Buscando en otras jornadas de la misma semana (lunes–domingo)…' : 'Buscando…'}</td></tr>`;
 }
 
 try {
@@ -2948,7 +2948,7 @@ tbody.innerHTML = '';
 const colspan = modoOtras ? 7 : 6;
 
 if (!pageItems.length) {
-tbody.innerHTML = `<tr><td colspan="${colspan}" class="text-center">${modoOtras ? 'No hay cuestionarios en las 3 jornadas de detrás ni en las 3 de delante' : 'No hay cuestionarios disponibles'}</td></tr>`;
+tbody.innerHTML = `<tr><td colspan="${colspan}" class="text-center">${modoOtras ? 'No hay cuestionarios en otras jornadas de la misma semana' : 'No hay cuestionarios disponibles'}</td></tr>`;
 } else {
 pageItems.forEach(c => {
 const tr = document.createElement('tr');
@@ -3261,7 +3261,7 @@ const modoOtras = !!selectorModoOtrasJornadas;
 const filtro = (document.getElementById('buscador-combo')?.value || '').trim().toLowerCase();
 const tbodyInicio = document.getElementById('tabla-selector-combo');
 if (tbodyInicio) {
-    tbodyInicio.innerHTML = `<tr><td colspan="${modoOtras ? 7 : 6}" class="text-center">${modoOtras ? 'Buscando en las 3 jornadas de detrás y las 3 de delante…' : 'Buscando…'}</td></tr>`;
+    tbodyInicio.innerHTML = `<tr><td colspan="${modoOtras ? 7 : 6}" class="text-center">${modoOtras ? 'Buscando en otras jornadas de la misma semana (lunes–domingo)…' : 'Buscando…'}</td></tr>`;
 }
 
 try {

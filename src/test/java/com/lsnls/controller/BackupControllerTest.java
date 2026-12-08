@@ -165,13 +165,16 @@ class BackupControllerTest {
     }
 
     @Test
-    void getBackupStatus_listaVacia_devuelve500PorNullEnMapOf() {
+    void getBackupStatus_listaVacia_devuelve200SinUltimoBackup() {
         when(backupService.listBackups()).thenReturn(Collections.emptyList());
 
         ResponseEntity<?> response = backupController.getBackupStatus();
 
-        assertEquals(500, response.getStatusCodeValue());
-        assertTrue(response.getBody().toString().contains("Error interno"));
+        assertEquals(200, response.getStatusCodeValue());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> body = (Map<String, Object>) response.getBody();
+        assertEquals(0, body.get("totalBackups"));
+        assertEquals(null, body.get("latestBackup"));
     }
 
     @Test

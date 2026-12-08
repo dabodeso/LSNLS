@@ -365,11 +365,11 @@ class JornadaControllerTest {
         when(jornadaService.exportarExcel(1L)).thenReturn(new byte[] {1, 2, 3});
         when(jornadaService.obtenerPorId(1L)).thenReturn(Optional.of(jornada(1L, "Jornada 1")));
 
-        ResponseEntity<byte[]> response = jornadaController.exportarExcel(1L);
+        ResponseEntity<?> response = jornadaController.exportarExcel(1L);
 
         assertEquals(200, response.getStatusCodeValue());
         assertNotNull(response.getBody());
-        assertEquals(3, response.getBody().length);
+        assertEquals(3, ((byte[]) response.getBody()).length);
         assertTrue(response.getHeaders().getContentDisposition().toString().contains("jornada_"));
     }
 
@@ -380,7 +380,7 @@ class JornadaControllerTest {
         when(jornadaService.exportarExcel(1L)).thenReturn(new byte[] {1});
         when(jornadaService.obtenerPorId(1L)).thenReturn(Optional.of(dto));
 
-        ResponseEntity<byte[]> response = jornadaController.exportarExcel(1L);
+        ResponseEntity<?> response = jornadaController.exportarExcel(1L);
 
         assertEquals(200, response.getStatusCodeValue());
     }
@@ -390,7 +390,7 @@ class JornadaControllerTest {
         when(jornadaService.exportarExcel(1L)).thenReturn(new byte[] {1});
         when(jornadaService.obtenerPorId(1L)).thenReturn(Optional.empty());
 
-        ResponseEntity<byte[]> response = jornadaController.exportarExcel(1L);
+        ResponseEntity<?> response = jornadaController.exportarExcel(1L);
 
         assertEquals(200, response.getStatusCodeValue());
         assertTrue(response.getHeaders().getContentDisposition().toString().contains("jornada_1"));
@@ -400,17 +400,28 @@ class JornadaControllerTest {
     void exportarExcel_illegalArgument_devuelve404() {
         when(jornadaService.exportarExcel(9L)).thenThrow(new IllegalArgumentException("no"));
 
-        ResponseEntity<byte[]> response = jornadaController.exportarExcel(9L);
+        ResponseEntity<?> response = jornadaController.exportarExcel(9L);
 
         assertEquals(404, response.getStatusCodeValue());
         assertNull(response.getBody());
     }
 
     @Test
+    void exportarExcel_enPreparacion_devuelve409() {
+        when(jornadaService.exportarExcel(1L)).thenThrow(new IllegalArgumentException(
+            "No se puede exportar el Excel hasta que Dirección pase la jornada a Lista"));
+
+        ResponseEntity<?> response = jornadaController.exportarExcel(1L);
+
+        assertEquals(409, response.getStatusCodeValue());
+        assertNotNull(response.getBody());
+    }
+
+    @Test
     void exportarExcel_excepcion_devuelve500() {
         when(jornadaService.exportarExcel(1L)).thenThrow(new RuntimeException("fail"));
 
-        ResponseEntity<byte[]> response = jornadaController.exportarExcel(1L);
+        ResponseEntity<?> response = jornadaController.exportarExcel(1L);
 
         assertEquals(500, response.getStatusCodeValue());
     }

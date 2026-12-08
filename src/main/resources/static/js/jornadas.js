@@ -896,9 +896,7 @@ const JornadasManager = {
                                 <button class="btn btn-outline-primary btn-sm" onclick="JornadasManager.verDetalle(${jornada.id})" title="Ver detalle">
                                     <i class="fas fa-eye"></i>
                                 </button>
-                                <button class="btn btn-outline-success btn-sm" onclick="JornadasManager.exportarExcel(${jornada.id})" title="Exportar Excel">
-                                    <i class="fas fa-file-excel"></i>
-                                </button>
+                                ${this.htmlBotonExcel(jornada)}
                                 ${this.puedeEditar(jornada) ? `
                                     <button class="btn btn-outline-warning btn-sm" onclick="JornadasManager.editarJornada(${jornada.id})" title="Editar">
                                         <i class="fas fa-edit"></i>
@@ -1379,6 +1377,26 @@ const JornadasManager = {
         return this.esAdminODireccion();
     },
 
+    /** Excel solo desde Lista (o estados posteriores). */
+    puedeExportarExcel(jornada) {
+        const estado = (jornada?.estado || '').toLowerCase();
+        return estado === 'lista'
+            || estado === 'en_grabacion'
+            || estado === 'completada'
+            || estado === 'archivada';
+    },
+
+    htmlBotonExcel(jornada) {
+        if (this.puedeExportarExcel(jornada)) {
+            return `<button class="btn btn-outline-success btn-sm" onclick="JornadasManager.exportarExcel(${jornada.id})" title="Exportar Excel">
+                                    <i class="fas fa-file-excel"></i>
+                                </button>`;
+        }
+        return `<button class="btn btn-outline-secondary btn-sm" disabled title="Disponible cuando Dirección pase la jornada a Lista">
+                                    <i class="fas fa-file-excel"></i>
+                                </button>`;
+    },
+
     mostrarModalCrear() {
         this.jornadaEditando = null;
         this.cuestionariosSeleccionados = this.slotsVacios();
@@ -1651,6 +1669,18 @@ const JornadasManager = {
         try {
             console.log('📊 [JORNADAS] Exportando Excel para jornada:', id);
 
+            let jornada = (this.jornadas || []).find(j => this.normalizeId(j.id) === this.normalizeId(id));
+            if (!jornada) {
+                try {
+                    const resp = await apiManager.get(`/api/jornadas/${id}`);
+                    jornada = resp?.datos || resp;
+                } catch (_) { /* el backend también bloquea */ }
+            }
+            if (jornada && !this.puedeExportarExcel(jornada)) {
+                Utils.showAlert('No se puede exportar el Excel hasta que Dirección pase la jornada a Lista', 'error');
+                return;
+            }
+
             // Las textareas solo guardan en blur; si se exporta con foco aún en la nota,
             // la BBDD no tiene el texto y el Excel sale sin NOTAS DIRECCIÓN.
             await this.flushNotasDireccionPendientes(id);
@@ -1663,7 +1693,12 @@ const JornadasManager = {
             });
 
             if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
+                let detalle = `HTTP error! status: ${response.status}`;
+                try {
+                    const errJson = await response.json();
+                    if (errJson?.mensaje) detalle = errJson.mensaje;
+                } catch (_) { /* respuesta binaria u otro formato */ }
+                throw new Error(detalle);
             }
 
             const blob = await response.blob();
@@ -2813,9 +2848,13 @@ const JornadasManager = {
                             </div>
                             <div class="modal-footer">
                                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
-                                <button type="button" class="btn btn-success" onclick="JornadasManager.exportarExcel(${id})">
+                                ${this.puedeExportarExcel(jornada)
+                                    ? `<button type="button" class="btn btn-success" onclick="JornadasManager.exportarExcel(${id})">
                                     <i class="fas fa-file-excel"></i> Exportar Excel
-                                </button>
+                                </button>`
+                                    : `<button type="button" class="btn btn-secondary" disabled title="Disponible cuando Dirección pase la jornada a Lista">
+                                    <i class="fas fa-file-excel"></i> Exportar Excel
+                                </button>`}
                             </div>
                         </div>
                     </div>

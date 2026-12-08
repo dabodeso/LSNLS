@@ -191,15 +191,18 @@ public class JornadaController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest()
                 .body(ApiResponse.error("Error de validación: " + MensajesUsuario.sanitizar(e.getMessage())));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(409)
+                .body(ApiResponse.error(MensajesUsuario.paraExcepcion(e)));
         } catch (Exception e) {
             return ResponseEntity.internalServerError()
-                .body(ApiResponse.error("Error al cambiar estado: " + MensajesUsuario.sanitizar(e.getMessage())));
+                .body(ApiResponse.error("Error al cambiar estado: " + MensajesUsuario.paraExcepcion(e)));
         }
     }
 
     @GetMapping("/{id}/exportar-excel")
     @PreAuthorize("@authorizationService.canRead()")
-    public ResponseEntity<byte[]> exportarExcel(@PathVariable Long id) {
+    public ResponseEntity<?> exportarExcel(@PathVariable Long id) {
         try {
             byte[] excelData = jornadaService.exportarExcel(id);
             
@@ -224,6 +227,11 @@ public class JornadaController {
                 .body(excelData);
                 
         } catch (IllegalArgumentException e) {
+            String msg = e.getMessage() == null ? "" : e.getMessage();
+            if (msg.contains("Lista")) {
+                return ResponseEntity.status(409)
+                    .body(ApiResponse.error(MensajesUsuario.sanitizar(msg)));
+            }
             return ResponseEntity.notFound().build();
         } catch (Exception e) {
             return ResponseEntity.internalServerError().build();
