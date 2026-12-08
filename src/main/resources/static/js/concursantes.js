@@ -93,6 +93,11 @@ function buildConcursantePayload(src, id) {
         xusoker: src?.xusoker ?? null,
         factorX: src?.factorX ?? null,
         resultado: src?.resultado ?? null,
+        recP1: src?.recP1 ?? null,
+        recP2: src?.recP2 ?? null,
+        recP3: src?.recP3 ?? null,
+        recP4: src?.recP4 ?? null,
+        recP5: src?.recP5 ?? null,
         notasGrabacion: src?.notasGrabacion ?? null,
         guionista: src?.guionista ?? null,
         valoracionGuionista: src?.valoracionGuionista ?? null,
@@ -1550,6 +1555,11 @@ if (comboId) {
 document.getElementById('xusoker').value = concursanteActual.xusoker || '';
 document.getElementById('factor-x').value = concursanteActual.factorX || '';
 document.getElementById('resultado').value = concursanteActual.resultado || '';
+document.getElementById('rec-p1').value = concursanteActual.recP1 || '';
+document.getElementById('rec-p2').value = concursanteActual.recP2 || '';
+document.getElementById('rec-p3').value = concursanteActual.recP3 || '';
+document.getElementById('rec-p4').value = concursanteActual.recP4 || '';
+document.getElementById('rec-p5').value = concursanteActual.recP5 || '';
 document.getElementById('notas-grabacion').value = concursanteActual.notasGrabacion || '';
 fijarGuionistaFormulario(concursanteActual.guionista || obtenerNombreUsuarioActual());
 setSelectValoracion('valoracion-guionista', concursanteActual.valoracionGuionista);
@@ -1885,6 +1895,11 @@ redesSociales: document.getElementById('redes-sociales').value || null,
     xusoker: document.getElementById('xusoker').value || null,
     factorX: document.getElementById('factor-x').value || null,
 resultado: document.getElementById('resultado').value || null,
+recP1: (document.getElementById('rec-p1')?.value || '').trim() || null,
+recP2: (document.getElementById('rec-p2')?.value || '').trim() || null,
+recP3: (document.getElementById('rec-p3')?.value || '').trim() || null,
+recP4: (document.getElementById('rec-p4')?.value || '').trim() || null,
+recP5: (document.getElementById('rec-p5')?.value || '').trim() || null,
 notasGrabacion: document.getElementById('notas-grabacion').value || null,
 guionista: guionistaAsignado || null,
 valoracionGuionista: valoracionGuionista || null,

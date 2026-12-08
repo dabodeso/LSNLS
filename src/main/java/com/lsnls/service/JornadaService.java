@@ -493,6 +493,9 @@ public class JornadaService {
             notasDireccion = c.getCuestionario().getNotasDireccion();
         }
         Long idCombo = c.getCombo() != null ? c.getCombo().getId() : null;
+        String[] recs = new String[] {
+                c.getRecP1(), c.getRecP2(), c.getRecP3(), c.getRecP4(), c.getRecP5()
+        };
         return new ExcelExportService.DatosPieBloque(
                 ExcelExportService.textoConcursantePie(c),
                 c.getResultado() != null ? String.valueOf(c.getResultado()) : "",
@@ -502,7 +505,8 @@ public class JornadaService {
                 c.getValoracionGuionista() != null ? c.getValoracionGuionista() : "",
                 c.getNombre(),
                 ExcelExportService.preguntaUsadaDelCombo(c.getCombo()),
-                idCombo
+                idCombo,
+                recs
         );
     }
 

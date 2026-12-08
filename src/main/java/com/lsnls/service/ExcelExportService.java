@@ -64,39 +64,49 @@ public class ExcelExportService {
         public final Pregunta preguntaMultiplicadora;
         /** Id del combo del concursante; va en A6 solo en Excel post-grabación. */
         public final Long idCombo;
+        /** REC P1–P5 (índice 0..4) para la columna REC del bloque post-grabación. */
+        public final String[] recs;
 
         public DatosPieBloque(String concursante, String resultado, String grabacion, String notasGuion) {
-            this(concursante, resultado, grabacion, notasGuion, null, null, null, null, null);
+            this(concursante, resultado, grabacion, notasGuion, null, null, null, null, null, null);
         }
 
         public DatosPieBloque(String concursante, String resultado, String grabacion,
                               String notasGuion, String nombreHoja) {
-            this(concursante, resultado, grabacion, notasGuion, null, null, nombreHoja, null, null);
+            this(concursante, resultado, grabacion, notasGuion, null, null, nombreHoja, null, null, null);
         }
 
         public DatosPieBloque(String concursante, String resultado, String grabacion,
                               String notasGuion, String nombreHoja, Pregunta preguntaMultiplicadora) {
             this(concursante, resultado, grabacion, notasGuion, null, null, nombreHoja,
-                    preguntaMultiplicadora, null);
+                    preguntaMultiplicadora, null, null);
         }
 
         public DatosPieBloque(String concursante, String resultado, String grabacion,
                               String notasGuion, String valoracionGuionista,
                               String nombreHoja, Pregunta preguntaMultiplicadora) {
             this(concursante, resultado, grabacion, notasGuion, null, valoracionGuionista,
-                    nombreHoja, preguntaMultiplicadora, null);
+                    nombreHoja, preguntaMultiplicadora, null, null);
         }
 
         public DatosPieBloque(String concursante, String resultado, String grabacion,
                               String notasGuion, String notasDireccion, String valoracionGuionista,
                               String nombreHoja, Pregunta preguntaMultiplicadora) {
             this(concursante, resultado, grabacion, notasGuion, notasDireccion, valoracionGuionista,
-                    nombreHoja, preguntaMultiplicadora, null);
+                    nombreHoja, preguntaMultiplicadora, null, null);
         }
 
         public DatosPieBloque(String concursante, String resultado, String grabacion,
                               String notasGuion, String notasDireccion, String valoracionGuionista,
                               String nombreHoja, Pregunta preguntaMultiplicadora, Long idCombo) {
+            this(concursante, resultado, grabacion, notasGuion, notasDireccion, valoracionGuionista,
+                    nombreHoja, preguntaMultiplicadora, idCombo, null);
+        }
+
+        public DatosPieBloque(String concursante, String resultado, String grabacion,
+                              String notasGuion, String notasDireccion, String valoracionGuionista,
+                              String nombreHoja, Pregunta preguntaMultiplicadora, Long idCombo,
+                              String[] recs) {
             this.concursante = concursante;
             this.resultado = resultado;
             this.grabacion = grabacion;
@@ -106,6 +116,25 @@ public class ExcelExportService {
             this.nombreHoja = nombreHoja;
             this.preguntaMultiplicadora = preguntaMultiplicadora;
             this.idCombo = idCombo;
+            this.recs = normalizarRecs(recs);
+        }
+
+        public String recEn(int indice) {
+            if (recs == null || indice < 0 || indice >= recs.length || recs[indice] == null) {
+                return "";
+            }
+            return recs[indice];
+        }
+
+        private static String[] normalizarRecs(String[] origen) {
+            String[] out = new String[FILAS_PREGUNTA_CUESTIONARIO_POST];
+            if (origen == null) {
+                return out;
+            }
+            for (int i = 0; i < Math.min(out.length, origen.length); i++) {
+                out[i] = origen[i];
+            }
+            return out;
         }
     }
 
@@ -667,7 +696,8 @@ public class ExcelExportService {
             escribir(fila, 3, pregunta != null ? pregunta.getRespuesta() : "", estilos.datoAjustado);
             escribir(fila, 4, pregunta != null && pregunta.getDatosExtra() != null ? pregunta.getDatosExtra() : "",
                     estilos.datoAjustado);
-            escribir(fila, 5, "", estilos.datoPlano);
+            // REC: wrapText para conservar saltos de línea en celdas multilínea
+            escribir(fila, 5, pie != null ? pie.recEn(i) : "", estilos.datoAjustado);
         }
         combinarVerticalConBorde(sheet, filaInicioValoracion, filaInicioValoracion + 2, 0);
 

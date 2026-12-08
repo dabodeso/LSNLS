@@ -130,8 +130,48 @@ public class DatabaseMigrationRunner {
             // 10) ENUM jornadas.estado con todos los valores actuales (lista, en_grabacion, …)
             migrarEnumEstadoJornada(schemaName);
 
+            // 11) REC P1–P5 en concursantes (solo ADD COLUMN NULL; no toca filas existentes)
+            migrarRecConcursantes(schemaName);
+
         } catch (Exception e) {
             log.error("[DB MIGRATION] Error ejecutando migraciones: {}", e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Añade rec_p1..rec_p5 (TEXT NULL) a concursantes si faltan.
+     * Nunca DROP/recrea; datos previos intactos. Si existían como VARCHAR corto, las amplía a TEXT.
+     */
+    private void migrarRecConcursantes(String schemaName) {
+        String[] columnas = {"rec_p1", "rec_p2", "rec_p3", "rec_p4", "rec_p5"};
+        for (String columna : columnas) {
+            try {
+                String dataType = null;
+                try {
+                    dataType = jdbcTemplate.queryForObject(
+                            "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS "
+                                    + "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'concursantes' AND COLUMN_NAME = ?",
+                            String.class,
+                            schemaName,
+                            columna);
+                } catch (Exception ignored) {
+                    dataType = null;
+                }
+                if (dataType == null) {
+                    log.info("[DB MIGRATION] Añadiendo concursantes.{} TEXT NULL ...", columna);
+                    jdbcTemplate.execute(
+                            "ALTER TABLE concursantes ADD COLUMN " + columna + " TEXT NULL");
+                    log.info("[DB MIGRATION] Columna concursantes.{} añadida.", columna);
+                } else if (!"text".equalsIgnoreCase(dataType)
+                        && !"mediumtext".equalsIgnoreCase(dataType)
+                        && !"longtext".equalsIgnoreCase(dataType)) {
+                    log.info("[DB MIGRATION] Ampliando concursantes.{} a TEXT ...", columna);
+                    jdbcTemplate.execute(
+                            "ALTER TABLE concursantes MODIFY COLUMN " + columna + " TEXT NULL");
+                }
+            } catch (Exception e) {
+                log.warn("[DB MIGRATION] No se pudo asegurar concursantes.{}: {}", columna, e.getMessage());
+            }
         }
     }
 

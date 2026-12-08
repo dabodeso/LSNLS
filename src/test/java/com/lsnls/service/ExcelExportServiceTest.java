@@ -329,7 +329,8 @@ class ExcelExportServiceTest {
                 "1+",
                 "Carlos",
                 ExcelExportService.preguntaUsadaDelCombo(combo),
-                combo.getId());
+                combo.getId(),
+                new String[] {"200\nok", "R2", "R3", "R4", "R5"});
         Map<String, Object> opciones = new HashMap<>();
         opciones.put(ExcelExportService.OPCION_PIE_CUESTIONARIO,
                 Collections.singletonMap(101L, pieCuest));
@@ -350,6 +351,12 @@ class ExcelExportServiceTest {
             assertEquals("5LS", hoja.getRow(5).getCell(1).getStringCellValue());
             assertEquals("Pregunta PM1 del 201", hoja.getRow(5).getCell(2).getStringCellValue());
             assertEquals("R0", hoja.getRow(5).getCell(3).getStringCellValue());
+            assertEquals("200\nok", hoja.getRow(1).getCell(5).getStringCellValue());
+            assertTrue(hoja.getRow(1).getCell(5).getCellStyle().getWrapText());
+            assertEquals("R2", hoja.getRow(2).getCell(5).getStringCellValue());
+            assertEquals("R3", hoja.getRow(3).getCell(5).getStringCellValue());
+            assertEquals("R4", hoja.getRow(4).getCell(5).getStringCellValue());
+            assertEquals("R5", hoja.getRow(5).getCell(5).getStringCellValue());
             assertEquals("1155 Carlos, 34, (Madrid) - Médico |@carlos| NOLOSABELOTODO",
                     hoja.getRow(6).getCell(2).getStringCellValue());
             assertEquals("8000", hoja.getRow(7).getCell(2).getStringCellValue());

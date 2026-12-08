@@ -211,6 +211,11 @@ CREATE TABLE IF NOT EXISTS concursantes (
     foto VARCHAR(255),
     creditos_especiales TEXT,
     temporada INT NULL,
+    rec_p1 TEXT NULL,
+    rec_p2 TEXT NULL,
+    rec_p3 TEXT NULL,
+    rec_p4 TEXT NULL,
+    rec_p5 TEXT NULL,
     version BIGINT DEFAULT 0
 ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

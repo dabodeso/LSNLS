@@ -987,6 +987,21 @@ public class ConcursanteService {
                 case "xusoker":
                     concursante.setXusoker((String) value);
                     break;
+                case "recP1":
+                    concursante.setRecP1(value != null ? value.toString() : null);
+                    break;
+                case "recP2":
+                    concursante.setRecP2(value != null ? value.toString() : null);
+                    break;
+                case "recP3":
+                    concursante.setRecP3(value != null ? value.toString() : null);
+                    break;
+                case "recP4":
+                    concursante.setRecP4(value != null ? value.toString() : null);
+                    break;
+                case "recP5":
+                    concursante.setRecP5(value != null ? value.toString() : null);
+                    break;
             }
         }
         validarDuracionesYEstado(concursante);

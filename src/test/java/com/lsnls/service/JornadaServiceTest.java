@@ -749,6 +749,11 @@ class JornadaServiceTest {
         c.setResultado(12000);
         c.setValoracionGuionista("Muy bueno");
         c.setNotasGrabacion("Notas de plató");
+        c.setRecP1("200\nok");
+        c.setRecP2("ok");
+        c.setRecP3("200");
+        c.setRecP4(null);
+        c.setRecP5("fin");
         c.setCuestionario(cuest);
         c.setCombo(combo);
 
@@ -776,6 +781,11 @@ class JornadaServiceTest {
         assertNotNull(pie.preguntaMultiplicadora);
         assertEquals(40L, pie.preguntaMultiplicadora.getId());
         assertEquals("Multi usada", pie.preguntaMultiplicadora.getPregunta());
+        assertEquals("200\nok", pie.recEn(0));
+        assertEquals("ok", pie.recEn(1));
+        assertEquals("200", pie.recEn(2));
+        assertEquals("", pie.recEn(3));
+        assertEquals("fin", pie.recEn(4));
     }
 
     @Test

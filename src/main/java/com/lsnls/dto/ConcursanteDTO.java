@@ -43,4 +43,11 @@ public class ConcursanteDTO {
     private BigDecimal premio;
     private String foto;
     private String creditosEspeciales;
+
+    /** REC por pregunta (Excel jornada completada). */
+    private String recP1;
+    private String recP2;
+    private String recP3;
+    private String recP4;
+    private String recP5;
 } 

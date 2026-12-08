@@ -100,4 +100,20 @@ public class Concursante {
 
     @Column(name = "creditos_especiales", columnDefinition = "TEXT")
     private String creditosEspeciales;
+
+    /** Valores REC por pregunta del Excel post-grabación (P1–P4 cuest + P5 multiplicadora). */
+    @Column(name = "rec_p1", columnDefinition = "TEXT")
+    private String recP1;
+
+    @Column(name = "rec_p2", columnDefinition = "TEXT")
+    private String recP2;
+
+    @Column(name = "rec_p3", columnDefinition = "TEXT")
+    private String recP3;
+
+    @Column(name = "rec_p4", columnDefinition = "TEXT")
+    private String recP4;
+
+    @Column(name = "rec_p5", columnDefinition = "TEXT")
+    private String recP5;
 } 
