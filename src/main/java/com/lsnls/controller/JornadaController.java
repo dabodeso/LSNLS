@@ -426,9 +426,16 @@ public class JornadaController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest()
                 .body(ApiResponse.error("Error de validación: " + MensajesUsuario.sanitizar(e.getMessage())));
+        } catch (IllegalStateException e) {
+            org.slf4j.LoggerFactory.getLogger(JornadaController.class)
+                .warn("Reciclaje combo {} jornada {}: {}", comboId, jornadaId, e.getMessage());
+            return ResponseEntity.status(409)
+                .body(ApiResponse.error(MensajesUsuario.paraExcepcion(e)));
         } catch (Exception e) {
+            org.slf4j.LoggerFactory.getLogger(JornadaController.class)
+                .error("Error al reciclar combo {} jornada {}: {}", comboId, jornadaId, e.getMessage(), e);
             return ResponseEntity.internalServerError()
-                .body(ApiResponse.error("Error al reciclar combo: " + MensajesUsuario.sanitizar(e.getMessage())));
+                .body(ApiResponse.error("Error al reciclar combo: " + MensajesUsuario.paraExcepcion(e)));
         }
     }
 

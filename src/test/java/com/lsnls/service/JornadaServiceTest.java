@@ -927,20 +927,15 @@ class JornadaServiceTest {
         jornada.setCombos(new HashSet<>(Collections.singletonList(combo)));
         when(jornadaRepository.findById(1L)).thenReturn(Optional.of(jornada));
         when(comboRepository.findById(3L)).thenReturn(Optional.of(combo));
-        when(comboService.cambiarEstadoAtomico(eq(3L),
-                eq(Combo.EstadoCombo.adjudicado), eq(Combo.EstadoCombo.aprobado))).thenAnswer(inv -> {
-            combo.setEstado(Combo.EstadoCombo.aprobado);
-            return true;
-        });
-        when(entityManager.getFlushMode()).thenReturn(javax.persistence.FlushModeType.AUTO);
+        when(jdbcTemplate.queryForObject(contains("historial_jornadas"), eq(Number.class), eq(1L), eq(3L)))
+            .thenReturn(0L);
         when(undoService.snapshotFilas(anyString(), anyString(), any())).thenReturn(Collections.emptyList());
         when(undoService.snapshotFilasNuevas(anyString(), anyString(), any(), any())).thenReturn(Collections.emptyList());
 
         jornadaService.reciclarComboEntero(1L, 3L, 9L);
 
-        assertEquals(Combo.EstadoCombo.aprobado, combo.getEstado());
-        verify(comboService).cambiarEstadoAtomico(eq(3L),
-                eq(Combo.EstadoCombo.adjudicado), eq(Combo.EstadoCombo.aprobado));
+        verify(jdbcTemplate).execute(any(ConnectionCallback.class));
+        verify(entityManager).clear();
         ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.forClass(List.class);
         verify(undoService).registrar(eq("reciclar_combo_entero"), anyString(), captor.capture());
         List<Map<String, Object>> acciones = captor.getValue();
@@ -976,7 +971,7 @@ class JornadaServiceTest {
         jornada.setId(1L);
         Combo combo = new Combo();
         combo.setId(3L);
-        combo.setEstado(Combo.EstadoCombo.aprobado);
+        combo.setEstado(Combo.EstadoCombo.borrador);
         combo.setPreguntas(new HashSet<>(Arrays.asList(
             new PreguntaCombo(), new PreguntaCombo(), new PreguntaCombo())));
         jornada.setCombos(new HashSet<>(Collections.singletonList(combo)));
@@ -986,6 +981,27 @@ class JornadaServiceTest {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
             () -> jornadaService.reciclarComboEntero(1L, 3L, 9L));
         assertTrue(ex.getMessage().contains("adjudicado"));
+    }
+
+    @Test
+    void reciclarComboEntero_yaAprobadoConHistorial_noHaceNada() {
+        Jornada jornada = new Jornada();
+        jornada.setId(1L);
+        Combo combo = new Combo();
+        combo.setId(3L);
+        combo.setEstado(Combo.EstadoCombo.aprobado);
+        combo.setPreguntas(new HashSet<>(Arrays.asList(
+            new PreguntaCombo(), new PreguntaCombo(), new PreguntaCombo())));
+        jornada.setCombos(new HashSet<>(Collections.singletonList(combo)));
+        when(jornadaRepository.findById(1L)).thenReturn(Optional.of(jornada));
+        when(comboRepository.findById(3L)).thenReturn(Optional.of(combo));
+        when(jdbcTemplate.queryForObject(contains("historial_jornadas"), eq(Number.class), eq(1L), eq(3L)))
+            .thenReturn(1L);
+
+        jornadaService.reciclarComboEntero(1L, 3L, 9L);
+
+        verify(jdbcTemplate, never()).execute(any(ConnectionCallback.class));
+        verify(undoService, never()).registrar(eq("reciclar_combo_entero"), anyString(), any());
     }
 
     @Test
