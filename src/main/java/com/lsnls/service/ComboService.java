@@ -447,6 +447,8 @@ public class ComboService {
         preguntaService.sincronizarEstadoDesdeBase(pregunta);
 
         boolean sobranteReciclaje = preguntaService.esSobranteDeReciclaje(preguntaId);
+        // Al reenganchar en el padre reciclado se conserva liberada. Al asignar a un
+        // combo nuevo un sobrante pasa a usada (consumo real en el destino).
         boolean conservarLiberada = (combo.getPreguntaUsadaId() != null
                 && !combo.getPreguntaUsadaId().equals(preguntaId))
             || preguntaService.comboRecicladoConservaPregunta(comboId, preguntaId);
@@ -836,28 +838,9 @@ public class ComboService {
         entityManager.flush();
 
         if (eraDerivado) {
+            // Conservar pregunta_usada_id e historial PADRE: sin esas marcas
+            // esSobranteDeReciclaje deja de reconocer sobrantes y disponible+junction bloquea.
             preguntaService.liberarSiSoloQuedanEnCombo(preguntaIds, comboPadreId, id);
-            if (comboPadreId != null) {
-                final Long padreId = comboPadreId;
-                Map<String, Object> preguntaUsadaAntes = null;
-                Optional<Combo> padreOpt = comboRepository.findById(padreId);
-                if (padreOpt.isPresent() && padreOpt.get().getPreguntaUsadaId() != null) {
-                    preguntaUsadaAntes = Collections.singletonMap(
-                        "pregunta_usada_id", padreOpt.get().getPreguntaUsadaId());
-                }
-                entityManager.createNativeQuery(
-                        "DELETE FROM historial_jornadas WHERE combo_id = ? "
-                            + "AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_PADRE:%'")
-                    .setParameter(1, padreId)
-                    .executeUpdate();
-                entityManager.createNativeQuery(
-                        "UPDATE combos SET pregunta_usada_id = NULL WHERE id = ? AND pregunta_usada_id IS NOT NULL")
-                    .setParameter(1, padreId)
-                    .executeUpdate();
-                if (preguntaUsadaAntes != null) {
-                    accionesUndo.add(UndoService.accionActualizarCampos("combos", padreId, preguntaUsadaAntes));
-                }
-            }
         } else {
             // Solo huérfanas: si siguen en otro combo/cuestionario, liberarSiQueda no fuerza
             preguntaService.liberarSiQuedanSinAsignacion(preguntaIds);

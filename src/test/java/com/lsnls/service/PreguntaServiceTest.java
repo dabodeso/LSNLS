@@ -320,8 +320,20 @@ class PreguntaServiceTest {
     @Test
     void liberarParaReasignacion_fuerzaAunqueSigaEnCombo() {
         preguntaService.liberarParaReasignacion(Collections.singletonList(42L));
-        verify(entityManager).createNativeQuery(org.mockito.ArgumentMatchers.contains(
-            "estado_disponibilidad = 'liberada'"));
+        verify(entityManager).createNativeQuery(org.mockito.ArgumentMatchers.argThat(sql ->
+            sql.contains("estado_disponibilidad = 'liberada'")
+                && sql.contains("'disponible'")));
+        verify(nativeQuery).executeUpdate();
+    }
+
+    @Test
+    void liberarParaReasignacion_incluyeDisponibleEnWhere() {
+        preguntaService.liberarParaReasignacion(Collections.singletonList(3709L));
+        verify(entityManager).createNativeQuery(org.mockito.ArgumentMatchers.argThat((String sql) -> {
+            return sql.contains("'disponible'")
+                && sql.contains("estado_disponibilidad = 'liberada'");
+        }));
+        verify(nativeQuery).setParameter(1, 3709L);
         verify(nativeQuery).executeUpdate();
     }
 

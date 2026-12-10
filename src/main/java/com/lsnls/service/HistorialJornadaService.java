@@ -206,7 +206,12 @@ public class HistorialJornadaService {
                     camposPregunta.put("estado_disponibilidad",
                             pregunta.getEstadoDisponibilidad() != null ? pregunta.getEstadoDisponibilidad().name() : null);
                     accionesUndo.add(UndoService.accionActualizarCampos("preguntas", preguntaId, camposPregunta));
-                    pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.disponible);
+                    // liberada (no disponible): si siguen en junction del padre,
+                    // disponible+enlace bloquea la reasignación.
+                    if (pregunta.getEstado() == Pregunta.EstadoPregunta.usada) {
+                        pregunta.setEstado(Pregunta.EstadoPregunta.aprobada);
+                    }
+                    pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.liberada);
                     preguntaRepository.save(pregunta);
                 }
             }

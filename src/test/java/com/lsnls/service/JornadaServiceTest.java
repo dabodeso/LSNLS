@@ -24,6 +24,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -78,6 +79,7 @@ class JornadaServiceTest {
     @Mock private ConcursanteRepository concursanteRepository;
     @Mock private AuthorizationService authorizationService;
     @Mock private PreguntaService preguntaService;
+    @Mock private JdbcTemplate jdbcTemplate;
     @Mock private TypedQuery<Object> typedQuery;
     @Mock private Query nativeQuery;
 
@@ -117,6 +119,9 @@ class JornadaServiceTest {
         when(nativeQuery.getSingleResult()).thenReturn(0L);
         when(nativeQuery.getResultList()).thenReturn(Collections.emptyList());
         when(nativeQuery.executeUpdate()).thenReturn(1);
+        when(jdbcTemplate.queryForObject(anyString(), eq(Number.class), any(), any())).thenReturn(0L);
+        when(jdbcTemplate.execute(any(ConnectionCallback.class))).thenReturn(null);
+        when(entityManager.getFlushMode()).thenReturn(javax.persistence.FlushModeType.AUTO);
 
         when(undoService.snapshotFila(anyString(), any())).thenReturn(Collections.singletonMap("id", 1L));
         when(undoService.snapshotFilas(anyString(), anyString(), any())).thenReturn(Collections.emptyList());
@@ -922,13 +927,20 @@ class JornadaServiceTest {
         jornada.setCombos(new HashSet<>(Collections.singletonList(combo)));
         when(jornadaRepository.findById(1L)).thenReturn(Optional.of(jornada));
         when(comboRepository.findById(3L)).thenReturn(Optional.of(combo));
-        when(comboRepository.save(any(Combo.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(comboService.cambiarEstadoAtomico(eq(3L),
+                eq(Combo.EstadoCombo.adjudicado), eq(Combo.EstadoCombo.aprobado))).thenAnswer(inv -> {
+            combo.setEstado(Combo.EstadoCombo.aprobado);
+            return true;
+        });
+        when(entityManager.getFlushMode()).thenReturn(javax.persistence.FlushModeType.AUTO);
         when(undoService.snapshotFilas(anyString(), anyString(), any())).thenReturn(Collections.emptyList());
         when(undoService.snapshotFilasNuevas(anyString(), anyString(), any(), any())).thenReturn(Collections.emptyList());
 
         jornadaService.reciclarComboEntero(1L, 3L, 9L);
 
         assertEquals(Combo.EstadoCombo.aprobado, combo.getEstado());
+        verify(comboService).cambiarEstadoAtomico(eq(3L),
+                eq(Combo.EstadoCombo.adjudicado), eq(Combo.EstadoCombo.aprobado));
         ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.forClass(List.class);
         verify(undoService).registrar(eq("reciclar_combo_entero"), anyString(), captor.capture());
         List<Map<String, Object>> acciones = captor.getValue();
@@ -1123,7 +1135,9 @@ class JornadaServiceTest {
         verify(comboService).borrarEnlacesCombo(hijo);
         verify(comboRepository).deleteById(9L);
         verify(preguntaService).liberarSiSoloQuedanEnCombo(Collections.singletonList(77L), 3L, 9L);
-        assertNull(padre.getPreguntaUsadaId());
+        assertEquals(10L, padre.getPreguntaUsadaId());
+        verify(entityManager, never()).createNativeQuery(org.mockito.ArgumentMatchers.contains(
+            "RECICLAJE_PARCIAL_COMBO_PADRE:%"));
         verify(undoService).registrar(eq("cancelar_reciclaje_combo"), anyString(), any());
     }
 

@@ -12,9 +12,13 @@ import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.HashMap;
@@ -66,6 +70,9 @@ public class JornadaService {
 
     @Autowired
     private PreguntaService preguntaService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     public List<JornadaDTO> obtenerTodas() {
         return mapearListado(jornadaRepository.findAllOrderByFechaCreacionDesc());
@@ -1103,24 +1110,20 @@ public class JornadaService {
         // Registrar reutilización (sin quitar de la jornada)
         log.debug("[REUTILIZAR-CUEST] Registrando en historial...");
         try {
-            Long count = entityManager.createNativeQuery(
+            Number count = (Number) entityManager.createNativeQuery(
                 "SELECT COUNT(*) FROM historial_jornadas WHERE jornada_id = :jid AND cuestionario_id = :cid AND estado_asignacion = 'reaprovechado'")
                 .setParameter("jid", jornadaId)
                 .setParameter("cid", cuestionarioId)
-                .getSingleResult() instanceof Number ? ((Number) entityManager.createNativeQuery(
-                    "SELECT COUNT(*) FROM historial_jornadas WHERE jornada_id = :jid AND cuestionario_id = :cid AND estado_asignacion = 'reaprovechado'")
-                    .setParameter("jid", jornadaId)
-                    .setParameter("cid", cuestionarioId)
-                    .getSingleResult()).longValue() : 0L;
-            if (count == null || count == 0L) {
+                .getSingleResult();
+            if (count == null || count.longValue() == 0L) {
                 registrarHistorialReutilizacion(jornada, cuestionario, "cuestionario", usuarioId);
                 log.debug("[REUTILIZAR-CUEST] Registro de historial creado");
             } else {
                 log.debug("[REUTILIZAR-CUEST] Ya existia registro en historial");
             }
         } catch (Exception e) {
-            registrarHistorialReutilizacion(jornada, cuestionario, "cuestionario", usuarioId);
-            log.debug("[REUTILIZAR-CUEST] Registro de historial creado (catch)");
+            log.warn("⚠️ [JORNADA] No se pudo comprobar/registrar historial de reutilización del cuestionario {}: {}",
+                cuestionarioId, e.getMessage());
         }
         
         log.debug("[REUTILIZAR-CUEST] COMPLETADO - Cuestionario " + cuestionarioId);
@@ -1147,52 +1150,53 @@ public class JornadaService {
             throw new IllegalArgumentException("El combo " + comboId + " no está asignado a la jornada " + jornadaId);
         }
         
-        // Ponerlo disponible: pasar de adjudicado/grabado -> aprobado (sin quitar de esta jornada)
-        try {
-            Combo.EstadoCombo estadoActual = combo.getEstado();
-            log.debug("🔄🔄🔄 [REUTILIZAR COMBO] Combo " + comboId + " | Estado actual: " + estadoActual + " | Jornada: " + jornadaId);
-            
-            if (estadoActual == Combo.EstadoCombo.adjudicado || estadoActual == Combo.EstadoCombo.grabado) {
-                log.debug("🔄 [REUTILIZAR COMBO] Cambiando estado: " + estadoActual + " -> aprobado");
-                boolean exito = comboService.cambiarEstadoAtomico(
-                    comboId,
-                    estadoActual,
-                    Combo.EstadoCombo.aprobado
-                );
-                if (!exito) {
-                    log.warn("❌ [REUTILIZAR COMBO] No se pudo cambiar el estado del combo " + comboId);
-                    throw new IllegalStateException("El combo " + comboId + " fue modificado por otro usuario. Recarga e intenta de nuevo.");
-                }
-                combo = comboRepository.findById(comboId).orElse(combo);
-                log.debug("✅✅✅ [REUTILIZAR COMBO] Combo " + comboId + " cambiado: " + estadoActual + " -> " + combo.getEstado());
-            } else if (estadoActual == Combo.EstadoCombo.aprobado) {
-                log.debug("✅ [REUTILIZAR COMBO] Combo " + comboId + " ya está en estado aprobado");
-            } else {
-                log.debug("⚠️ [REUTILIZAR COMBO] Combo " + comboId + " está en estado " + estadoActual + ", no se puede reutilizar");
-                throw new IllegalArgumentException("El combo " + comboId + " está en estado " + estadoActual + ". Solo se pueden reutilizar combos en estado 'adjudicado' o 'grabado'.");
-            }
-        } catch (IllegalStateException e) {
-            throw new IllegalArgumentException("Error de concurrencia al reutilizar combo " + comboId + ": " + e.getMessage());
+        Combo.EstadoCombo estadoActual = combo.getEstado();
+        log.debug("🔄🔄🔄 [REUTILIZAR COMBO] Combo " + comboId + " | Estado actual: " + estadoActual + " | Jornada: " + jornadaId);
+
+        if (estadoActual != Combo.EstadoCombo.adjudicado
+                && estadoActual != Combo.EstadoCombo.grabado
+                && estadoActual != Combo.EstadoCombo.aprobado) {
+            throw new IllegalArgumentException("El combo " + comboId + " está en estado " + estadoActual
+                + ". Solo se pueden reutilizar combos en estado 'adjudicado' o 'grabado'.");
         }
 
-        // Registrar reutilización (sin quitarlo de la jornada)
+        entityManager.detach(combo);
+
+        try (EsperaLock.Ventana espera = EsperaLock.abrir(entityManager)) {
+            if (estadoActual == Combo.EstadoCombo.adjudicado || estadoActual == Combo.EstadoCombo.grabado) {
+                boolean exito = comboService.cambiarEstadoAtomico(
+                    comboId, estadoActual, Combo.EstadoCombo.aprobado);
+                if (!exito) {
+                    throw new IllegalStateException(
+                        "El combo " + comboId + " fue modificado por otro usuario. Recarga e intenta de nuevo.");
+                }
+                combo.setEstado(Combo.EstadoCombo.aprobado);
+            }
+        } catch (IllegalStateException e) {
+            throw new IllegalArgumentException(
+                "Error de concurrencia al reutilizar combo " + comboId + ": " + e.getMessage());
+        } catch (RuntimeException e) {
+            if (esLockWait(e)) {
+                throw new IllegalStateException(
+                    "No se pudo reutilizar el combo " + comboId + " por lock de MySQL (posible autobloqueo). "
+                        + "Reintenta o reinicia la app. Detalle: " + e.getMessage(), e);
+            }
+            throw e;
+        }
+
         try {
-            Long count = entityManager.createNativeQuery(
-                "SELECT COUNT(*) FROM historial_jornadas WHERE jornada_id = :jid AND combo_id = :cid AND estado_asignacion = 'reaprovechado'")
-                .setParameter("jid", jornadaId)
-                .setParameter("cid", comboId)
-                .getSingleResult() instanceof Number ? ((Number) entityManager.createNativeQuery(
-                    "SELECT COUNT(*) FROM historial_jornadas WHERE jornada_id = :jid AND combo_id = :cid AND estado_asignacion = 'reaprovechado'")
-                    .setParameter("jid", jornadaId)
-                    .setParameter("cid", comboId)
-                    .getSingleResult()).longValue() : 0L;
-            if (count == null || count == 0L) {
+            Number count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM historial_jornadas WHERE jornada_id = ? AND combo_id = ? "
+                    + "AND estado_asignacion = 'reaprovechado'",
+                Number.class, jornadaId, comboId);
+            if (count == null || count.longValue() == 0L) {
                 registrarHistorialReutilizacion(jornada, combo, "combo", usuarioId);
             }
         } catch (Exception e) {
-            registrarHistorialReutilizacion(jornada, combo, "combo", usuarioId);
+            log.warn("⚠️ [JORNADA] No se pudo comprobar/registrar historial de reutilización del combo {}: {}",
+                comboId, e.getMessage());
         }
-        
+
         log.debug("♻️♻️♻️ [REUTILIZAR COMBO] Combo " + comboId + " reutilizado de jornada " + jornadaId);
     }
 
@@ -1243,34 +1247,55 @@ public class JornadaService {
 
     /**
      * Registra la reutilización en el historial de jornadas.
+     * Va por JDBC (misma TX de Spring) para no disparar auto-flush de Hibernate:
+     * el flush del Combo/Jornada managed mientras el UPDATE nativo tiene el row lock
+     * provoca el "Lock wait" que parece autobloqueo.
      */
     private void registrarHistorialReutilizacion(Jornada jornada, Object elemento, String tipo, Long usuarioId) {
+        if (jornada == null || jornada.getId() == null || elemento == null) {
+            return;
+        }
+        final boolean esCuestionario = "cuestionario".equals(tipo);
+        final Long elementoId = esCuestionario
+            ? ((Cuestionario) elemento).getId()
+            : ((Combo) elemento).getId();
+        if (elementoId == null) {
+            return;
+        }
+        final String sql = esCuestionario
+            ? "INSERT INTO historial_jornadas (jornada_id, cuestionario_id, tipo_asignacion, estado_asignacion, fecha_asignacion, notas) "
+                + "VALUES (?, ?, 'CUESTIONARIO', 'reaprovechado', NOW(), ?)"
+            : "INSERT INTO historial_jornadas (jornada_id, combo_id, tipo_asignacion, estado_asignacion, fecha_asignacion, notas) "
+                + "VALUES (?, ?, 'COMBO', 'reaprovechado', NOW(), ?)";
+        final String notas = esCuestionario
+            ? "Cuestionario reutilizado - ahora disponible para otras jornadas"
+            : "Combo reutilizado - ahora disponible para otras jornadas";
         try {
-            // Crear entrada en el historial usando las columnas correctas del esquema
-            String sql;
-            if (tipo.equals("cuestionario")) {
-                sql = "INSERT INTO historial_jornadas (jornada_id, cuestionario_id, tipo_asignacion, estado_asignacion, fecha_asignacion, notas) VALUES (?, ?, ?, ?, NOW(), ?)";
-                entityManager.createNativeQuery(sql)
-                    .setParameter(1, jornada.getId())
-                    .setParameter(2, ((Cuestionario) elemento).getId())
-                    .setParameter(3, "CUESTIONARIO")
-                    .setParameter(4, "reaprovechado")
-                    .setParameter(5, "Cuestionario reutilizado - ahora disponible para otras jornadas")
-                    .executeUpdate();
-            } else {
-                sql = "INSERT INTO historial_jornadas (jornada_id, combo_id, tipo_asignacion, estado_asignacion, fecha_asignacion, notas) VALUES (?, ?, ?, ?, NOW(), ?)";
-                entityManager.createNativeQuery(sql)
-                    .setParameter(1, jornada.getId())
-                    .setParameter(2, ((Combo) elemento).getId())
-                    .setParameter(3, "COMBO")
-                    .setParameter(4, "reaprovechado")
-                    .setParameter(5, "Combo reutilizado - ahora disponible para otras jornadas")
-                    .executeUpdate();
-            }
-                
+            jdbcTemplate.execute((java.sql.Connection con) -> {
+                int timeoutAnterior = 50;
+                try (Statement st = con.createStatement();
+                     ResultSet rs = st.executeQuery("SELECT @@SESSION.innodb_lock_wait_timeout")) {
+                    if (rs.next()) {
+                        timeoutAnterior = rs.getInt(1);
+                    }
+                }
+                try (Statement st = con.createStatement()) {
+                    st.execute("SET SESSION innodb_lock_wait_timeout = 2");
+                }
+                try (PreparedStatement ps = con.prepareStatement(sql)) {
+                    ps.setLong(1, jornada.getId());
+                    ps.setLong(2, elementoId);
+                    ps.setString(3, notas);
+                    ps.executeUpdate();
+                } finally {
+                    try (Statement st = con.createStatement()) {
+                        st.execute("SET SESSION innodb_lock_wait_timeout = " + timeoutAnterior);
+                    }
+                }
+                return null;
+            });
         } catch (Exception e) {
             log.warn("⚠️ [JORNADA] Error al registrar historial de reutilización: " + e.getMessage());
-            // No lanzar excepción para no afectar la operación principal
         }
     }
 
@@ -1282,18 +1307,15 @@ public class JornadaService {
      * @param usuarioId ID del usuario que realiza la acción
      */
     public void reciclarComboEntero(Long jornadaId, Long comboId, Long usuarioId) {
-        // Verificar que la jornada existe
         Combo combo = comboRepository.findById(comboId)
             .orElseThrow(() -> new IllegalArgumentException("Combo no encontrado con ID: " + comboId));
         Jornada jornada = resolverJornadaDueñaDelCombo(jornadaId, combo);
         
-        // Verificar que el combo está en estado adjudicado o grabado
         Combo.EstadoCombo estadoActual = combo.getEstado();
         if (estadoActual != Combo.EstadoCombo.adjudicado && estadoActual != Combo.EstadoCombo.grabado) {
             throw new IllegalArgumentException("El combo " + comboId + " no está en estado adjudicado ni grabado. Estado actual: " + estadoActual);
         }
 
-        // Mantener el combo en la jornada pero marcarlo como disponible para nuevas jornadas
         int totalPreguntas = combo.getPreguntas() == null ? 0 : combo.getPreguntas().size();
         if (totalPreguntas != 3) {
             throw new IllegalArgumentException("Solo se pueden reciclar combos con exactamente 3 preguntas");
@@ -1303,15 +1325,49 @@ public class JornadaService {
         Combo.EstadoCombo estadoAnterior = estadoActual;
         Set<Long> idsHistorialAntes = UndoService.extraerIds(
                 undoService.snapshotFilas("historial_jornadas", "combo_id", comboId));
-        combo.setEstado(Combo.EstadoCombo.aprobado);
-        comboRepository.save(combo);
-        log.debug("✅✅✅ [RECICLAR ENTERO] Combo " + comboId + " cambiado: " + estadoActual + " -> aprobado");
 
-        // Registrar en el historial como reaprovechado (para pintarlo en verde en la UI)
+        // Sacar el Combo del persistence context ANTES del UPDATE nativo: si sigue
+        // managed, el auto-flush del INSERT de historial reescribe la fila y se
+        // espera a sí mismo (Lock wait timeout "sin nadie más").
+        entityManager.detach(combo);
+
+        try (EsperaLock.Ventana espera = EsperaLock.abrir(entityManager)) {
+            boolean ok = comboService.cambiarEstadoAtomico(
+                comboId, estadoActual, Combo.EstadoCombo.aprobado);
+            if (!ok) {
+                throw new IllegalStateException("No se pudo marcar el combo " + comboId + " como aprobado.");
+            }
+        } catch (RuntimeException e) {
+            if (esLockWait(e)) {
+                throw new IllegalStateException(
+                    "No se pudo reciclar el combo " + comboId + " por un lock de MySQL (a menudo autobloqueo "
+                        + "por flush de Hibernate). Reintenta; si persiste, reinicia la app. Detalle: "
+                        + e.getMessage(), e);
+            }
+            throw e;
+        }
+        combo.setEstado(Combo.EstadoCombo.aprobado);
         registrarHistorialReutilizacion(jornada, combo, "combo", usuarioId);
+        log.debug("✅✅✅ [RECICLAR ENTERO] Combo " + comboId + " cambiado: " + estadoActual + " -> aprobado");
         registrarUndoReciclajeEntero(comboId, estadoAnterior.name(), idsHistorialAntes);
 
         log.debug("♻️♻️♻️ [RECICLAR ENTERO] Combo " + comboId + " reciclado completamente de jornada " + jornadaId);
+    }
+
+    private static boolean esLockWait(Throwable error) {
+        Throwable actual = error;
+        int saltos = 0;
+        while (actual != null && saltos++ < 12) {
+            String msg = actual.getMessage();
+            if (msg != null) {
+                String lower = msg.toLowerCase(Locale.ROOT);
+                if (lower.contains("lock wait timeout") || lower.contains("deadlock")) {
+                    return true;
+                }
+            }
+            actual = actual.getCause();
+        }
+        return false;
     }
 
     /**
@@ -1585,16 +1641,6 @@ public class JornadaService {
             throw new IllegalArgumentException("El combo no es un derivado reciclado de esta jornada.");
         }
 
-        List<Map<String, Object>> historialPadre = new ArrayList<>();
-        if (comboPadreId != null) {
-            for (Map<String, Object> fila : undoService.snapshotFilas("historial_jornadas", "combo_id", comboPadreId)) {
-                if (mismaJornada(fila, jornadaId)
-                        && valorTexto(fila.get("notas")).contains("RECICLAJE_PARCIAL_COMBO_PADRE")) {
-                    historialPadre.add(fila);
-                }
-            }
-        }
-
         List<Map<String, Object>> accionesUndo = new ArrayList<>();
         Map<String, Object> filaCombo = undoService.snapshotFila("combos", comboHijoId);
         if (filaCombo != null) {
@@ -1609,9 +1655,6 @@ public class JornadaService {
             }
         }
         for (Map<String, Object> fila : historialHijoReciclaje) {
-            accionesUndo.add(UndoService.accionInsertarFila("historial_jornadas", fila));
-        }
-        for (Map<String, Object> fila : historialPadre) {
             accionesUndo.add(UndoService.accionInsertarFila("historial_jornadas", fila));
         }
 
@@ -1641,14 +1684,8 @@ public class JornadaService {
             .setParameter(1, jornadaId)
             .setParameter(2, comboHijoId)
             .executeUpdate();
-        if (comboPadreId != null) {
-            entityManager.createNativeQuery(
-                    "DELETE FROM historial_jornadas WHERE jornada_id = ? AND combo_id = ? "
-                        + "AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_PADRE:%'")
-                .setParameter(1, jornadaId)
-                .setParameter(2, comboPadreId)
-                .executeUpdate();
-        }
+        // No borrar historial PADRE ni anular pregunta_usada_id: hacen falta para
+        // esSobranteDeReciclaje y para no dejar sobrantes atrapados como disponible+junction.
         if (hijo != null) {
             comboService.borrarEnlacesCombo(hijo);
         }
@@ -1658,15 +1695,6 @@ public class JornadaService {
         // Después de soltar los enlaces del hijo: si se desvincula la pregunta
         // antes, el flush del orphanRemoval intenta persistir una entidad detached.
         preguntaService.liberarSiSoloQuedanEnCombo(preguntaIds, comboPadreId, comboHijoId);
-        if (comboPadreId != null) {
-            final Long padreId = comboPadreId;
-            comboRepository.findById(padreId).ifPresent(padre -> {
-                accionesUndo.add(UndoService.accionActualizarCampos("combos", padreId,
-                    Collections.singletonMap("pregunta_usada_id", padre.getPreguntaUsadaId())));
-                padre.setPreguntaUsadaId(null);
-                comboRepository.save(padre);
-            });
-        }
         undoService.registrar("cancelar_reciclaje_combo",
                 "Cancelar reciclaje combo " + comboHijoId, accionesUndo);
     }

@@ -205,6 +205,7 @@ class HistorialJornadaServiceTest {
         when(historialRepository.findByComboId(20L)).thenReturn(Collections.singletonList(historial));
         Pregunta pregunta = new Pregunta();
         pregunta.setId(50L);
+        pregunta.setEstado(Pregunta.EstadoPregunta.usada);
         pregunta.setEstadoDisponibilidad(Pregunta.EstadoDisponibilidad.usada);
         when(preguntaRepository.findById(50L)).thenReturn(Optional.of(pregunta));
         when(preguntaRepository.findById(51L)).thenReturn(Optional.empty());
@@ -222,7 +223,8 @@ class HistorialJornadaServiceTest {
         assertEquals(21L, nuevo.getId());
         assertEquals(EstadoAsignacion.usado, historial.getEstadoAsignacion());
         assertEquals(40L, historial.getPreguntaUsadaId());
-        assertEquals(Pregunta.EstadoDisponibilidad.disponible, pregunta.getEstadoDisponibilidad());
+        assertEquals(Pregunta.EstadoPregunta.aprobada, pregunta.getEstado());
+        assertEquals(Pregunta.EstadoDisponibilidad.liberada, pregunta.getEstadoDisponibilidad());
         verify(undoService).registrar(any(), any(), any());
     }
 

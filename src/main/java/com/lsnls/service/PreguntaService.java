@@ -778,16 +778,15 @@ public class PreguntaService {
         if (preguntaId == null) {
             return;
         }
-        // Solo convierte estado 'usada' → 'aprobada'. 'verificada' se conserva
-        // (agregarPregunta/reserva ya la promocionan al asignar).
+        // usada → aprobada; disponible/null/usada → liberada (disponible+junction bloquea).
+        // 'verificada' se conserva (agregarPregunta/reserva ya la promocionan al asignar).
         entityManager.createNativeQuery(
                 "UPDATE preguntas SET "
                     + "estado = CASE WHEN estado = 'usada' THEN 'aprobada' ELSE estado END, "
                     + "estado_disponibilidad = 'liberada' "
-                    + "WHERE id = ? AND ("
-                    + "estado = 'usada' "
-                    + "OR estado_disponibilidad = 'usada' "
-                    + "OR estado_disponibilidad IS NULL)")
+                    + "WHERE id = ? AND estado <> 'rechazada' "
+                    + "AND (estado_disponibilidad IS NULL "
+                    + "OR estado_disponibilidad IN ('usada', 'disponible', 'liberada'))")
             .setParameter(1, preguntaId)
             .executeUpdate();
     }

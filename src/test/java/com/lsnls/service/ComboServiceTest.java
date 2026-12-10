@@ -623,7 +623,7 @@ class ComboServiceTest {
     }
 
     @Test
-    void eliminar_comboDerivado_limpiaPadreYliberaParaReasignacion() {
+    void eliminar_comboDerivado_conservaMarcasPadreYliberaSobrantes() {
         Combo hijo = comboBase();
         hijo.setId(9L);
         hijo.setEstado(EstadoCombo.borrador);
@@ -657,10 +657,9 @@ class ComboServiceTest {
         comboService.eliminar(9L);
 
         verify(preguntaService).liberarSiSoloQuedanEnCombo(Collections.singletonList(77L), 3L, 9L);
-        verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains(
-            "RECICLAJE_PARCIAL_COMBO_PADRE:%"));
-        verify(entityManager, atLeastOnce()).createNativeQuery(org.mockito.ArgumentMatchers.contains(
+        verify(entityManager, never()).createNativeQuery(org.mockito.ArgumentMatchers.contains(
             "pregunta_usada_id = NULL"));
+        assertEquals(10L, padre.getPreguntaUsadaId());
         verify(comboRepository).deleteById(9L);
     }
 

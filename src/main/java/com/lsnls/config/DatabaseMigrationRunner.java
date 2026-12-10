@@ -133,8 +133,39 @@ public class DatabaseMigrationRunner {
             // 11) REC P1–P5 en concursantes (solo ADD COLUMN NULL; no toca filas existentes)
             migrarRecConcursantes(schemaName);
 
+            // 12) Sobrantes 3709/7151 atrapados como usada tras reciclaje (idempotente)
+            migrarLiberarSobrantesReciclaje3709();
+
         } catch (Exception e) {
             log.error("[DB MIGRATION] Error ejecutando migraciones: {}", e.getMessage(), e);
+        }
+    }
+
+    /**
+     * One-shot: 3709 y 7151 quedaron {@code usada} con enlace al combo hijo 916.
+     * Pasan a aprobada+liberada (el junction puede permanecer; liberada permite reasignar).
+     * 9618 no se toca (pregunta consumida del reciclaje).
+     */
+    private void migrarLiberarSobrantesReciclaje3709() {
+        try {
+            Integer pendientes = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM preguntas WHERE id IN (3709, 7151) "
+                    + "AND (estado = 'usada' OR estado_disponibilidad = 'usada')",
+                Integer.class);
+            if (pendientes == null || pendientes == 0) {
+                return;
+            }
+            int n = jdbcTemplate.update(
+                "UPDATE preguntas SET "
+                    + "estado = CASE WHEN estado = 'usada' THEN 'aprobada' ELSE estado END, "
+                    + "estado_disponibilidad = 'liberada' "
+                    + "WHERE id IN (3709, 7151) "
+                    + "AND estado <> 'rechazada' "
+                    + "AND (estado = 'usada' OR estado_disponibilidad = 'usada' "
+                    + "OR estado_disponibilidad = 'disponible' OR estado_disponibilidad IS NULL)");
+            log.info("[DB MIGRATION] Liberados {} sobrante(s) de reciclaje (3709/7151).", n);
+        } catch (Exception e) {
+            log.warn("[DB MIGRATION] No se pudieron liberar sobrantes 3709/7151: {}", e.getMessage());
         }
     }
 
