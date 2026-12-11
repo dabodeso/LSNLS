@@ -399,6 +399,137 @@ class ComboServiceTest {
     }
 
     @Test
+    void agregarPregunta_hijoReciclajeMarcaPreguntaNuevaSiEsUnica() {
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(preguntaNivel5(5L)));
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            sqls.add(sql);
+            return nativeQuery;
+        });
+        when(nativeQuery.getSingleResult()).thenAnswer(inv -> {
+            String last = sqls.isEmpty() ? "" : sqls.get(sqls.size() - 1);
+            if (last.contains("COUNT(*)") && last.contains("RECICLAJE_PARCIAL_COMBO_HIJO")) {
+                return 1L;
+            }
+            if (last.contains("innodb_lock_wait_timeout")) {
+                return 50;
+            }
+            return 0L;
+        });
+        when(nativeQuery.getResultList()).thenAnswer(inv -> {
+            String last = sqls.isEmpty() ? "" : sqls.get(sqls.size() - 1);
+            if (last.contains("PADRE:")) {
+                return Collections.singletonList(10L);
+            }
+            if (last.contains("NOT EXISTS")) {
+                return Collections.singletonList(5L);
+            }
+            return Collections.emptyList();
+        });
+
+        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertTrue(sqls.stream().anyMatch(sql ->
+            sql.contains("UPDATE combos SET pregunta_nueva_id = ? WHERE id = ?")));
+    }
+
+    @Test
+    void agregarPregunta_hijoReciclajeConVariasNuevasNoMarca() {
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(preguntaNivel5(5L)));
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return nativeQuery;
+        });
+        when(nativeQuery.getSingleResult()).thenAnswer(inv -> {
+            String last = sqls.isEmpty() ? "" : sqls.get(sqls.size() - 1);
+            if (last.contains("COUNT(*)") && last.contains("RECICLAJE_PARCIAL_COMBO_HIJO")) {
+                return 1L;
+            }
+            if (last.contains("innodb_lock_wait_timeout")) {
+                return 50;
+            }
+            return 0L;
+        });
+        when(nativeQuery.getResultList()).thenAnswer(inv -> {
+            String last = sqls.isEmpty() ? "" : sqls.get(sqls.size() - 1);
+            if (last.contains("PADRE:")) {
+                return Collections.singletonList(10L);
+            }
+            if (last.contains("NOT EXISTS")) {
+                return java.util.Arrays.asList(5L, 6L);
+            }
+            return Collections.emptyList();
+        });
+
+        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertTrue(sqls.stream().anyMatch(sql ->
+            sql.contains("UPDATE combos SET pregunta_nueva_id = NULL WHERE id = ?")));
+        assertFalse(sqls.stream().anyMatch(sql ->
+            sql.contains("UPDATE combos SET pregunta_nueva_id = ? WHERE id = ?")));
+    }
+
+    @Test
+    void agregarPregunta_comboNormalNoMarcaPreguntaNueva() {
+        when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
+        when(preguntaRepository.findById(5L)).thenReturn(Optional.of(preguntaNivel5(5L)));
+        when(preguntaComboRepository.existsById(any())).thenReturn(false);
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return nativeQuery;
+        });
+
+        assertTrue(comboService.agregarPregunta(1L, 5L, 2, 1));
+        assertFalse(sqls.stream().anyMatch(sql -> sql.contains("pregunta_nueva_id")));
+    }
+
+    @Test
+    void esComboHijoReciclajeParcial_trueYFalse() {
+        when(nativeQuery.getSingleResult()).thenReturn(2L);
+        assertTrue(comboService.esComboHijoReciclajeParcial(9L));
+        when(nativeQuery.getSingleResult()).thenReturn(0L);
+        assertFalse(comboService.esComboHijoReciclajeParcial(9L));
+        assertFalse(comboService.esComboHijoReciclajeParcial(null));
+    }
+
+    @Test
+    void resolverUnicaPreguntaNuevaPostReciclaje_soloSiExactamenteUna() {
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return nativeQuery;
+        });
+        when(nativeQuery.getResultList()).thenAnswer(inv -> {
+            String last = sqls.isEmpty() ? "" : sqls.get(sqls.size() - 1);
+            if (last.contains("PADRE:")) {
+                return Collections.singletonList(3L);
+            }
+            if (last.contains("NOT EXISTS")) {
+                return Collections.singletonList(99L);
+            }
+            return Collections.emptyList();
+        });
+        assertEquals(99L, comboService.resolverUnicaPreguntaNuevaPostReciclaje(1L));
+
+        when(nativeQuery.getResultList()).thenAnswer(inv -> {
+            String last = sqls.isEmpty() ? "" : sqls.get(sqls.size() - 1);
+            if (last.contains("PADRE:")) {
+                return Collections.singletonList(3L);
+            }
+            if (last.contains("NOT EXISTS")) {
+                return java.util.Arrays.asList(99L, 100L);
+            }
+            return Collections.emptyList();
+        });
+        assertNull(comboService.resolverUnicaPreguntaNuevaPostReciclaje(1L));
+    }
+
+    @Test
     void agregarPregunta_acortaLockTimeoutSoloDuranteLaEscritura() {
         when(comboRepository.findById(1L)).thenReturn(Optional.of(comboBase()));
         when(preguntaRepository.findById(5L)).thenReturn(Optional.of(preguntaNivel5(5L)));
@@ -557,6 +688,8 @@ class ComboServiceTest {
         when(typedQuery.getSingleResult()).thenReturn(0L);
 
         assertTrue(comboService.quitarPregunta(1L, 5L));
+        verify(entityManager, atLeastOnce()).createNativeQuery(
+            org.mockito.ArgumentMatchers.contains("DELETE FROM combos_preguntas"));
     }
 
     @Test

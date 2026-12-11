@@ -129,6 +129,7 @@ class ComboServiceCoverageTest {
     void obtenerComboConSlots_conPosicionesYJornada() {
         Combo c = comboConSlots();
         c.setPreguntaUsadaId(11L);
+        c.setPreguntaNuevaId(13L);
         when(typedQuery.getResultList()).thenReturn(Collections.singletonList(c), Collections.singletonList(7L));
 
         Map<String, Object> dto = comboService.obtenerComboConSlots(1L);
@@ -137,7 +138,16 @@ class ComboServiceCoverageTest {
         assertEquals(1L, dto.get("id"));
         assertEquals(7L, dto.get("jornadaAsignada"));
         assertEquals(11L, dto.get("preguntaUsadaId"));
+        // Sin historial de hijo/padre resuelto en el mock: no se pinta nueva (0 o >1).
+        assertNull(dto.get("preguntaNuevaId"));
         assertNotNull(dto.get("preguntas"));
+        @SuppressWarnings("unchecked")
+        java.util.List<Map<String, Object>> preguntas = (java.util.List<Map<String, Object>>) dto.get("preguntas");
+        Map<String, Object> pm1 = preguntas.get(0);
+        Map<String, Object> pm3 = preguntas.get(2);
+        assertEquals(Boolean.TRUE, pm1.get("usada"));
+        assertEquals(Boolean.FALSE, pm1.get("nueva"));
+        assertEquals(Boolean.FALSE, pm3.get("nueva"));
     }
 
     @Test

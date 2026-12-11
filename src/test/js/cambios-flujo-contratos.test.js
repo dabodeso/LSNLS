@@ -87,6 +87,10 @@ assert.ok(jornadasJs.includes('pregunta-combo-usada'), 'pregunta reciclada en ro
 assert.ok(combosJs.includes('pregunta-combo-usada'), 'pregunta reciclada en rojo en combos');
 assert.ok(stylesCss.includes('.pregunta-combo-usada'), 'estilo rojo de pregunta usada');
 assert.ok(concursantesJs.includes('pregunta-combo-usada'), 'pregunta usada en rojo al ver el combo');
+assert.ok(combosJs.includes('pregunta-combo-nueva'), 'pregunta nueva post-reciclaje marcada en combos');
+assert.ok(stylesCss.includes('.pregunta-combo-nueva'), 'estilo pastel de pregunta nueva');
+assert.ok(stylesCss.includes('#fbf6e0'), 'fondo amarillo pastel clarito para pregunta nueva');
+assert.ok(combosJs.includes('preguntaNuevaId'), 'UI de combos usa preguntaNuevaId');
 
 assert.ok(concursantesHtml.includes('id="btn-ver-cuestionario"'), 'botón ver preguntas del cuestionario');
 assert.ok(concursantesHtml.includes('id="btn-ver-combo"'), 'botón ver preguntas del combo');

@@ -499,6 +499,7 @@ public class ComboService {
         // pregunta no es la consumida, la deja aprobada y liberada.
         // El timeout corto vale solo para estas dos sentencias: si otra transacción
         // tiene la fila, se falla enseguida en vez de encadenar 50s de espera.
+        boolean hijoReciclaje = esComboHijoReciclajeParcial(comboId);
         try (EsperaLock.Ventana espera = EsperaLock.abrir(entityManager)) {
             String sqlEstado = conservarLiberada
                 ? "UPDATE preguntas SET estado = 'aprobada', estado_disponibilidad = 'liberada' WHERE id = ?"
@@ -507,7 +508,122 @@ public class ComboService {
                 .setParameter(1, preguntaId)
                 .executeUpdate();
             insertarPreguntaCombo(comboId, preguntaId, factorMultiplicacion, posicion);
+            if (hijoReciclaje) {
+                // Solo se pinta si queda exactamente 1 pregunta nueva vs el padre.
+                persistirPreguntaNuevaId(comboId, resolverUnicaPreguntaNuevaPostReciclaje(comboId));
+            }
             return true;
+        }
+    }
+
+    /**
+     * Combo creado como hijo de un reciclaje parcial (historial
+     * {@code RECICLAJE_PARCIAL_COMBO_HIJO}). Las preguntas que se añaden después
+     * son "nuevas" respecto a las 2 sobrantes.
+     */
+    boolean esComboHijoReciclajeParcial(Long comboId) {
+        if (comboId == null) {
+            return false;
+        }
+        try {
+            Object raw = entityManager.createNativeQuery(
+                    "SELECT COUNT(*) FROM historial_jornadas "
+                        + "WHERE combo_id = ? AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_HIJO%'")
+                .setParameter(1, comboId)
+                .getSingleResult();
+            return aLong(raw) > 0L;
+        } catch (Exception e) {
+            log.warn("No se pudo comprobar si el combo {} es hijo de reciclaje: {}", comboId, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Pregunta del hijo que no está en el padre. Solo si hay exactamente una;
+     * si hay 0 o más de 1, no se marca ninguna.
+     */
+    Long resolverUnicaPreguntaNuevaPostReciclaje(Long comboHijoId) {
+        if (comboHijoId == null) {
+            return null;
+        }
+        Long padreId = obtenerComboPadreReciclaje(comboHijoId);
+        if (padreId == null) {
+            return null;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> ids = entityManager.createNativeQuery(
+                    "SELECT cp.pregunta_id FROM combos_preguntas cp "
+                        + "WHERE cp.combo_id = ? "
+                        + "AND NOT EXISTS ("
+                        + "  SELECT 1 FROM combos_preguntas cp2 "
+                        + "  WHERE cp2.combo_id = ? AND cp2.pregunta_id = cp.pregunta_id"
+                        + ") "
+                        + "ORDER BY cp.pregunta_id")
+                .setParameter(1, comboHijoId)
+                .setParameter(2, padreId)
+                .getResultList();
+            if (ids == null || ids.size() != 1) {
+                return null;
+            }
+            long id = aLong(ids.get(0));
+            return id > 0L ? id : null;
+        } catch (Exception e) {
+            log.warn("No se pudo resolver pregunta nueva del combo {}: {}", comboHijoId, e.getMessage());
+            return null;
+        }
+    }
+
+    Long obtenerComboPadreReciclaje(Long comboHijoId) {
+        if (comboHijoId == null) {
+            return null;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> filas = entityManager.createNativeQuery(
+                    "SELECT CAST(SUBSTRING_INDEX(notas, 'PADRE:', -1) AS UNSIGNED) "
+                        + "FROM historial_jornadas "
+                        + "WHERE combo_id = ? AND notas LIKE 'RECICLAJE_PARCIAL_COMBO_HIJO;PADRE:%' "
+                        + "ORDER BY fecha_asignacion DESC")
+                .setParameter(1, comboHijoId)
+                .getResultList();
+            if (filas == null || filas.isEmpty()) {
+                return null;
+            }
+            long padre = aLong(filas.get(0));
+            return padre > 0L ? padre : null;
+        } catch (Exception e) {
+            log.warn("No se pudo obtener padre de reciclaje del combo {}: {}", comboHijoId, e.getMessage());
+            return null;
+        }
+    }
+
+    private void persistirPreguntaNuevaId(Long comboId, Long preguntaNuevaId) {
+        if (preguntaNuevaId == null) {
+            entityManager.createNativeQuery(
+                    "UPDATE combos SET pregunta_nueva_id = NULL WHERE id = ?")
+                .setParameter(1, comboId)
+                .executeUpdate();
+        } else {
+            entityManager.createNativeQuery(
+                    "UPDATE combos SET pregunta_nueva_id = ? WHERE id = ?")
+                .setParameter(1, preguntaNuevaId)
+                .setParameter(2, comboId)
+                .executeUpdate();
+        }
+    }
+
+    private static long aLong(Object raw) {
+        if (raw instanceof Number) {
+            return ((Number) raw).longValue();
+        }
+        if (raw == null) {
+            return 0L;
+        }
+        try {
+            return Long.parseLong(raw.toString().trim());
+        } catch (NumberFormatException e) {
+            return 0L;
         }
     }
 
@@ -573,9 +689,6 @@ public class ComboService {
         Optional<Pregunta> preguntaOpt = preguntaRepository.findById(preguntaId);
         
         if (comboOpt.isPresent() && preguntaOpt.isPresent()) {
-            Combo combo = comboOpt.get();
-            Pregunta pregunta = preguntaOpt.get();
-            
             // Eliminar la relación directamente con consulta nativa
             int relacionesEliminadas = entityManager.createNativeQuery(
                 "DELETE FROM combos_preguntas WHERE combo_id = ? AND pregunta_id = ?")
@@ -583,6 +696,11 @@ public class ComboService {
                 .setParameter(2, preguntaId)
                 .executeUpdate();
             entityManager.flush();
+
+            if (relacionesEliminadas > 0 && esComboHijoReciclajeParcial(comboId)) {
+                // Tras quitar: si queda exactamente 1 nueva se marca; si hay 0 o >1, nada.
+                persistirPreguntaNuevaId(comboId, resolverUnicaPreguntaNuevaPostReciclaje(comboId));
+            }
 
             // Liberar solo si ya no queda en ningún combo/cuestionario
             preguntaService.liberarSiQuedaSinAsignacion(preguntaId);
@@ -1029,6 +1147,7 @@ public class ComboService {
         dto.put("tematica", c.getTematica());
         dto.put("notasDireccion", c.getNotasDireccion());
         dto.put("preguntaUsadaId", c.getPreguntaUsadaId());
+        dto.put("preguntaNuevaId", preguntaNuevaIdParaMostrar(c));
         dto.put("fechaCreacion", c.getFechaCreacion() != null ? c.getFechaCreacion().toString() : null);
         if (jornadaId != null) {
             dto.put("jornadaAsignada", jornadaId);
@@ -1057,6 +1176,7 @@ public class ComboService {
         dto.put("tematica", c.getTematica());
         dto.put("notasDireccion", c.getNotasDireccion());
         dto.put("preguntaUsadaId", c.getPreguntaUsadaId());
+        dto.put("preguntaNuevaId", preguntaNuevaIdParaMostrar(c));
         dto.put("fechaCreacion", c.getFechaCreacion() != null ? c.getFechaCreacion().toString() : null);
         // Jornada asignada (si existe)
         try {
@@ -1115,11 +1235,13 @@ public class ComboService {
         boolean todosConPosicion = !preguntasValidas.isEmpty()
             && preguntasValidas.stream().allMatch(pc -> pc.getPosicion() != null);
 
+        Long preguntaUsadaId = c.getPreguntaUsadaId();
+        Long preguntaNuevaId = preguntaNuevaIdParaMostrar(c);
         if (todosConPosicion) {
             // Camino principal: usar posicion persistida — garantiza orden estable
             for (PreguntaCombo pc : preguntasValidas) {
                 String slot = "PM" + pc.getPosicion();
-                mapPorSlot.put(slot, dtoPreguntaCombo(pc, slot, c.getPreguntaUsadaId()));
+                mapPorSlot.put(slot, dtoPreguntaCombo(pc, slot, preguntaUsadaId, preguntaNuevaId));
             }
         } else {
             // Fallback legacy: inferir slot desde el factor convencional (PM1=X2, PM2=X3, PM3=X/0)
@@ -1128,7 +1250,7 @@ public class ComboService {
                 int pos = posicionDesdeFactor(pc.getFactorMultiplicacion());
                 String slot = "PM" + pos;
                 if (!mapPorSlot.containsKey(slot)) {
-                    mapPorSlot.put(slot, dtoPreguntaCombo(pc, slot, c.getPreguntaUsadaId()));
+                    mapPorSlot.put(slot, dtoPreguntaCombo(pc, slot, preguntaUsadaId, preguntaNuevaId));
                 }
             }
             // Si tras inferir por factor quedan colisiones sin resolver, asignar por ID
@@ -1144,7 +1266,7 @@ public class ComboService {
                 for (int i = 0; i < Math.min(sinSlot.size(), libres.size()); i++) {
                     PreguntaCombo pc = sinSlot.get(i);
                     String slot = libres.get(i);
-                    mapPorSlot.put(slot, dtoPreguntaCombo(pc, slot, c.getPreguntaUsadaId()));
+                    mapPorSlot.put(slot, dtoPreguntaCombo(pc, slot, preguntaUsadaId, preguntaNuevaId));
                 }
             }
         }
@@ -1164,9 +1286,30 @@ public class ComboService {
             }
         }
         dto.put("preguntas", preguntasDTO);
+        // Asegurar coherencia con el flag por pregunta (puede haberse calculado antes).
+        dto.put("preguntaNuevaId", preguntaNuevaId);
     }
 
-    private Map<String, Object> dtoPreguntaCombo(PreguntaCombo pc, String slot, Long preguntaUsadaId) {
+    /**
+     * Solo se muestra/marca la pregunta nueva si hay exactamente una respecto al padre.
+     * Si hay más de una (o ninguna), no se pinta nada.
+     */
+    Long preguntaNuevaIdParaMostrar(Combo c) {
+        if (c == null || c.getId() == null) {
+            return null;
+        }
+        Long resuelta = resolverUnicaPreguntaNuevaPostReciclaje(c.getId());
+        if (resuelta != null) {
+            return resuelta;
+        }
+        // Si el combo es hijo y hay 0 o >1 nuevas, forzar null (aunque el campo esté sucio).
+        if (esComboHijoReciclajeParcial(c.getId())) {
+            return null;
+        }
+        return null;
+    }
+
+    private Map<String, Object> dtoPreguntaCombo(PreguntaCombo pc, String slot, Long preguntaUsadaId, Long preguntaNuevaId) {
         Map<String, Object> pcdto = new java.util.HashMap<>();
         pcdto.put("pregunta", mapPreguntaToDTO(pc.getPregunta()));
         pcdto.put("factorMultiplicacion", pc.getFactorMultiplicacion());
@@ -1174,6 +1317,7 @@ public class ComboService {
         pcdto.put("slot", slot);
         Long pid = pc.getPregunta() != null ? pc.getPregunta().getId() : null;
         pcdto.put("usada", preguntaUsadaId != null && preguntaUsadaId.equals(pid));
+        pcdto.put("nueva", preguntaNuevaId != null && preguntaNuevaId.equals(pid));
         return pcdto;
     }
 

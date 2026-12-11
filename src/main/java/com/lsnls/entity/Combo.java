@@ -49,6 +49,13 @@ public class Combo {
     @Column(name = "pregunta_usada_id")
     private Long preguntaUsadaId;
 
+    /**
+     * Pregunta añadida tras un reciclaje parcial en el combo hijo (completa las 2 sobrantes).
+     * Se resalta en verde en la UI de combos.
+     */
+    @Column(name = "pregunta_nueva_id")
+    private Long preguntaNuevaId;
+
     @Column(name = "fecha_creacion")
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime fechaCreacion;

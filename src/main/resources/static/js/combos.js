@@ -550,7 +550,7 @@ const CombosManager = {
             tr.setAttribute('data-id', c.id);
             tr.classList.add('fila-combo');
             tr.innerHTML = `
-                <td class="celda-numero-combo">${c.id ?? ''}${c.preguntaUsadaId ? `<div class="mt-1"><span class="badge" style="background:#e57373;">Pregunta usada #${c.preguntaUsadaId}</span></div>` : ''}</td>
+                <td class="celda-numero-combo">${c.id ?? ''}${c.preguntaUsadaId ? `<div class="mt-1"><span class="badge" style="background:#e57373;">Pregunta usada #${c.preguntaUsadaId}</span></div>` : ''}${c.preguntaNuevaId ? `<div class="mt-1"><span class="badge" style="background:#e8d9a0;color:#5c5235;">Pregunta nueva #${c.preguntaNuevaId}</span></div>` : ''}</td>
                 <td>
                     <select class="form-select form-select-sm" onchange="actualizarCombo(${c.id}, 'tipo', this.value)">
                         <option value="">Sin tipo</option>
@@ -647,6 +647,12 @@ const CombosManager = {
             }
                     
                     const usada = Number(c.preguntaUsadaId) === Number(p.id);
+                    const nueva = !usada && Number(c.preguntaNuevaId) === Number(p.id);
+                    const claseFila = usada ? 'pregunta-combo-usada-fila' : (nueva ? 'pregunta-combo-nueva-fila' : '');
+                    const badgePregunta = usada
+                        ? '<span class="badge me-1" style="background:#e57373;">Usada</span>'
+                        : (nueva ? '<span class="badge me-1" style="background:#e8d9a0;color:#5c5235;">Nueva</span>' : '');
+                    const claseTexto = usada ? 'pregunta-combo-usada' : (nueva ? 'pregunta-combo-nueva' : '');
                     const puedeReordenar = !!(authManager && authManager.hasRole &&
                         (authManager.hasRole('ROLE_ADMIN') || authManager.hasRole('ROLE_DIRECCION')));
                     const deshabilitarSubir = slotNivel === 'PM1' ? 'disabled' : '';
@@ -655,7 +661,7 @@ const CombosManager = {
                         ? `<button class="btn btn-sm btn-outline-secondary" ${deshabilitarSubir} title="Subir posición" onclick='event.stopPropagation();moverPreguntaCombo(${c.id}, ${p.id}, "up")'><i class="fas fa-arrow-up"></i></button>
                                 <button class="btn btn-sm btn-outline-secondary" ${deshabilitarBajar} title="Bajar posición" onclick='event.stopPropagation();moverPreguntaCombo(${c.id}, ${p.id}, "down")'><i class="fas fa-arrow-down"></i></button>`
                         : '';
-                    filasPreguntas += `<tr data-id="${p.id}" data-nivel="${slotNivel}" class="${usada ? 'pregunta-combo-usada-fila' : ''}" style="cursor:pointer;">
+                    filasPreguntas += `<tr data-id="${p.id}" data-nivel="${slotNivel}" class="${claseFila}" style="cursor:pointer;">
                         <td><span class='${CombosManager.getNivelColor ? CombosManager.getNivelColor(p.nivel) : ''}'>${nivelReal}</span></td>
                         <td>
                             <div class="input-group input-group-sm">
@@ -664,7 +670,7 @@ const CombosManager = {
                                        onclick="event.stopPropagation();">
                             </div>
                         </td>
-                        <td class="fw-bold">${usada ? '<span class="badge me-1" style="background:#e57373;">Usada</span>' : ''}<span class="${usada ? 'pregunta-combo-usada' : ''}">${Utils.resaltarCoincidencias(p.pregunta ?? '', terminoBusqueda)}</span>${Utils.sufijoCaracteresPregunta(p.pregunta)}</td>
+                        <td class="fw-bold">${badgePregunta}<span class="${claseTexto}">${Utils.resaltarCoincidencias(p.pregunta ?? '', terminoBusqueda)}</span>${Utils.sufijoCaracteresPregunta(p.pregunta)}</td>
                         <td class="fw-bold">${Utils.resaltarCoincidencias(p.respuesta ?? '', terminoBusqueda)}</td>
                         <td class="fw-bold">${p.datosExtra ?? ''}</td>
                         <td>
@@ -1487,11 +1493,14 @@ async function editarCombo(id) {
                     if (sel && texto) {
                         sel.value = pc.pregunta.id;
                         texto.value = `${pc.pregunta.pregunta} → ${pc.pregunta.respuesta}`;
+                        texto.classList.remove('pregunta-combo-usada', 'pregunta-combo-nueva');
                         if (Number(combo.preguntaUsadaId) === Number(pc.pregunta.id)) {
                             texto.classList.add('pregunta-combo-usada');
                             texto.title = 'Pregunta usada en el reciclaje parcial';
+                        } else if (Number(combo.preguntaNuevaId) === Number(pc.pregunta.id)) {
+                            texto.classList.add('pregunta-combo-nueva');
+                            texto.title = 'Pregunta nueva añadida tras el reciclaje parcial';
                         } else {
-                            texto.classList.remove('pregunta-combo-usada');
                             texto.title = '';
                         }
                         console.log(`[DEBUG_EDIT] Pregunta ID=${pc.pregunta.id} asignada al campo ${selId}`);

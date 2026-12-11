@@ -210,9 +210,15 @@ const EditLockManager = {
 
         this.renewId = setInterval(async () => {
             if (!this.active) return;
-            const data = await this.renew(this.active.entityType, this.active.entityId);
-            if (!data && this.active) {
-                this.active.remaining = 0;
+            try {
+                const data = await this.renew(this.active.entityType, this.active.entityId);
+                // Renew fallido: no toast rojo; solo forzar guardado al expirar.
+                if (!data && this.active) {
+                    this.active.remaining = 0;
+                }
+            } catch (e) {
+                console.debug('[EditLock] Renew falló (no bloqueante):', e);
+                if (this.active) this.active.remaining = 0;
             }
         }, 45000);
 
@@ -273,10 +279,16 @@ const EditLockManager = {
                 await session.onExpire();
             }
         } catch (e) {
-            console.error('[EditLock] Error al guardar al expirar:', e);
+            // onExpire (p. ej. crearPregunta) ya muestra toast si el guardado falló de verdad.
+            // Aquí no duplicamos error rojo por fallos de cierre/lock tras un save OK.
+            console.warn('[EditLock] Error al guardar al expirar:', e);
         }
         this.hideModal(session.modalSelector);
-        await this.stopSession(true);
+        try {
+            await this.stopSession(true);
+        } catch (e) {
+            console.debug('[EditLock] Release al expirar ignorado:', e);
+        }
         this._expiring = false;
     },
 

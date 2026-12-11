@@ -8,6 +8,10 @@ const PreguntasManager = {
     cargando: false,
     lastScrollY: 0,
     modoDestacado: false,
+    _guardandoPregunta: false,
+    _ultimaFirmaGuardado: null,
+    _ultimoToastExitoKey: null,
+    _ultimoToastExitoAt: 0,
     filtros: {
         tematica: '',
         nivel: '',
@@ -130,8 +134,9 @@ const PreguntasManager = {
         const idUrl = this.obtenerIdDesdeUrl?.() || null;
         const vistaDirecta = this.modoDestacado || idUrl != null;
         const yaEsLaUnica = this.modoDestacado && this.preguntas.length === 1 && Number(this.preguntas[0].id) === id;
-        if (vistaDirecta && (esNuevo || (idUrl == null || idUrl === id)) && !yaEsLaUnica) {
-            if (esNuevo || idUrl == null || idUrl !== id) {
+        // Importante: evaluar yaEsLaUnica antes que el flag de alta para cortocircuitar bien.
+        if (vistaDirecta && !yaEsLaUnica && (esNueva || idUrl == null || idUrl === id)) {
+            if (esNueva || idUrl == null || idUrl !== id) {
                 try {
                     const url = new URL(window.location.href);
                     url.searchParams.set('id', String(id));
@@ -838,8 +843,38 @@ const PreguntasManager = {
         }
     },
 
+    firmaPayloadPregunta(preguntaData, editId) {
+        return `${editId || 'new'}::${JSON.stringify(preguntaData)}`;
+    },
+
+    mostrarToastExitoGuardado(mensaje, clave) {
+        const ahora = Date.now();
+        if (clave && clave === this._ultimoToastExitoKey && (ahora - this._ultimoToastExitoAt) < 2500) {
+            return;
+        }
+        this._ultimoToastExitoKey = clave || null;
+        this._ultimoToastExitoAt = ahora;
+        Utils.mostrarToastExito(mensaje);
+    },
+
+    esErrorSoloLock(error) {
+        const msg = String(error?.message || error || '').toLowerCase();
+        if (!msg) return false;
+        return msg.includes('edit-lock')
+            || msg.includes('edit lock')
+            || msg.includes('bloqueo')
+            || msg.includes('está editando')
+            || msg.includes('esta editando')
+            || msg.includes('sesión de edición')
+            || msg.includes('sesion de edicion')
+            || /\b423\b/.test(msg);
+    },
+
     async crearPregunta(event) {
         event.preventDefault();
+        if (this._guardandoPregunta) {
+            return;
+        }
         const formData = new FormData(event.target);
         const preguntaData = Object.fromEntries(formData.entries());
         
@@ -869,6 +904,14 @@ const PreguntasManager = {
         
         console.log('💾 [GUARDAR] Datos finales a enviar:', preguntaData);
 
+        const firma = this.firmaPayloadPregunta(preguntaData, editId);
+        // Autosave/click-fuera repetido con el mismo payload tras un OK: cierra sin re-PUT ni toast.
+        if (esEdicion && firma === this._ultimaFirmaGuardado) {
+            PreguntasManager.ocultarModalPregunta();
+            delete event.target.dataset.editId;
+            return;
+        }
+
         if (preguntaData.estado === 'para_verificar') {
             try {
                 this.validarRequisitosParaVerificar(preguntaData);
@@ -884,7 +927,9 @@ const PreguntasManager = {
                 return;
             }
         }
-        
+
+        this._guardandoPregunta = true;
+        let guardadoOk = false;
         try {
             if (!authManager.isAuthenticated()) {
                 throw new Error('Usuario no autenticado');
@@ -900,6 +945,7 @@ const PreguntasManager = {
                     { label: `Editar pregunta ${editId}` }
                 );
                 response = { ok: true, status: 200, statusText: 'OK' };
+                guardadoOk = true;
             } else {
                 // Crear nueva pregunta
                 console.log('📤 [GUARDAR] Enviando POST a /api/preguntas');
@@ -917,6 +963,7 @@ const PreguntasManager = {
                     console.error('❌ [GUARDAR] Error del servidor:', errorText);
                     throw new Error(Utils.mensajeErrorHttp(response.status, Utils.extraerDetalleErrorCuerpo(errorText), 'crear preguntas'));
                 }
+                guardadoOk = true;
                 
                 // Registrar undo/redo para creación
                 try {
@@ -963,15 +1010,42 @@ const PreguntasManager = {
             
             console.log('📥 [GUARDAR] Respuesta del servidor:', response.status, response.statusText);
 
-            this.pintarPreguntaGuardada(guardada, !esEdicion);
+            this._ultimaFirmaGuardado = firma;
+            try {
+                this.pintarPreguntaGuardada(guardada, !esEdicion);
+            } catch (uiError) {
+                // El PUT/POST ya persistió: un fallo de pintado no debe verse como error de guardado.
+                console.warn('⚠️ [GUARDAR] Guardado OK pero falló el refresco de UI:', uiError);
+            }
             PreguntasManager.ocultarModalPregunta();
             
-            Utils.mostrarToastExito(esEdicion ? 'Pregunta editada exitosamente' : 'Pregunta creada exitosamente');
+            this.mostrarToastExitoGuardado(
+                esEdicion ? 'Pregunta editada exitosamente' : 'Pregunta creada exitosamente',
+                firma
+            );
             
             // Limpiar el dataset de edición
             delete event.target.dataset.editId;
             
         } catch (error) {
+            if (guardadoOk) {
+                // Persistencia OK; un fallo posterior (UI, undo, cierre) no debe alarmar en rojo.
+                console.warn('⚠️ [GUARDAR] Post-guardado con persistencia OK:', error);
+                this._ultimaFirmaGuardado = firma;
+                try { PreguntasManager.ocultarModalPregunta(); } catch (_) {}
+                try { delete event.target.dataset.editId; } catch (_) {}
+                this.mostrarToastExitoGuardado(
+                    esEdicion ? 'Pregunta editada exitosamente' : 'Pregunta creada exitosamente',
+                    firma
+                );
+                return;
+            }
+            // Fallo solo de lock tras no haber guardado: si el usuario ya tiene el recurso, no bloquear en rojo duro.
+            if (this.esErrorSoloLock(error) && esEdicion && EditLockManager?.active
+                && Number(EditLockManager.active.entityId) === Number(editId)) {
+                console.warn('⚠️ [GUARDAR] Aviso de lock ignorado (sesión propia activa):', error);
+                return;
+            }
             console.error('Error al procesar pregunta:', error);
             Toastify({
                 text: `Error: ${error.message}`,
@@ -983,6 +1057,8 @@ const PreguntasManager = {
                     background: "linear-gradient(to right, #ff0000, #cc0000)",
                 }
             }).showToast();
+        } finally {
+            this._guardandoPregunta = false;
         }
     },
 
@@ -1373,9 +1449,17 @@ const PreguntasManager = {
                             if (!r.ok) throw new Error(await Utils.mensajeDesdeResponse(r, 'deshacer el cambio de estado'));
                             this.pintarPreguntaGuardada(await r.json(), false);
                         };
-                        window.UndoManager.record({ do: hacer, undo: deshacer, label: `Estado ${estadoAnterior}→${nuevoValor}`, skipPageRefresh: true });
+                        try {
+                            window.UndoManager.record({ do: hacer, undo: deshacer, label: `Estado ${estadoAnterior}→${nuevoValor}`, skipPageRefresh: true });
+                        } catch (undoErr) {
+                            console.warn('⚠️ [FRONTEND] Undo de estado no registrado tras guardado OK:', undoErr);
+                        }
                     }
-                    this.pintarPreguntaGuardada(preguntaActualizada, false);
+                    try {
+                        this.pintarPreguntaGuardada(preguntaActualizada, false);
+                    } catch (uiError) {
+                        console.warn('⚠️ [FRONTEND] Estado guardado OK pero falló el refresco de UI:', uiError);
+                    }
                     return;
                 }
             } else {
@@ -1389,7 +1473,10 @@ const PreguntasManager = {
             if (!response.ok) {
                 throw new Error(await Utils.mensajeDesdeResponse(response, 'editar preguntas'));
             }
-            
+
+            const actualizada = await response.json();
+            const filaActualizada = actualizada && actualizada.id != null ? actualizada : { ...update, id };
+
             // Registrar acción de deshacer/rehacer para cualquier campo distinto de 'estado'
             if (campo !== 'estado' && window.UndoManager) {
                 const doAction = async () => {
@@ -1410,15 +1497,28 @@ const PreguntasManager = {
                     if (!r.ok) throw new Error('No se pudo deshacer el cambio');
                     this.pintarPreguntaGuardada(await r.json(), false);
                 };
-                window.UndoManager.record({ do: doAction, undo: undoAction, label: `Actualizar pregunta ${id} - ${campo}`, skipPageRefresh: true });
+                try {
+                    window.UndoManager.record({ do: doAction, undo: undoAction, label: `Actualizar pregunta ${id} - ${campo}`, skipPageRefresh: true });
+                } catch (undoErr) {
+                    console.warn('⚠️ [FRONTEND] Undo no registrado tras guardado OK:', undoErr);
+                }
             }
 
-            const actualizada = await response.json();
-            this.pintarPreguntaGuardada(actualizada && actualizada.id != null ? actualizada : { ...update, id }, false);
+            try {
+                this.pintarPreguntaGuardada(filaActualizada, false);
+            } catch (uiError) {
+                console.warn('⚠️ [FRONTEND] Celda guardada OK pero falló el refresco de UI:', uiError);
+                this.restaurarTextoCelda(td, campo, nuevoValor);
+            }
             
         } catch (e) {
             console.error('❌ [FRONTEND] Error:', e.message);
             this.restaurarTextoCelda(td, campo, valorOriginal);
+            // Candado de otro usuario al comprobar: aviso naranja, no error rojo de guardado.
+            if (this.esErrorSoloLock(e)) {
+                this.avisarCeldaBloqueada(e.message);
+                return;
+            }
             Toastify({
                 text: 'Error al guardar: ' + e.message,
                 duration: 3000,

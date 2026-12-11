@@ -136,6 +136,9 @@ public class DatabaseMigrationRunner {
             // 12) Sobrantes 3709/7151 atrapados como usada tras reciclaje (idempotente)
             migrarLiberarSobrantesReciclaje3709();
 
+            // 13) Pregunta nueva post-reciclaje en combo hijo (idempotente)
+            migrarPreguntaNuevaCombo(schemaName);
+
         } catch (Exception e) {
             log.error("[DB MIGRATION] Error ejecutando migraciones: {}", e.getMessage(), e);
         }
@@ -435,6 +438,84 @@ public class DatabaseMigrationRunner {
             jdbcTemplate.execute("UPDATE " + tabla + " SET slot = 1 WHERE slot IS NULL");
         } catch (Exception e) {
             log.warn("[DB MIGRATION] No se pudo migrar {}.slot: {}", tabla, e.getMessage());
+        }
+    }
+
+    /**
+     * Columna combos.pregunta_nueva_id + backfill: en combos hijo de reciclaje parcial,
+     * la pregunta del hijo que no está en el padre (la que se añadió al completar).
+     */
+    private void migrarPreguntaNuevaCombo(String schemaName) {
+        try {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                            + "AND TABLE_NAME = 'combos' AND COLUMN_NAME = 'pregunta_nueva_id'",
+                    Integer.class);
+            if (count != null && count == 0) {
+                log.info("[DB MIGRATION] Añadiendo columna combos.pregunta_nueva_id (esquema {}) ...", schemaName);
+                jdbcTemplate.execute("ALTER TABLE combos ADD COLUMN pregunta_nueva_id BIGINT NULL");
+                log.info("[DB MIGRATION] Columna combos.pregunta_nueva_id añadida.");
+            }
+        } catch (Exception e) {
+            log.warn("[DB MIGRATION] No se pudo añadir combos.pregunta_nueva_id (se reintentará al reiniciar): {}",
+                    e.getMessage());
+            return;
+        }
+        try {
+            // Extraer solo dígitos tras PADRE: (evita CAST de textos tipo "Reciclado hacia JORNADA 4").
+            final String joinHijos =
+                    "INNER JOIN ( "
+                            + "  SELECT h.combo_id AS hijo_id, "
+                            + "         CAST(REGEXP_SUBSTR(SUBSTRING_INDEX(h.notas, 'PADRE:', -1), '^[0-9]+') AS UNSIGNED) AS padre_id "
+                            + "  FROM historial_jornadas h "
+                            + "  WHERE h.notas REGEXP 'RECICLAJE_PARCIAL_COMBO_HIJO;PADRE:[0-9]+' "
+                            + ") r ON r.hijo_id = c.id ";
+
+            // Solo marcar si hay exactamente 1 pregunta del hijo ausente en el padre.
+            int updated = jdbcTemplate.update(
+                    "UPDATE combos c "
+                            + joinHijos
+                            + "SET c.pregunta_nueva_id = ( "
+                            + "  SELECT cp.pregunta_id FROM combos_preguntas cp "
+                            + "  WHERE cp.combo_id = c.id "
+                            + "    AND NOT EXISTS ( "
+                            + "      SELECT 1 FROM combos_preguntas cp2 "
+                            + "      WHERE cp2.combo_id = r.padre_id AND cp2.pregunta_id = cp.pregunta_id "
+                            + "    ) "
+                            + "  ORDER BY cp.pregunta_id LIMIT 1 "
+                            + ") "
+                            + "WHERE r.padre_id IS NOT NULL AND r.padre_id > 0 "
+                            + "  AND ( "
+                            + "    SELECT COUNT(*) FROM combos_preguntas cp "
+                            + "    WHERE cp.combo_id = c.id "
+                            + "      AND NOT EXISTS ( "
+                            + "        SELECT 1 FROM combos_preguntas cp2 "
+                            + "        WHERE cp2.combo_id = r.padre_id AND cp2.pregunta_id = cp.pregunta_id "
+                            + "      ) "
+                            + "  ) = 1");
+            if (updated > 0) {
+                log.info("[DB MIGRATION] Rellenada pregunta_nueva_id en {} combo(s) hijo con exactamente 1 nueva.", updated);
+            }
+            // Si hay más de 1 nueva, no pintar nada.
+            int limpiados = jdbcTemplate.update(
+                    "UPDATE combos c "
+                            + joinHijos
+                            + "SET c.pregunta_nueva_id = NULL "
+                            + "WHERE c.pregunta_nueva_id IS NOT NULL "
+                            + "  AND r.padre_id IS NOT NULL AND r.padre_id > 0 "
+                            + "  AND ( "
+                            + "    SELECT COUNT(*) FROM combos_preguntas cp "
+                            + "    WHERE cp.combo_id = c.id "
+                            + "      AND NOT EXISTS ( "
+                            + "        SELECT 1 FROM combos_preguntas cp2 "
+                            + "        WHERE cp2.combo_id = r.padre_id AND cp2.pregunta_id = cp.pregunta_id "
+                            + "      ) "
+                            + "  ) <> 1");
+            if (limpiados > 0) {
+                log.info("[DB MIGRATION] Limpiada pregunta_nueva_id en {} combo(s) con 0 o >1 nuevas.", limpiados);
+            }
+        } catch (Exception e) {
+            log.warn("[DB MIGRATION] No se pudo rellenar combos.pregunta_nueva_id: {}", e.getMessage());
         }
     }
 }

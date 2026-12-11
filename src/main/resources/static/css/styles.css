@@ -1085,6 +1085,21 @@ tr.pregunta-combo-usada-fila > td {
     background-color: #fdecea !important;
 }
 
+/* Pregunta nueva añadida al completar un combo hijo de reciclaje parcial */
+.pregunta-combo-nueva {
+    text-decoration: underline;
+    text-decoration-color: #e6d59a;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+    color: #6b5e3a;
+    background-color: #fbf6e0;
+    padding: 1px 4px;
+    border-radius: 2px;
+}
+tr.pregunta-combo-nueva-fila > td {
+    background-color: #fbf6e0 !important;
+}
+
 /* Cuadros de texto ampliables en toda la app (alto y ancho), incluidas tablas */
 textarea.form-control,
 textarea.editable-field,
