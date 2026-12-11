@@ -245,7 +245,7 @@ class JornadaServiceTest {
         when(nativeQuery.getResultList()).thenReturn(
             Collections.singletonList(new Object[]{1L, 5L}),
             Collections.emptyList(),
-            Collections.singletonList(5L),
+            Collections.singletonList(new Object[]{5L, 42}),
             Collections.emptyList(),
             Arrays.asList(
                 new Object[]{11L, "X2"},
@@ -259,6 +259,7 @@ class JornadaServiceTest {
         assertEquals("Historia", resumenCuestionario.getTematica());
         assertTrue(resumenCuestionario.isReutilizado());
         assertTrue(resumenCuestionario.isAsignadoAConcursante());
+        assertEquals(Integer.valueOf(42), resumenCuestionario.getNumeroConcursante());
         assertNull(resumenCuestionario.getTotalPreguntas());
         assertEquals(11L, resumenCombo.getId());
         assertEquals("X10", resumenCombo.getMultiplicadorMaximo());
@@ -267,6 +268,7 @@ class JornadaServiceTest {
         verify(concursanteRepository, never()).existsByCombo_Id(any());
         verify(entityManager, never()).createNativeQuery(contains("SELECT COUNT(*) FROM historial_jornadas"));
         verify(entityManager).createNativeQuery(contains("FROM combos_preguntas"));
+        verify(entityManager, times(2)).createNativeQuery(contains("numero_concursante FROM concursantes"));
     }
 
     @Test

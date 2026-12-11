@@ -34,6 +34,8 @@ public class JornadaDTO {
         private Integer totalPreguntas;
         private boolean reutilizado;
         private boolean asignadoAConcursante;
+        /** Número de concursante (no el id) si el cuestionario está asignado. */
+        private Integer numeroConcursante;
     }
     
     @Data
@@ -47,6 +49,8 @@ public class JornadaDTO {
         private Integer totalPreguntas;
         private boolean reutilizado;
         private boolean asignadoAConcursante;
+        /** Número de concursante (no el id) si el combo está asignado. */
+        private Integer numeroConcursante;
         private String multiplicadorMaximo;
         private Long preguntaUsadaId;
     }

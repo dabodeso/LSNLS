@@ -776,7 +776,7 @@ const JornadasManager = {
                                 ${this.htmlBotonBorrarCuestionario(c, jornada)}
                             </div>
                         </div>
-                        <small style="${esAsignado ? 'color:#c2410c; font-weight:600;' : (esReutilizado ? 'color:#198754; font-weight:600;' : 'color:#6c757d;')}">${esAsignado ? 'Asignado a concursante' : (esReutilizado ? 'Reutilizado' : (c.tematica || 'Sin temática'))}</small>
+                        <small style="${esAsignado ? 'color:#c2410c; font-weight:600;' : (esReutilizado ? 'color:#198754; font-weight:600;' : 'color:#6c757d;')}">${esAsignado ? this.textoAsignadoAConcursante(c) : (esReutilizado ? 'Reutilizado' : (c.tematica || 'Sin temática'))}</small>
                     </div>
                 `;
             } else {
@@ -811,7 +811,7 @@ const JornadasManager = {
                 const esAsignado = this.comboAsignadoAConcursante(c);
                 const tipoNombre = tipoComboNombres[c.tipo] || c.tipo || 'Sin tipo';
                 const detalleCombo = esAsignado
-                    ? 'Asignado a concursante'
+                    ? this.textoAsignadoAConcursante(c)
                     : [esReutilizado ? 'Reutilizado' : tipoNombre, c.tematica, c.multiplicadorMaximo]
                         .filter(Boolean).join(' · ');
                 const estiloSlot = esAsignado
@@ -1280,6 +1280,14 @@ const JornadasManager = {
 
     esCuestionarioGrabado(c) {
         return String(c?.estado || '').toLowerCase() === 'grabado';
+    },
+
+    textoAsignadoAConcursante(c) {
+        const numero = c?.numeroConcursante;
+        if (numero != null && String(numero).trim() !== '') {
+            return `Asignado a concursante ${numero}`;
+        }
+        return 'Asignado a concursante';
     },
 
     cuestionarioAsignadoAConcursante(c) {

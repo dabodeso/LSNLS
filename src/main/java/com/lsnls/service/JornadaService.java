@@ -572,8 +572,8 @@ public class JornadaService {
         DatosListado datos = new DatosListado();
         datos.cuestionariosReutilizados = clavesReutilizadas(jornadaIds, "cuestionario_id");
         datos.combosReutilizados = clavesReutilizadas(jornadaIds, "combo_id");
-        datos.cuestionariosAsignados = idsEnConcursantes("cuestionario_id", cuestionarioIds);
-        datos.combosAsignados = idsEnConcursantes("combo_id", comboIds);
+        datos.numerosConcursanteCuestionarios = numerosConcursantePorElemento("cuestionario_id", cuestionarioIds);
+        datos.numerosConcursanteCombos = numerosConcursantePorElemento("combo_id", comboIds);
         datos.multiplicadoresMaximos = multiplicadoresMaximosPorCombo(comboIds);
         List<JornadaDTO> dtos = new ArrayList<>();
         for (Jornada jornada : jornadas) {
@@ -619,8 +619,12 @@ public class JornadaService {
         return claves;
     }
 
-    private Set<Long> idsEnConcursantes(String columna, Set<Long> ids) {
-        Set<Long> encontrados = new HashSet<>();
+    /**
+     * Mapa elementoId (cuestionario/combo) → número de concursante.
+     * La presencia de la clave indica asignación; el valor puede ser null si aún no hay número.
+     */
+    private Map<Long, Integer> numerosConcursantePorElemento(String columna, Set<Long> ids) {
+        Map<Long, Integer> encontrados = new HashMap<>();
         if (ids == null || ids.isEmpty()) {
             return encontrados;
         }
@@ -628,15 +632,20 @@ public class JornadaService {
             throw new IllegalArgumentException("Columna de concursante no permitida");
         }
         @SuppressWarnings("unchecked")
-        List<Object> filas = entityManager.createNativeQuery(
-                "SELECT DISTINCT " + columna + " FROM concursantes WHERE " + columna + " IN (:ids)")
+        List<Object[]> filas = entityManager.createNativeQuery(
+                "SELECT " + columna + ", numero_concursante FROM concursantes WHERE " + columna + " IN (:ids)")
                 .setParameter("ids", ids)
                 .getResultList();
         for (Object fila : filas) {
-            Long id = aLong(fila instanceof Object[] ? ((Object[]) fila)[0] : fila);
-            if (id != null) {
-                encontrados.add(id);
+            Object[] cols = fila instanceof Object[] ? (Object[]) fila : null;
+            if (cols == null || cols.length < 2) {
+                continue;
             }
+            Long id = aLong(cols[0]);
+            if (id == null || encontrados.containsKey(id)) {
+                continue;
+            }
+            encontrados.put(id, aInteger(cols[1]));
         }
         return encontrados;
     }
@@ -648,11 +657,18 @@ public class JornadaService {
         return null;
     }
 
+    private static Integer aInteger(Object valor) {
+        if (valor instanceof Number) {
+            return ((Number) valor).intValue();
+        }
+        return null;
+    }
+
     private static final class DatosListado {
         private Set<String> cuestionariosReutilizados = Collections.emptySet();
         private Set<String> combosReutilizados = Collections.emptySet();
-        private Set<Long> cuestionariosAsignados = Collections.emptySet();
-        private Set<Long> combosAsignados = Collections.emptySet();
+        private Map<Long, Integer> numerosConcursanteCuestionarios = Collections.emptyMap();
+        private Map<Long, Integer> numerosConcursanteCombos = Collections.emptyMap();
         private Map<Long, String> multiplicadoresMaximos = Collections.emptyMap();
     }
 
@@ -730,11 +746,14 @@ public class JornadaService {
                 resumen.setTotalPreguntas(c.getPreguntas() != null ? c.getPreguntas().size() : 0);
                 resumen.setReutilizado(esReutilizado(jornada.getId(), "cuestionario_id", c.getId()));
                 resumen.setAsignadoAConcursante(estaAsignadoAConcursante(c));
+                resumen.setNumeroConcursante(numeroConcursanteDeCuestionario(c.getId()));
             } else {
+                Integer numero = datos.numerosConcursanteCuestionarios.get(c.getId());
+                boolean enConcursante = datos.numerosConcursanteCuestionarios.containsKey(c.getId());
                 resumen.setReutilizado(datos.cuestionariosReutilizados.contains(jornada.getId() + ":" + c.getId()));
                 resumen.setAsignadoAConcursante(
-                    c.getEstado() == Cuestionario.EstadoCuestionario.grabado
-                        || datos.cuestionariosAsignados.contains(c.getId()));
+                    c.getEstado() == Cuestionario.EstadoCuestionario.grabado || enConcursante);
+                resumen.setNumeroConcursante(numero);
             }
             cuestionarios.set(i, resumen);
         }
@@ -762,12 +781,15 @@ public class JornadaService {
                 resumen.setTotalPreguntas(c.getPreguntas() != null ? c.getPreguntas().size() : 0);
                 resumen.setReutilizado(esReutilizado(jornada.getId(), "combo_id", c.getId()));
                 resumen.setAsignadoAConcursante(estaAsignadoAConcursante(c));
+                resumen.setNumeroConcursante(numeroConcursanteDeCombo(c.getId()));
                 resumen.setMultiplicadorMaximo(multiplicadorMasAlto(c));
             } else {
+                Integer numero = datos.numerosConcursanteCombos.get(c.getId());
+                boolean enConcursante = datos.numerosConcursanteCombos.containsKey(c.getId());
                 resumen.setReutilizado(datos.combosReutilizados.contains(jornada.getId() + ":" + c.getId()));
                 resumen.setAsignadoAConcursante(
-                    c.getEstado() == Combo.EstadoCombo.grabado
-                        || datos.combosAsignados.contains(c.getId()));
+                    c.getEstado() == Combo.EstadoCombo.grabado || enConcursante);
+                resumen.setNumeroConcursante(numero);
                 resumen.setMultiplicadorMaximo(datos.multiplicadoresMaximos.get(c.getId()));
             }
             combos.set(i, resumen);
@@ -931,6 +953,24 @@ public class JornadaService {
         }
         return combo.getEstado() == Combo.EstadoCombo.grabado
             || concursanteRepository.existsByCombo_Id(combo.getId());
+    }
+
+    private Integer numeroConcursanteDeCuestionario(Long cuestionarioId) {
+        if (cuestionarioId == null) {
+            return null;
+        }
+        return concursanteRepository.findFirstByCuestionario_Id(cuestionarioId)
+            .map(Concursante::getNumeroConcursante)
+            .orElse(null);
+    }
+
+    private Integer numeroConcursanteDeCombo(Long comboId) {
+        if (comboId == null) {
+            return null;
+        }
+        return concursanteRepository.findFirstByCombo_Id(comboId)
+            .map(Concursante::getNumeroConcursante)
+            .orElse(null);
     }
 
     private void validarCuestionariosNoQuitables(Set<Cuestionario> actuales, Set<Long> nuevosIds) {

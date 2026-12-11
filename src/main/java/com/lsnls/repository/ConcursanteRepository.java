@@ -89,6 +89,8 @@ public interface ConcursanteRepository extends JpaRepository<Concursante, Long>,
 
     boolean existsByCombo_Id(Long comboId);
 
+    Optional<Concursante> findFirstByCuestionario_Id(Long cuestionarioId);
+
     Optional<Concursante> findFirstByCombo_Id(Long comboId);
 
     List<Concursante> findByJornada_Id(Long jornadaId);
